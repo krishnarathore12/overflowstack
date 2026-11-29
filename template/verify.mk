@@ -1,0 +1,74 @@
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+API_PORT ?= 8000
+WEB_PORT ?= 5173
+PY := uv run --no-project --python 3.13 python
+BACKEND := cd backend && uv run --locked
+FRONTEND := cd frontend && pnpm --silent
+
+export API_PORT
+
+.PHONY: help setup doctor verify-fast verify check fingerprint api-types db-up db-down migrate migration dev dev-api dev-web feature format relock secrets
+
+help: ## List the commands
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+setup: ## First-time setup: git, dependencies, git hooks, database, API types
+	@bash scripts/setup.sh
+
+doctor: ## Check that tools, hooks, the database and the GitHub merge rule are in place
+	@$(PY) scripts/doctor.py
+
+verify-fast: ## Quick checks: lint, types, unit tests, diff check. No database needed
+	@$(PY) scripts/verify.py fast
+
+verify: ## Every check, including database, API fuzzing and browser tests
+	@$(PY) scripts/verify.py full
+
+check: ## Run one check by name: make check name=backend-lint
+	@$(PY) scripts/verify.py $(if $(name),full --only "$(name)",list)
+
+fingerprint:
+	@$(PY) scripts/verify.py fingerprint
+
+api-types: ## Regenerate backend/openapi.json and the frontend API types
+	@$(BACKEND) python -m app.openapi
+	@$(FRONTEND) api-types
+
+db-up: ## Start Postgres (reuses a server already answering at DATABASE_URL)
+	@$(BACKEND) python ../scripts/db.py ensure
+
+db-down: ## Stop the Docker Compose Postgres
+	@docker compose down
+
+migrate: db-up ## Apply database migrations
+	@$(BACKEND) alembic upgrade head
+
+migration: db-up ## Create a migration from model changes: make migration m="add invoices"
+	@$(BACKEND) alembic upgrade head
+	@$(BACKEND) alembic revision --autogenerate -m "$(m)"
+
+dev-api:
+	@$(BACKEND) uvicorn app.main:app --reload --port $(API_PORT)
+
+dev-web:
+	@$(FRONTEND) dev --port $(WEB_PORT)
+
+dev: migrate ## Run the API and the frontend dev server together
+	@$(MAKE) -j2 dev-api dev-web
+
+feature: ## Create a feature on both sides from the sample: make feature name=invoices
+	@$(PY) scripts/new_feature.py "$(name)" $(if $(singular),--singular "$(singular)")
+
+format: ## Format every file
+	@$(BACKEND) ruff format .
+	@$(BACKEND) ruff check --fix --quiet . || true
+	@$(FRONTEND) format
+
+relock: ## Rebuild both lockfiles after a dependency change
+	@cd backend && uv lock
+	@cd frontend && pnpm install --lockfile-only
+
+secrets: ## Scan for committed credentials
+	@bash scripts/secrets.sh

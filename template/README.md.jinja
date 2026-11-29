@@ -1,0 +1,52 @@
+# {{ project_name }}
+
+Started from the [overflowstack](https://github.com/{{ template_repository }}) template: a React and TypeScript frontend, a FastAPI backend and Postgres, with checks a coding agent has to pass before its work counts as done.
+
+## Start
+
+```bash
+make setup     # git, dependencies, git hooks, database, API types, first commit
+make doctor    # confirms the setup is complete
+make dev       # API and frontend dev server
+```
+
+`make help` lists every command.
+
+## How the checks work
+
+| When | What runs |
+|---|---|
+| After each edit by Claude Code | Formatter and linter on the edited file |
+| When Claude Code finishes a turn | `make verify-fast`, if files changed |
+| `git commit` | Credential scan and `make verify-fast` |
+| `git push` | `make verify` |
+| Pull request | `make verify`, changed-line coverage, the diff check summary |
+
+- `make verify-fast` needs no database: structure, no-comments, the diff check against `main`, lint, types, unit tests and the API contract.
+- `make verify` adds database tests, migration tests, API fuzzing, unused-code checks, the production build and browser tests.
+- `make check name=<check>` runs one check. `make check` lists them.
+- Each run records its result in `.verify/last.json`.
+- Checks run side by side. `VERIFY_JOBS=1 make verify` runs them one at a time, which is easier to read when debugging.
+- `make verify-fast` does not rerun a check whose files are the same as the last time it passed, and says so. `VERIFY_NO_CACHE=1 make verify-fast` runs them all. `make verify`, `make check` and CI always run everything.
+
+The project's rules are not written in a document. Each one is a check, and the failure message says what to do.
+
+## Layout
+
+```
+backend/app/core/                shared code: settings, database
+backend/app/features/<name>/     router, schemas, models, service, tests
+backend/migrations/              Alembic migrations, one shared folder
+frontend/src/features/<name>/    api, hooks, schema, components, tests
+frontend/src/components/ui/      shadcn/ui components
+frontend/src/lib/                shared helpers and the generated API client
+frontend/e2e/<name>.spec.ts      browser tests
+```
+
+`make feature name=invoices` creates a feature on both sides from the sample `notes` feature.
+
+## Before you rely on it
+
+- Read the "Diff check" section in each pull request summary: it lists new suppressions, skipped or deleted tests, changed checker configuration and new packages. You merge; the agent does not.
+- After adding a GitHub remote, run `bash scripts/github_ruleset.sh` so that `main` requires a pull request and a passing `verify` job. `make doctor` reports whether the rule exists.
+- `copier update` pulls template improvements. Files the template owns (`verify.mk`, `scripts/`, `.claude/`, `.githooks/`, the workflows, `backend/ruff-base.toml`, `frontend/.oxlintrc.base.json`) are replaced; your application code, `Makefile`, `app.json` and lockfiles are left alone. Run `make relock` and `make verify` afterwards.

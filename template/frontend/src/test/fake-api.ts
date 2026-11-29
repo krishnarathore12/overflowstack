@@ -1,0 +1,42 @@
+import { vi } from 'vitest'
+
+type RecordedRequest = {
+  method: string
+  path: string
+  body: unknown
+}
+
+type Route = (request: RecordedRequest) => Response
+
+type FakeApi = {
+  requests: RecordedRequest[]
+  on: (method: string, path: string, route: Route) => void
+}
+
+export function installFakeApi(): FakeApi {
+  const requests: RecordedRequest[] = []
+  const routes = new Map<string, Route>()
+
+  const handle = async (request: Request): Promise<Response> => {
+    const recorded: RecordedRequest = {
+      method: request.method,
+      path: new URL(request.url).pathname,
+      body: request.body === null ? null : await request.json(),
+    }
+    requests.push(recorded)
+    const route = routes.get(`${recorded.method} ${recorded.path}`)
+    if (route === undefined) {
+      return Response.json({ detail: 'Not Found' }, { status: 404 })
+    }
+    return route(recorded)
+  }
+
+  vi.stubGlobal('fetch', handle)
+
+  return {
+    requests,
+    on: (method, path, route) => {
+      routes.set(`${method} ${path}`, route)
+    },
+  }
+}

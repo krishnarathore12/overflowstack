@@ -1,0 +1,164 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "react",
+    "typescript",
+    "oxc",
+    "import",
+    "unicorn",
+    "promise",
+    "vitest"
+  ],
+  "options": {
+    "typeAware": true,
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error"
+  },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/only-export-components": [
+      "error",
+      {
+        "allowConstantExport": true
+      }
+    ],
+    "react/react-in-jsx-scope": "off",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/consistent-type-imports": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      {
+        "ts-expect-error": "allow-with-description",
+        "ts-ignore": true,
+        "ts-nocheck": true,
+        "ts-check": false
+      }
+    ],
+    "eqeqeq": "error",
+    "no-console": "error",
+    "import/no-cycle": "error",
+    "no-restricted-globals": [
+      "error",
+      {
+        "name": "fetch",
+        "message": "Raw fetch is allowed only in src/lib/api/. Fix: call the generated client, `import { api } from '@/lib/api/client'`."
+      }
+    ],
+    "no-restricted-properties": [
+      "error",
+      {
+        "property": "fetch",
+        "message": "Raw fetch is allowed only in src/lib/api/. Fix: call the generated client, `import { api } from '@/lib/api/client'`."
+      }
+    ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "regex": "^@/features/[^/]+/.+",
+            "message": "A feature is used only through its public entry. Fix: import another feature from '@/features/<name>' and export what you need from its index.ts; import shared code from '@/lib' or '@/components'. Relative imports must stay inside the current feature."
+          }
+        ]
+      }
+    ],
+    "import/no-unassigned-import": [
+      "error",
+      {
+        "allow": ["**/*.css", "@testing-library/jest-dom/vitest"]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/lib/api/**"],
+      "rules": {
+        "no-restricted-globals": "off",
+        "no-restricted-properties": "off"
+      }
+    },
+    {
+      "files": ["src/features/*/*.ts", "src/features/*/*.tsx"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^@/features/[^/]+/.+",
+                "message": "A feature is used only through its public entry. Fix: import another feature from '@/features/<name>' and export what you need from its index.ts; import shared code from '@/lib' or '@/components'. Relative imports must stay inside the current feature."
+              },
+              {
+                "regex": "^\\.\\./",
+                "message": "A feature is used only through its public entry. Fix: import another feature from '@/features/<name>' and export what you need from its index.ts; import shared code from '@/lib' or '@/components'. Relative imports must stay inside the current feature."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/features/*/*/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^@/features/[^/]+/.+",
+                "message": "A feature is used only through its public entry. Fix: import another feature from '@/features/<name>' and export what you need from its index.ts; import shared code from '@/lib' or '@/components'. Relative imports must stay inside the current feature."
+              },
+              {
+                "regex": "^\\.\\./\\.\\./",
+                "message": "A feature is used only through its public entry. Fix: import another feature from '@/features/<name>' and export what you need from its index.ts; import shared code from '@/lib' or '@/components'. Relative imports must stay inside the current feature."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/lib/**", "src/components/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^@/features(/|$)",
+                "message": "Shared code never imports from a feature. Fix: move the shared piece into src/lib or src/components and import it from there."
+              },
+              {
+                "regex": "^\\.{1,2}/(.*/)?features(/|$)",
+                "message": "Shared code never imports from a feature. Fix: move the shared piece into src/lib or src/components and import it from there."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/components/ui/**"],
+      "rules": {
+        "react/only-export-components": "off",
+        "typescript/consistent-type-imports": "off"
+      }
+    }
+  ]
+}

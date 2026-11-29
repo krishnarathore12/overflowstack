@@ -1,0 +1,20 @@
+id: no-comments-tsx
+language: Tsx
+severity: error
+message: 'Comment found. Delete it. If it states a constraint, encode it as a type, an assertion or a test. If it explains a workaround, stop and tell the user.'
+rule:
+  kind: comment
+  not:
+    any:
+      - regex: '^//\s*@ts-expect-error[\s:-]+\S'
+      - regex: '^//\s*oxlint-disable-next-line\s+[\w@/-]+'
+      - regex: '^/\*\s*oxlint-disable-next-line\s+[\w@/-]+'
+      - regex: '^///\s*<reference\s'
+      - regex: '^//\s*@vitest-environment\s+\S+'
+      - regex: '^(//|/\*)\s*(v8|c8|istanbul) ignore\b'
+files:
+  - src/**/*.tsx
+  - e2e/**/*.tsx
+ignores:
+  - src/components/ui/**
+  - src/lib/api/schema.d.ts

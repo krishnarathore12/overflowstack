@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "project": ["src/**/*.{ts,tsx,css}", "e2e/**/*.ts"],
+  "ignore": [
+    "src/components/ui/**",
+    "src/lib/api/schema.d.ts",
+    "src/lib/utils.ts"
+  ],
+  "ignoreDependencies": ["@ast-grep/cli"]
+}

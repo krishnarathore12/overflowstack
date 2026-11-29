@@ -1,0 +1,71 @@
+_subdirectory: template
+_min_copier_version: "9.4.0"
+_answers_file: .copier-answers.yml
+
+_exclude:
+  - node_modules
+  - .venv
+  - __pycache__
+  - "*.pyc"
+  - "*.tsbuildinfo"
+  - .verify
+  - .pytest_cache
+  - .mypy_cache
+  - .ruff_cache
+  - .import_linter_cache
+  - .hypothesis
+  - .coverage
+  - coverage.xml
+  - coverage
+  - htmlcov
+  - mutants
+  - dist
+  - test-results
+  - playwright-report
+  - blob-report
+  - .DS_Store
+  - .env
+  - .provisional-openapi.json
+
+_skip_if_exists:
+  - Makefile
+  - app.json
+  - README.md
+  - .env.example
+  - compose.yml
+  - verify.project.json
+  - backend/uv.lock
+  - backend/app/**
+  - backend/tests/**
+  - backend/migrations/**
+  - backend/openapi.json
+  - frontend/pnpm-lock.yaml
+  - frontend/.oxlintrc.json
+  - frontend/index.html
+  - frontend/src/**
+  - frontend/e2e/**
+  - frontend/public/**
+
+_message_after_copy: |
+  Created {{ project_name }} in {{ _copier_conf.dst_path }}.
+
+    cd {{ _copier_conf.dst_path }}
+    make setup      # git, dependencies, git hooks, database, first commit
+    make doctor     # confirms the setup is complete
+    make verify     # every check
+
+_message_after_update: |
+  Template updated. Run `make relock` if dependencies changed, then `make verify`.
+  New rules arrive as warnings first; `make check` lists every check.
+
+project_name:
+  type: str
+  help: What is the project called?
+  default: My App
+  validator: "{% if not project_name.strip() %}Give the project a name.{% endif %}"
+
+template_repository:
+  type: str
+  help: GitHub owner/name of the overflowstack template (used for links only)
+  default: overflowstack/overflowstack
+  when: false

@@ -1,0 +1,35 @@
+import { defineConfig, devices } from '@playwright/test'
+
+const apiPort = process.env.API_PORT ?? '8000'
+const webPort = process.env.WEB_PORT ?? '4173'
+const startupTimeoutMs = 60_000
+
+export default defineConfig({
+  testDir: './e2e',
+  outputDir: './test-results',
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  forbidOnly: true,
+  reporter: [['list']],
+  use: {
+    baseURL: `http://127.0.0.1:${webPort}`,
+    trace: 'retain-on-failure',
+  },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  webServer: [
+    {
+      command: `uv run uvicorn app.main:app --port ${apiPort}`,
+      cwd: '../backend',
+      url: `http://127.0.0.1:${apiPort}/api/health`,
+      reuseExistingServer: false,
+      timeout: startupTimeoutMs,
+    },
+    {
+      command: 'pnpm preview',
+      url: `http://127.0.0.1:${webPort}`,
+      reuseExistingServer: false,
+      timeout: startupTimeoutMs,
+    },
+  ],
+})

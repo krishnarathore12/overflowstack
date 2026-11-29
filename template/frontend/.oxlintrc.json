@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["./.oxlintrc.base.json"],
+  "ignorePatterns": [
+    "dist",
+    "coverage",
+    "test-results",
+    "playwright-report",
+    "src/lib/api/schema.d.ts",
+    ".pnpmfile.cjs"
+  ],
+  "rules": {}
+}

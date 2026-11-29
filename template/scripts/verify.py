@@ -1,0 +1,450 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+STATE = ROOT / ".verify"
+PASSES = STATE / "passes.json"
+REMEMBERED_PASSES = 30
+CLOCK = STATE / "clock.json"
+BACKEND = ROOT / "backend"
+FRONTEND = ROOT / "frontend"
+PY = [sys.executable]
+UV = ["uv", "run", "--locked"]
+BACKEND_INPUTS = ("backend/", "scripts/", "app.json")
+FRONTEND_INPUTS = ("frontend/", "scripts/", "app.json", "backend/openapi.json")
+CONTRACT_INPUTS = (
+    *BACKEND_INPUTS,
+    "frontend/src/lib/api/",
+    "frontend/package.json",
+    "frontend/pnpm-lock.yaml",
+    "frontend/.pnpmfile.cjs",
+)
+INPUTS = {
+    "no-comments-python": ("backend/", "scripts/"),
+    "no-comments-typescript": FRONTEND_INPUTS,
+    "backend-format": BACKEND_INPUTS,
+    "backend-lint": BACKEND_INPUTS,
+    "backend-types": BACKEND_INPUTS,
+    "backend-imports": BACKEND_INPUTS,
+    "backend-tests-fast": BACKEND_INPUTS,
+    "api-contract": CONTRACT_INPUTS,
+    "frontend-format": FRONTEND_INPUTS,
+    "frontend-lint": FRONTEND_INPUTS,
+    "frontend-types": FRONTEND_INPUTS,
+    "frontend-tests": FRONTEND_INPUTS,
+}
+TAIL_LINES = 40
+DEFAULT_JOBS = 8
+STOP_AND_TELL = "If the check itself is wrong, stop and tell the user instead of working around it."
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    modes: tuple[str, ...]
+    cwd: Path
+    command: list[str]
+    hint: str
+    after: tuple[str, ...] = ()
+    inputs: tuple[str, ...] = ()
+
+
+def script(name: str) -> list[str]:
+    scripts = json.loads((FRONTEND / "package.json").read_text()).get("scripts", {})
+    if name not in scripts:
+        return ["pnpm", "--silent", name]
+    return ["sh", "-c", f'PATH="$PWD/node_modules/.bin:$PATH"; {scripts[name]}']
+
+
+def builtin_checks() -> list[Check]:
+    fast = ("fast", "full")
+    full = ("full",)
+    checks = [
+        Check(
+            "structure",
+            fast,
+            ROOT,
+            [*PY, "scripts/structure.py"],
+            "Move the file where the message says, or create the missing file.",
+        ),
+        Check(
+            "no-comments-python",
+            fast,
+            ROOT,
+            [*PY, "scripts/no_comments.py"],
+            "Delete the comment and make the code say it instead.",
+        ),
+        Check(
+            "no-comments-typescript",
+            fast,
+            FRONTEND,
+            script("no-comments"),
+            "Delete the comment and make the code say it instead.",
+        ),
+        Check(
+            "ratchet",
+            fast,
+            ROOT,
+            [*PY, "scripts/ratchet.py"],
+            "Undo the weakening and fix the cause.",
+        ),
+        Check(
+            "backend-format",
+            fast,
+            BACKEND,
+            [*UV, "ruff", "format", "--check", "."],
+            "Run `make format`.",
+        ),
+        Check(
+            "backend-lint",
+            fast,
+            BACKEND,
+            [*UV, "ruff", "check", "--output-format=concise", "."],
+            "Fix the code. Do not add `# noqa`.",
+        ),
+        Check(
+            "backend-types",
+            fast,
+            BACKEND,
+            [*UV, "mypy"],
+            "Fix the types. Do not add `# type: ignore`.",
+        ),
+        Check(
+            "backend-imports",
+            fast,
+            BACKEND,
+            [*UV, "lint-imports"],
+            "Features do not import each other, and core does not import features. Move shared code to app/core.",
+        ),
+        Check(
+            "backend-tests-fast",
+            ("fast",),
+            BACKEND,
+            [*UV, "pytest", "-q", "--tb=short", "-m", "not db"],
+            "Fix the code. Change a test only when the requirement changed.",
+        ),
+        Check(
+            "api-contract",
+            fast,
+            ROOT,
+            [*PY, "scripts/contract.py"],
+            "Run `make api-types` and keep the regenerated files.",
+        ),
+        Check(
+            "frontend-format",
+            fast,
+            FRONTEND,
+            script("format:check"),
+            "Run `make format`.",
+        ),
+        Check(
+            "frontend-lint",
+            fast,
+            FRONTEND,
+            script("lint"),
+            "Fix the code. Do not add a disable comment.",
+        ),
+        Check(
+            "frontend-types",
+            fast,
+            FRONTEND,
+            script("typecheck"),
+            "Fix the types. Do not add `@ts-expect-error`.",
+        ),
+        Check(
+            "frontend-tests",
+            fast,
+            FRONTEND,
+            script("test"),
+            "Fix the code. Change a test only when the requirement changed.",
+        ),
+        Check(
+            "database",
+            full,
+            BACKEND,
+            [*UV, "python", "../scripts/db.py", "ensure"],
+            "Start Docker, or point DATABASE_URL at a running Postgres.",
+        ),
+        Check(
+            "backend-tests",
+            full,
+            BACKEND,
+            [*UV, "pytest", "-q", "--tb=short", "--cov=app", "--cov-report=xml", "--cov-report=term"],
+            "Fix the code. Change a test only when the requirement changed.",
+            after=("database", "backend-tests-fast"),
+        ),
+        Check(
+            "backend-unused-packages",
+            full,
+            BACKEND,
+            [*UV, "deptry", "."],
+            "Declare the package in pyproject.toml, or remove the unused one.",
+        ),
+        Check(
+            "frontend-unused",
+            full,
+            FRONTEND,
+            script("knip"),
+            "Delete the unused file, export or package, or start using it.",
+        ),
+        Check(
+            "frontend-build",
+            full,
+            FRONTEND,
+            script("build"),
+            "Fix the build error.",
+            after=("frontend-types",),
+        ),
+        Check(
+            "browser-tests",
+            full,
+            BACKEND,
+            [*UV, "python", "../scripts/e2e.py"],
+            "Fix the user flow. The trace is in frontend/test-results.",
+            after=("database", "frontend-build"),
+        ),
+    ]
+    return [replace(check, inputs=INPUTS.get(check.name, ())) for check in checks]
+
+
+def project_checks() -> list[Check]:
+    path = ROOT / "verify.project.json"
+    if not path.exists():
+        return []
+    entries = json.loads(path.read_text())
+    earlier = [check.name for check in builtin_checks()]
+    checks = []
+    for entry in entries:
+        checks.append(
+            Check(
+                entry["name"],
+                tuple(entry.get("modes", ["full"])),
+                ROOT / entry.get("cwd", "."),
+                list(entry["command"]),
+                entry.get("hint", ""),
+                tuple(entry.get("after", earlier)),
+                tuple(entry.get("inputs", ())),
+            )
+        )
+        earlier = [*earlier, entry["name"]]
+    return checks
+
+
+def git(*args: str) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, check=False)
+
+
+def fingerprint() -> str:
+    if git("rev-parse", "--is-inside-work-tree").returncode != 0:
+        return ""
+    digest = hashlib.sha256()
+    head = git("rev-parse", "--verify", "-q", "HEAD")
+    digest.update(head.stdout)
+    if head.returncode == 0:
+        digest.update(git("diff", "HEAD", "--binary").stdout)
+    untracked = git("ls-files", "--others", "--exclude-standard", "-z").stdout
+    for raw in sorted(filter(None, untracked.split(b"\0"))):
+        digest.update(raw)
+        path = ROOT / os.fsdecode(raw)
+        if path.is_file():
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def file_digests() -> dict[str, str] | None:
+    listed = git("ls-files", "--cached", "--others", "--exclude-standard", "-z")
+    if listed.returncode != 0:
+        return None
+    digests = {}
+    for raw in filter(None, listed.stdout.split(b"\0")):
+        name = os.fsdecode(raw)
+        path = ROOT / name
+        digests[name] = hashlib.sha1(path.read_bytes()).hexdigest() if path.is_file() else "missing"
+    return digests
+
+
+def input_key(check: Check, digests: dict[str, str]) -> str:
+    setting = [check.command, str(check.cwd), os.environ.get("DATABASE_URL", "")]
+    key = hashlib.sha256(json.dumps(setting).encode())
+    for name in sorted(digests):
+        if name.startswith(check.inputs):
+            key.update(f"{name}\0{digests[name]}\0".encode())
+    return key.hexdigest()
+
+
+def read_passes() -> dict[str, list[str]]:
+    try:
+        stored = json.loads(PASSES.read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(stored, dict):
+        return {}
+    return {name: list(keys) for name, keys in stored.items() if isinstance(keys, list)}
+
+
+def may_skip_unchanged(mode: str, only: list[str]) -> bool:
+    fresh = os.environ.get("VERIFY_NO_CACHE") == "1" or bool(os.environ.get("CI"))
+    return mode == "fast" and not only and not fresh
+
+
+def retouch_files_edited_during_last_run(names: list[str]) -> None:
+    try:
+        began, ended = json.loads(CLOCK.read_text())
+    except (OSError, ValueError):
+        return
+    first, last = int(began), int(ended or time.time())
+    stamp = max(time.time(), last + 1)
+    for name in names:
+        path = ROOT / name
+        try:
+            modified = int(path.stat().st_mtime)
+        except OSError:
+            continue
+        if first <= modified <= last:
+            os.utime(path, (stamp, stamp))
+
+
+def run_check(check: Check) -> tuple[int, float, str]:
+    started = time.monotonic()
+    try:
+        done = subprocess.run(
+            check.command,
+            cwd=check.cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError as missing:
+        return 127, time.monotonic() - started, f"command not found: {missing.filename}"
+    return done.returncode, time.monotonic() - started, done.stdout
+
+
+def jobs() -> int:
+    wanted = os.environ.get("VERIFY_JOBS", "")
+    return max(1, int(wanted)) if wanted.isdigit() else min(os.cpu_count() or 2, DEFAULT_JOBS)
+
+
+def run_together(selected: list[Check]) -> list[Future[tuple[int, float, str]]]:
+    slots = threading.Semaphore(jobs())
+    outcomes: dict[str, Future[tuple[int, float, str]]] = {}
+
+    def run_when_ready(check: Check) -> tuple[int, float, str]:
+        for name in check.after:
+            earlier = outcomes.get(name)
+            if earlier is not None and earlier.result()[0] != 0:
+                return 1, 0.0, f"not run, because the check it depends on failed: {name}"
+        with slots:
+            return run_check(check)
+
+    pool = ThreadPoolExecutor(max_workers=len(selected))
+    for check in selected:
+        outcomes[check.name] = pool.submit(run_when_ready, check)
+    pool.shutdown(wait=False)
+    return [outcomes[check.name] for check in selected]
+
+
+def report_failure(check: Check, output: str) -> None:
+    lines = output.rstrip().splitlines()
+    shown = lines[-TAIL_LINES:]
+    if len(lines) > len(shown):
+        log = STATE / f"{check.name}.log"
+        log.write_text(output)
+        print(f"       ... {len(lines) - len(shown)} earlier lines are in {log.relative_to(ROOT)}")
+    for line in shown:
+        print(f"       {line}")
+    if check.hint:
+        print(f"       What to do: {check.hint} {STOP_AND_TELL}")
+
+
+def run(mode: str, only: list[str]) -> int:
+    available = [*builtin_checks(), *project_checks()]
+    selected = [c for c in available if (c.name in only if only else mode in c.modes)]
+    unknown = sorted(set(only) - {c.name for c in available})
+    if unknown or not selected:
+        names = ", ".join(c.name for c in available)
+        print(f"Unknown check: {', '.join(unknown) or '(none given)'}. Available: {names}")
+        return 2
+    STATE.mkdir(exist_ok=True)
+    tree = fingerprint()
+    started = time.monotonic()
+    began = time.time()
+    digests = file_digests()
+    retouch_files_edited_during_last_run(sorted(digests or {}))
+    CLOCK.write_text(json.dumps([began, None]))
+    keys = {c.name: input_key(c, digests) for c in selected if digests is not None and c.inputs}
+    passes = read_passes()
+    unchanged = {name for name, key in keys.items() if key in passes.get(name, [])} if may_skip_unchanged(mode, only) else set()
+    to_run = [c for c in selected if c.name not in unchanged]
+    outcomes = dict(zip((c.name for c in to_run), run_together(to_run), strict=True))
+    results: list[dict[str, object]] = []
+    for check in selected:
+        if check.name in unchanged:
+            results.append({"name": check.name, "exit": 0, "seconds": 0.0, "unchanged": True})
+            print(f"ok     {check.name:<26} unchanged since it last passed", flush=True)
+            continue
+        code, seconds, output = outcomes[check.name].result()
+        results.append({"name": check.name, "exit": code, "seconds": round(seconds, 2)})
+        print(f"{'ok  ' if code == 0 else 'FAIL'}   {check.name:<26} {seconds:5.1f}s", flush=True)
+        if check.name in keys:
+            earlier = [key for key in passes.get(check.name, []) if key != keys[check.name]]
+            passes[check.name] = [*earlier, keys[check.name]][-REMEMBERED_PASSES:] if code == 0 else earlier
+        if code != 0:
+            report_failure(check, output)
+    if keys:
+        PASSES.write_text(json.dumps(passes, indent=2, sort_keys=True) + "\n")
+    total = time.monotonic() - started
+    CLOCK.write_text(json.dumps([began, time.time()]))
+    failed = [r["name"] for r in results if r["exit"] != 0]
+    whole_run = not only
+    record = {
+        "mode": mode if whole_run else "partial",
+        "ok": not failed,
+        "tree": tree,
+        "finished": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "seconds": round(total, 2),
+        "checks": results,
+    }
+    (STATE / "last.json").write_text(json.dumps(record, indent=2) + "\n")
+    green = STATE / "green"
+    if whole_run and not failed and tree:
+        green.write_text(tree + "\n")
+    elif failed:
+        green.unlink(missing_ok=True)
+    if failed:
+        print(f"\nNOT VERIFIED: {len(failed)} of {len(results)} checks failed in {total:.1f}s: {', '.join(failed)}")
+        return 1
+    skipped = f", {len(unchanged)} unchanged since they last passed" if unchanged else ""
+    print(f"\nVerified: {len(results)} checks passed in {total:.1f}s ({record['mode']}{skipped}). Evidence: .verify/last.json")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run the project's checks and record the result.")
+    parser.add_argument("mode", choices=["fast", "full", "fingerprint", "list"])
+    parser.add_argument("--only", default="", help="Comma-separated check names to run instead of a whole mode.")
+    args = parser.parse_args()
+    if args.mode == "fingerprint":
+        print(fingerprint())
+        return 0
+    if args.mode == "list":
+        for check in [*builtin_checks(), *project_checks()]:
+            print(f"{check.name:<26} {'+'.join(check.modes)}")
+        return 0
+    only = [name.strip() for name in args.only.split(",") if name.strip()]
+    return run(args.mode, only)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

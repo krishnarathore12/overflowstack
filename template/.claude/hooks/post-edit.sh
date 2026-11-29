@@ -1,0 +1,40 @@
+#!/bin/bash
+set -u
+INPUT=$(cat)
+FILE=$(jq -r '.tool_input.file_path // empty' <<<"$INPUT")
+[ -n "$FILE" ] && [ -f "$FILE" ] || exit 0
+ROOT="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+REL="${FILE#"$ROOT"/}"
+
+report() {
+  {
+    echo "$1 in $REL:"
+    printf '%s\n' "$2" | head -n 30
+    echo "Fix the code itself. Do not add a suppression comment and do not loosen the lint configuration. If the rule is wrong for this case, stop and tell the user."
+  } >&2
+  exit 2
+}
+
+case "$REL" in
+  backend/migrations/*)
+    exit 0
+    ;;
+  backend/*.py | scripts/*.py)
+    cd "$ROOT/backend" || exit 0
+    uv run --no-sync --quiet ruff format --quiet "$FILE" >/dev/null 2>&1
+    uv run --no-sync --quiet ruff check --fix --quiet "$FILE" >/dev/null 2>&1
+    OUT=$(uv run --no-sync --quiet ruff check --output-format=concise "$FILE" 2>&1) || report "Lint errors" "$OUT"
+    OUT=$(uv run --no-sync --quiet python ../scripts/no_comments.py "$FILE" 2>&1) || report "Comments" "$OUT"
+    ;;
+  frontend/src/components/ui/* | frontend/src/lib/api/schema.d.ts)
+    exit 0
+    ;;
+  frontend/*.ts | frontend/*.tsx)
+    cd "$ROOT/frontend" || exit 0
+    PATH="$PWD/node_modules/.bin:$PATH"
+    prettier --write --log-level=silent "$FILE" >/dev/null 2>&1
+    OUT=$(sh -c "$(jq -r '.scripts.lint' package.json) \"\$1\"" lint "$FILE" 2>&1) || report "Lint errors" "$OUT"
+    OUT=$(sh -c "$(jq -r '.scripts["no-comments"]' package.json) \"\$1\"" no-comments "$FILE" 2>&1) || report "Comments" "$OUT"
+    ;;
+esac
+exit 0

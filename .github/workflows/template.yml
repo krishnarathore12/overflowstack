@@ -1,0 +1,39 @@
+name: template
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  self-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: postgresql+psycopg://app:app@localhost:54329/app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: template/frontend/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: template/frontend/.node-version
+      - name: Start Postgres
+        run: docker compose -f template/compose.yml up -d --wait db
+      - name: Generate a project
+        run: uv run --no-project --python 3.13 python tests/run.py generate "$RUNNER_TEMP/project"
+      - name: Browser for the browser tests
+        run: cd "$RUNNER_TEMP/project/frontend" && pnpm exec playwright install --with-deps chromium
+      - name: A fresh project passes every check
+        run: uv run --no-project --python 3.13 python tests/run.py green "$RUNNER_TEMP/project"
+      - name: Every planted mistake is caught
+        run: uv run --no-project --python 3.13 python tests/run.py canaries "$RUNNER_TEMP/project"
+      - name: Hook scripts behave
+        run: uv run --no-project --python 3.13 python tests/run.py hooks "$RUNNER_TEMP/project"
+      - name: Updating a project leaves no conflicts
+        run: uv run --no-project --python 3.13 python tests/run.py update

@@ -1,0 +1,47 @@
+# Owned by the overflowstack template. `copier update` replaces this file.
+# Put project-specific changes in pyproject.toml under [tool.ruff], which extends it.
+
+target-version = "py313"
+line-length = 100
+extend-exclude = ["migrations/versions"]
+
+[lint]
+select = [
+    "F", "E", "W", "I", "UP",
+    "B", "BLE", "TRY", "S",
+    "A", "ARG", "ERA", "T10", "T20", "FIX",
+    "SIM", "RET", "PIE", "C4", "PERF",
+    "PL", "C90",
+    "RUF", "PGH",
+    "PTH", "DTZ", "PT",
+    "TID", "FBT", "SLF", "LOG", "G",
+    "ANN", "ASYNC", "INP", "N",
+    "FAST",
+]
+ignore = [
+    "E501",
+    "TRY003",
+]
+
+[lint.per-file-ignores]
+"**/tests/**" = ["S101", "PLR2004", "SLF001", "FBT", "ARG001"]
+"conftest.py" = ["S101", "ARG001"]
+"migrations/env.py" = ["INP001"]
+
+[lint.mccabe]
+max-complexity = 10
+
+[lint.pylint]
+max-args = 6
+max-branches = 12
+max-returns = 6
+max-statements = 50
+
+[lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[lint.flake8-tidy-imports.banned-api]
+"pickle".msg = "pickle is banned (it runs code on load). Fix: store data as JSON through a Pydantic model."
+"os.environ".msg = "Read configuration through app.core.settings.get_settings(). Fix: add a typed field to Settings."
+"os.getenv".msg = "Read configuration through app.core.settings.get_settings(). Fix: add a typed field to Settings."
+"sqlalchemy.orm.sessionmaker".msg = "Sessions come from app.core.db. Fix: take `session: SessionDep` in the route and pass it to the service."
