@@ -1,4 +1,8 @@
-# overflowstack
+<p align="center">
+  <img src="assets/logo.svg" width="88" alt="The overflowstack logo: three stacked orange bars">
+</p>
+
+<h1 align="center">overflowstack</h1>
 
 A [Copier](https://copier.readthedocs.io) template for a new web project: React and TypeScript on the front, FastAPI and Postgres on the back, and a set of checks that a coding agent has to pass before its work counts as done.
 
