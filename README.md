@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" width="88" alt="The overflowstack logo: three stacked orange bars">
+  <img src="assets/logo.svg" width="88" alt="The overflowstack logo: three dark bars fanned out on an orange tile">
 </p>
 
 <h1 align="center">overflowstack</h1>

@@ -101,3 +101,8 @@ export const talkThumbnail = `https://i.ytimg.com/vi/${talkId}/maxresdefault.jpg
 export const talkEmbed = `https://www.youtube-nocookie.com/embed/${talkId}?autoplay=1&rel=0`
 export const repoUrl = 'https://github.com/krishnarathore12/overflowstack'
 export const startCommands = ['uvx copier copy gh:krishnarathore12/overflowstack my-app', 'cd my-app && make setup && make verify']
+export const agentPrompt = {
+  ask: 'Start a new project from the overflowstack template. Ask me what to call it first.',
+  command: 'uvx copier copy --defaults -d project_name="<name>" gh:krishnarathore12/overflowstack <folder>',
+  then: 'Then, inside the new folder, run make setup, make doctor and make verify. Fix whatever they report until all three pass. If a tool is missing, tell me before you install anything. Read AGENTS.md before you write any code. From then on, a task is finished only when make verify passes.',
+}

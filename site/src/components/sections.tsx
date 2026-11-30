@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { ArrowDownIcon } from 'lucide-react'
+import { type CSSProperties, Fragment, useState } from 'react'
 
 import { Wordmark } from '@/components/site-header'
 import { Button } from '@/components/ui/button'
@@ -13,6 +14,7 @@ import {
   talkThumbnail,
   talkUrl,
 } from '@/data/site'
+import { useCopy } from '@/lib/use-copy'
 
 const heading = 'text-[clamp(1.75rem,3.4vw,2.5rem)] leading-[1.1] font-medium tracking-[-0.03em] text-balance'
 const lede = 'mt-4 max-w-[36rem] text-muted-foreground text-pretty'
@@ -58,7 +60,7 @@ function GroupHeading({ title, command }: { title: string; command: string }) {
 
 export function Checks() {
   return (
-    <section id="checks" className={`${shell} py-20 md:py-28`}>
+    <section id="checks" className={`${shell} hidden py-20 sm:block md:py-28`}>
       <h2 className={heading}>Every correction is already a check</h2>
       <p className={lede}>
         The talk&rsquo;s main rule: when you correct an agent, do not write another instruction. Make it a lint rule, a
@@ -162,7 +164,7 @@ export function Talk() {
             <li key={line}>{line}</li>
           ))}
         </ul>
-        <Button asChild variant="outline" className="mt-auto h-10 rounded-lg px-4 text-sm font-semibold">
+        <Button asChild variant="outline" className="mt-auto h-11 rounded-lg px-4 text-sm font-semibold sm:h-10">
           <a href={talkUrl}>Open it on YouTube</a>
         </Button>
       </div>
@@ -178,19 +180,21 @@ export function Pyramid() {
         The talk ranks five places to catch a mistake, from cheapest to most expensive. Most of the effort belongs at
         the top. overflowstack fills in the first four, so the last one has less to do.
       </p>
-      <ol className="mt-12 flex flex-col items-center gap-2.5">
+      <ol className="mt-12 flex flex-col items-center gap-1.5 sm:gap-2.5">
         {layers.map((layer, index) => (
-          <li
-            key={layer.place}
-            style={{ width: `${100 - index * 9}%` }}
-            className="grid min-w-full gap-x-8 gap-y-2 rounded-2xl border bg-card px-5 py-4 md:min-w-0 md:grid-cols-[11rem_minmax(0,1fr)_minmax(0,1fr)] md:items-baseline md:px-6"
-          >
-            <h3 className="flex items-baseline gap-3 text-lg font-medium tracking-[-0.01em]">
-              <span className="text-sm text-primary tabular-nums">{index + 1}</span>
-              {layer.place}
-            </h3>
-            <p className="text-sm text-muted-foreground">{layer.talk}</p>
-            <p className="text-sm">{layer.here}</p>
+          <li key={layer.place} className="flex w-full flex-col items-center gap-1.5 sm:gap-0">
+            {index > 0 && <ArrowDownIcon aria-hidden="true" className="size-4 text-primary sm:hidden" />}
+            <div
+              style={{ '--narrow': `${100 - index * 5}%`, '--wide': `${100 - index * 9}%` } as CSSProperties}
+              className="grid w-(--narrow) gap-x-8 gap-y-2 rounded-2xl border bg-card px-5 py-4 md:w-(--wide) md:grid-cols-[11rem_minmax(0,1fr)_minmax(0,1fr)] md:items-baseline md:px-6"
+            >
+              <h3 className="flex items-baseline gap-3 text-lg font-medium tracking-[-0.01em]">
+                <span className="text-sm text-primary tabular-nums">{index + 1}</span>
+                {layer.place}
+              </h3>
+              <p className="text-sm text-muted-foreground">{layer.talk}</p>
+              <p className="hidden text-sm sm:block">{layer.here}</p>
+            </div>
           </li>
         ))}
       </ol>
@@ -199,33 +203,29 @@ export function Pyramid() {
 }
 
 export function Start() {
-  const [copied, setCopied] = useState(false)
-
-  const copy = async () => {
-    await navigator.clipboard.writeText(startCommands.join('\n'))
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 2000)
-  }
+  const [copied, copy] = useCopy(startCommands.join('\n'))
 
   return (
     <section id="start" className={`${shell} py-20 md:py-28`}>
       <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
         <h2 className={heading}>Start a project</h2>
-        <p className={lede}>
-          Two commands give you a working app with every check switched on, before the agent writes a line.
-        </p>
         <div className="mt-8 w-full rounded-2xl border bg-card text-left">
-          <div className="flex items-center justify-between gap-4 border-b py-2 pr-2 pl-5">
+          <div className="flex items-center justify-between gap-4 border-b py-2 pr-2 pl-3.5 max-[359px]:pl-3 sm:pl-5">
             <span className="text-sm text-muted-foreground">Terminal</span>
-            <Button variant="ghost" onClick={copy} className="h-9 rounded-lg px-3 text-[0.8125rem]">
+            <Button variant="ghost" onClick={copy} className="h-11 rounded-lg px-3 text-[0.8125rem] sm:h-9">
               {copied ? 'Copied' : 'Copy commands'}
             </Button>
           </div>
-          <pre className="overflow-x-auto px-5 py-4 font-mono text-[0.8125rem] leading-7">
+          <pre className="overflow-x-auto px-3.5 py-4 font-mono text-xs leading-6 whitespace-pre-wrap max-[359px]:px-3 sm:px-5 sm:text-[0.8125rem] sm:leading-7 sm:whitespace-pre">
             {startCommands.map((command) => (
-              <div key={command}>
+              <div key={command} className="pl-[2ch] -indent-[2ch] sm:pl-0 sm:indent-0">
                 <span className="text-primary select-none">$ </span>
-                {command}
+                {command.split(' ').map((word, index) => (
+                  <Fragment key={`${index}-${word}`}>
+                    {index > 0 ? ' ' : null}
+                    <span className="whitespace-nowrap">{word}</span>
+                  </Fragment>
+                ))}
               </div>
             ))}
           </pre>
