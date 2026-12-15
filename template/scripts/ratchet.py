@@ -27,6 +27,8 @@ SUPPRESSIONS = {
     "coverage exclusion": r"#\s*pragma:\s*no cover\b|\b(istanbul|v8|c8) ignore\b",
     "lint disable comment": r"\b(oxlint|eslint)-disable\b",
     "TypeScript suppression": r"@ts-(ignore|expect-error|nocheck)\b",
+    "ast-grep suppression": r"\bast-grep-ignore\b",
+    "design detector suppression": r"\bimpeccable-disable|\bdata-impeccable-ignore\b",
 }
 SKIPS = {
     "skipped or expected-to-fail Python test": (
@@ -72,7 +74,9 @@ CHECKER_CONFIG = (
     "frontend/tsconfig*.json",
     "frontend/knip.json",
     "frontend/sgconfig.yml",
-    "frontend/rules/*",
+    "frontend/.ast-grep/*",
+    "frontend/.impeccable/*",
+    ".impeccable/*",
     "frontend/vitest.config.*",
     "frontend/playwright.config.*",
     "frontend/pnpm-workspace.yaml",

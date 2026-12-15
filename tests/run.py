@@ -36,6 +36,14 @@ def append(relative: Path | str, text: str) -> Mutation:
     return mutate
 
 
+def prepend(relative: Path | str, text: str) -> Mutation:
+    def mutate(project: Path) -> None:
+        path = project / relative
+        path.write_text(text + path.read_text())
+
+    return mutate
+
+
 def replace(relative: Path | str, old: str, new: str) -> Mutation:
     def mutate(project: Path) -> None:
         path = project / relative
@@ -131,6 +139,24 @@ CANARIES = [
         "ratchet",
         append(API_TS, "\n// oxlint-disable-next-line no-console\nconsole.log('x')\n"),
         "lint disable comment",
+    ),
+    Canary(
+        "ast-grep silenced for a whole file",
+        "ratchet",
+        prepend(API_TS, "// ast-grep-ignore\n\n// explains a workaround\n"),
+        "ast-grep suppression",
+    ),
+    Canary(
+        "design detector silenced by a comment",
+        "ratchet",
+        append(API_TS, "\n// impeccable-disable side-tab\n"),
+        "design detector suppression",
+    ),
+    Canary(
+        "design detector silenced by an attribute",
+        "ratchet",
+        replace(NOTES_FRONTEND / "components/note-list.tsx", "<li ", '<li data-impeccable-ignore="side-tab" '),
+        "design detector suppression",
     ),
     Canary("test file deleted", "ratchet", delete(NOTES_BACKEND / "tests/test_schemas.py"), "test file deleted"),
     Canary("frontend test narrowed with .only", "ratchet", replace(NOTES_FRONTEND / "notes.test.tsx", "test('says so", "test.only('says so"), "narrowed TypeScript test"),

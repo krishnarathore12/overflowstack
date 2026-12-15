@@ -5,7 +5,8 @@
       "Bash(git commit -n *)",
       "Bash(git commit * -n)",
       "Bash(git commit * -n *)",
-      "Bash(git config *hooksPath*)"
+      "Bash(git config *hooksPath*)",
+      "Bash(*RATCHET_OVERRIDE*)"
     ],
     "ask": ["Bash(gh pr merge *)"]
   },
