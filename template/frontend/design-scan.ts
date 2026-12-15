@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-import { expect, type Page } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { z } from 'zod'
 
 const FOUND_PROBLEMS_EXIT_CODE = 2
@@ -37,6 +37,11 @@ function runDetector(target: string): Promise<string> {
 }
 
 export async function expectCleanDesign(page: Page): Promise<void> {
+  const width = page.viewportSize()?.width ?? 'full'
+  await page.screenshot({
+    path: test.info().outputPath(`screen-${width}.png`),
+    fullPage: true,
+  })
   const output = await runDetector(page.url())
   const problems = findingsSchema
     .parse(JSON.parse(output))

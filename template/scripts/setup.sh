@@ -14,6 +14,10 @@ chmod +x .githooks/* .claude/hooks/* scripts/*.sh
 step "backend dependencies"
 (cd backend && uv sync --locked)
 
+step "FastAPI's own skill, linked from the installed version"
+mkdir -p backend/.claude/skills
+(cd backend/.claude/skills && ln -sfn ../../.venv/lib/python3.*/site-packages/fastapi/.agents/skills/fastapi fastapi)
+
 step "frontend dependencies"
 (cd frontend && pnpm install --frozen-lockfile)
 

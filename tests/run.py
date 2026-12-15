@@ -202,6 +202,18 @@ CANARIES = [
         "Rules for agents live in checks",
     ),
     Canary(
+        "skill grows into a rule book",
+        "structure",
+        append(".claude/skills/add-check/SKILL.md", "\n".join(f"- rule {n}" for n in range(80)) + "\n"),
+        "Skills hold steps, not rules",
+    ),
+    Canary(
+        "skill names a command that does not exist",
+        "structure",
+        replace(".claude/skills/review-ui/SKILL.md", "`make check ", "`make inspect "),
+        "which does not exist",
+    ),
+    Canary(
         "behaviour broken in the frontend",
         "frontend-tests",
         replace(NOTES_FRONTEND / "components/note-list.tsx", "No notes yet.", "Nothing here."),
