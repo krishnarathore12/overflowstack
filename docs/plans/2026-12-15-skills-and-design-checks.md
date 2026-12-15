@@ -1,6 +1,16 @@
 # Plan: skills and design checks for overflowstack
 
-Status: proposed, 15 December 2026. Nothing in `template/` has changed yet.
+Status: built on the `skills-and-design-checks` branch, 15 December 2026. Not released.
+
+What changed from the plan:
+
+- shadcn's hooks go to `src/components/ui/hooks`, with the rest of shadcn's code, so your own hooks stay under every rule.
+- FastAPI's skill is linked from the root `.claude/skills`. Claude Code did not find it in `backend/.claude/skills`.
+- Each design scan also saves a picture, which `review-ui` reads.
+- Also fixed on the way: `lucide-react` was missing, the stock red failed contrast on its own delete button, and `verify-fast` could fail on code that had just been corrected.
+- Each skill was tried on one request, not three.
+
+Still open: tagging a release, and whether to exempt `src/components/ui` from more lint rules. Adding every shadcn component breaks about 19 of them; `sidebar` alone breaks two.
 
 ## Goal
 
