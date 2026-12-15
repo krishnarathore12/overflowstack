@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -56,7 +57,9 @@ LOWER_IS_WEAKER = r"(fail[_-]under|cov-fail-under|min[_-]coverage)\D{0,4}(\d+(?:
 HIGHER_IS_WEAKER = (
     r"(max-complexity|max-args|max-branches|max-returns|max-statements|max-warnings)\D{0,4}(\d+(?:\.\d+)?)"
 )
-FROZEN_ON_BASE = ("backend/migrations/versions/*",)
+MIGRATIONS = ("backend/migrations/versions/*",)
+DATA_LOSS = {"drop_column", "drop_table"}
+DATA_LOSS_SQL = re.compile(r"\b(drop\s+(table|column)|truncate|delete\s+from)\b", re.IGNORECASE)
 HUMAN_OWNED = ("*/acceptance/*", "acceptance/*")
 CHECKER_CONFIG = (
     "Makefile",
@@ -196,10 +199,43 @@ def config_findings(base: str, changes: dict[str, str]) -> list[str]:
 def path_findings(changes: dict[str, str]) -> list[str]:
     findings = []
     for path, status in changes.items():
-        if status in "MD" and matches(path, FROZEN_ON_BASE):
+        if status in "MD" and matches(path, MIGRATIONS):
             findings.append(f"migration already on the base branch was changed: {path}. Add a new migration instead")
         if matches(path, HUMAN_OWNED):
             findings.append(f"human-owned acceptance test changed: {path}")
+    return findings
+
+
+def deletes_data(node: ast.AST) -> bool:
+    if isinstance(node, ast.Call):
+        return isinstance(node.func, ast.Attribute) and node.func.attr in DATA_LOSS
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and bool(DATA_LOSS_SQL.search(node.value))
+
+
+def drops_in_upgrade(source: str) -> list[int]:
+    return sorted(
+        {
+            node.lineno
+            for upgrade in ast.parse(source).body
+            if isinstance(upgrade, ast.FunctionDef) and upgrade.name == "upgrade"
+            for node in ast.walk(upgrade)
+            if deletes_data(node)
+        }
+    )
+
+
+def data_loss_findings(changes: dict[str, str]) -> list[str]:
+    findings = []
+    for path, status in changes.items():
+        if status != "A" or not path.endswith(".py") or not matches(path, MIGRATIONS):
+            continue
+        drops = drops_in_upgrade(after(path))
+        if drops:
+            findings.append(
+                f"new migration deletes stored data: {path}, line {', '.join(map(str, drops))}. "
+                "If this is a rename, use op.alter_column(..., new_column_name=...) or op.rename_table(...). "
+                "If the data should go, stop and ask the user"
+            )
     return findings
 
 
@@ -237,7 +273,7 @@ def notes(base: str, changes: dict[str, str]) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Fail when a change weakens the checks: new suppressions, skipped or deleted tests, "
-        "looser thresholds, edited old migrations. Lists configuration changes and new packages."
+        "looser thresholds, edited old migrations, migrations that delete data. Lists configuration changes and new packages."
     )
     parser.add_argument("--base", default=os.environ.get("RATCHET_BASE", ""))
     args = parser.parse_args()
@@ -251,6 +287,7 @@ def main() -> int:
         *test_findings(base, changes),
         *config_findings(base, changes),
         *path_findings(changes),
+        *data_loss_findings(changes),
     ]
     listed = notes(base, changes)
     short = git("rev-parse", "--short", base).stdout.strip() or base

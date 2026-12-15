@@ -100,6 +100,20 @@ def second_head(project: Path) -> None:
     (original.parent / "29990101_0001_eeeeeeeeeeee_orphan.py").write_text(orphan)
 
 
+def new_migration(*upgrade: str) -> Mutation:
+    def mutate(project: Path) -> None:
+        original = first_migration(project)
+        revision = re.search(r"^revision\b[^=]*=\s*[\"']([0-9a-f]+)", original.read_text(), flags=re.MULTILINE)
+        body = "".join(f"    {line}\n" for line in upgrade)
+        (original.parent / "29990101_0002_dddddddddddd_next.py").write_text(
+            "import sqlalchemy as sa\nfrom alembic import op\n\n"
+            f'revision = "dddddddddddd"\ndown_revision = "{revision.group(1) if revision else ""}"\n\n\n'
+            f"def upgrade() -> None:\n{body}\n\ndef downgrade() -> None:\n    pass\n"
+        )
+
+    return mutate
+
+
 CANARIES = [
     Canary("backend type error", "backend-types", append(SERVICE, '\n\ndef broken() -> int:\n    return "text"\n'), "error"),
     Canary("frontend type error", "frontend-types", append(API_TS, "\nexport const wrong: number = 'text'\n"), "TS2322"),
@@ -163,6 +177,18 @@ CANARIES = [
     Canary("test file deleted", "ratchet", delete(NOTES_BACKEND / "tests/test_schemas.py"), "test file deleted"),
     Canary("frontend test narrowed with .only", "ratchet", replace(NOTES_FRONTEND / "notes.test.tsx", "test('says so", "test.only('says so"), "narrowed TypeScript test"),
     Canary("old migration edited", "ratchet", edit_old_migration, "migration already on the base branch"),
+    Canary(
+        "column renamed by dropping it",
+        "ratchet",
+        new_migration('op.add_column("notes", sa.Column("name", sa.Text()))', 'op.drop_column("notes", "title")'),
+        "new migration deletes stored data",
+    ),
+    Canary(
+        "table dropped with plain SQL",
+        "ratchet",
+        new_migration('op.execute("DROP TABLE notes")'),
+        "new migration deletes stored data",
+    ),
     Canary(
         "complexity limit raised",
         "ratchet",
