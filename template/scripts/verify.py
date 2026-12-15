@@ -307,13 +307,14 @@ def may_skip_unchanged(mode: str, only: list[str]) -> bool:
     return mode == "fast" and not only and not fresh
 
 
-def retouch_files_edited_during_last_run(names: list[str]) -> None:
+def retouch_files_edited_during_last_run(names: list[str]) -> float:
     try:
         began, ended = json.loads(CLOCK.read_text())
     except (OSError, ValueError):
-        return
+        return 0.0
     first, last = int(began), int(ended or time.time())
     stamp = max(time.time(), last + 1)
+    newest = 0.0
     for name in names:
         path = ROOT / name
         try:
@@ -322,6 +323,8 @@ def retouch_files_edited_during_last_run(names: list[str]) -> None:
             continue
         if first <= modified <= last:
             os.utime(path, (stamp, stamp))
+            newest = stamp
+    return newest
 
 
 def run_check(check: Check) -> tuple[int, float, str]:
@@ -390,7 +393,7 @@ def run(mode: str, only: list[str]) -> int:
     started = time.monotonic()
     began = time.time()
     digests = file_digests()
-    retouch_files_edited_during_last_run(sorted(digests or {}))
+    newest_stamp = retouch_files_edited_during_last_run(sorted(digests or {}))
     CLOCK.write_text(json.dumps([began, None]))
     keys = {c.name: input_key(c, digests) for c in selected if digests is not None and c.inputs}
     passes = read_passes()
@@ -414,7 +417,7 @@ def run(mode: str, only: list[str]) -> int:
     if keys:
         PASSES.write_text(json.dumps(passes, indent=2, sort_keys=True) + "\n")
     total = time.monotonic() - started
-    CLOCK.write_text(json.dumps([began, time.time()]))
+    CLOCK.write_text(json.dumps([began, max(time.time(), newest_stamp)]))
     failed = [r["name"] for r in results if r["exit"] != 0]
     whole_run = not only
     record = {
