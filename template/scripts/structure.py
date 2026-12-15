@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +26,8 @@ FRONTEND_SRC_ALLOWED = {
 IGNORED_NAMES = {"__pycache__", ".DS_Store"}
 INSTRUCTION_LIMITS = {"AGENTS.md": 6, "CLAUDE.md": 2}
 FORBIDDEN_INSTRUCTION_PATHS = (".claude/rules", ".cursor/rules", ".cursorrules", ".github/copilot-instructions.md")
+SKILLS = ROOT / ".claude" / "skills"
+SKILL_LINE_LIMIT = 80
 CONFLICT_PREFIXES = ("<<<<<<< ", ">>>>>>> ")
 TEXT_SUFFIXES = {
     ".py", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".json", ".toml", ".yml", ".yaml",
@@ -94,8 +97,14 @@ def feature_findings() -> list[str]:
                 findings.append(f"frontend/src/features/{name}/{required} is missing.")
         if not [*folder.rglob("*.test.ts"), *folder.rglob("*.test.tsx")]:
             findings.append(f"frontend/src/features/{name}/ needs at least one *.test.tsx file.")
-        if not (E2E / f"{name}.spec.ts").is_file():
+        browser_test = E2E / f"{name}.spec.ts"
+        if not browser_test.is_file():
             findings.append(f"frontend/e2e/{name}.spec.ts is missing: every frontend feature has a browser test.")
+        elif "expectCleanDesign(page)" not in browser_test.read_text():
+            findings.append(
+                f"frontend/e2e/{name}.spec.ts never scans the rendered design. "
+                "Call `await expectCleanDesign(page)` from '../design-scan.ts' with data, when empty and on an error."
+            )
     for name in sorted(backend - frontend - set(settings.get("backend_only", []))):
         findings.append(
             f"Feature '{name}' exists in the backend but not in frontend/src/features/. "
@@ -122,6 +131,37 @@ def instruction_findings() -> list[str]:
         for nested in tracked_files():
             if nested.name == name and nested.parent != ROOT:
                 findings.append(f"{nested.relative_to(ROOT)} exists. {INSTRUCTION_ADVICE}")
+    return findings
+
+
+def make_targets() -> set[str]:
+    makefiles = [path for path in (ROOT / "Makefile", ROOT / "verify.mk") if path.is_file()]
+    return {name for path in makefiles for name in re.findall(r"^([a-z][\w-]*):", path.read_text(), flags=re.MULTILINE)}
+
+
+def skill_findings() -> list[str]:
+    findings = []
+    targets = make_targets()
+    for path in tracked_files():
+        if path.name != "SKILL.md" or not path.is_relative_to(SKILLS):
+            continue
+        shown = path.relative_to(ROOT)
+        text = path.read_text()
+        front = re.match(r"---\n(.*?)\n---\n", text, flags=re.DOTALL)
+        fields = dict(re.findall(r"^(\w[\w-]*):[ \t]*(.*)$", front.group(1), flags=re.MULTILINE)) if front else {}
+        if fields.get("name") != path.parent.name:
+            findings.append(f"{shown}: `name` in the header must be '{path.parent.name}', the folder it is in.")
+        if not fields.get("description"):
+            findings.append(f"{shown}: the header needs a `description` that says when to use the skill.")
+        if len(text.splitlines()) > SKILL_LINE_LIMIT:
+            findings.append(
+                f"{shown} has grown past {SKILL_LINE_LIMIT} lines. Skills hold steps, not rules: move its rules into checks. "
+                "Install a skill somebody else wrote in ~/.claude/skills instead."
+            )
+        findings.extend(
+            f"{shown} mentions `make {target}`, which does not exist. Run `make help` for the commands."
+            for target in sorted(set(re.findall(r"`make ([a-z][\w-]*)", text)) - targets)
+        )
     return findings
 
 
@@ -159,7 +199,7 @@ def conflict_findings() -> list[str]:
 
 
 def main() -> int:
-    findings = [*layout_findings(), *feature_findings(), *instruction_findings(), *conflict_findings()]
+    findings = [*layout_findings(), *feature_findings(), *instruction_findings(), *skill_findings(), *conflict_findings()]
     for finding in findings:
         print(finding)
     return 1 if findings else 0

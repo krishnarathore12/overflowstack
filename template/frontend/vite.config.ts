@@ -63,8 +63,11 @@ const proxy = {
   },
 }
 
+const appName = readAppName()
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), appTitle(readAppName())],
+  plugins: [react(), tailwindcss(), appTitle(appName)],
+  define: { 'import.meta.env.VITE_APP_NAME': JSON.stringify(appName) },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

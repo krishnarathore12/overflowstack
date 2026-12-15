@@ -1,0 +1,12 @@
+id: no-raw-colors
+language: Tsx
+severity: error
+message: 'Raw colour. Use a token from src/index.css, such as text-muted-foreground, bg-muted, border-border or text-destructive. If no token fits, add one there for both light and dark.'
+rule:
+  kind: string_fragment
+  regex: '(^|[\s:!])(bg|text|border|ring|from|via|to|fill|stroke|outline|shadow|decoration|divide|accent|caret|placeholder)(-[xytrblse])?-((slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}|white|black|\[(#|rgb|hsl|oklch))'
+files:
+  - src/**/*.tsx
+ignores:
+  - src/components/ui/**
+  - src/**/*.test.tsx

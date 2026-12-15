@@ -2,6 +2,7 @@
 .env.local
 .verify/
 .DS_Store
+.claude/skills/fastapi
 
 .venv/
 __pycache__/

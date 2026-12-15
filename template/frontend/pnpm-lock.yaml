@@ -28,6 +28,9 @@ importers:
       cn:
         specifier: ^0.5.2
         version: 0.5.2
+      lucide-react:
+        specifier: ^1.89.0
+        version: 1.89.0(@types/react@19.3.0)(react@19.3.1)
       openapi-fetch:
         specifier: ^0.17.0
         version: 0.17.0
@@ -86,6 +89,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^5.1.1
         version: 5.1.1(vitest@5.1.1)
+      impeccable:
+        specifier: 4.13.5
+        version: 4.13.5
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
@@ -445,6 +451,36 @@ packages:
         optional: true
       zod:
         optional: true
+
+  '@impeccable/cli-darwin-arm64@0.1.39':
+    resolution: {integrity: sha512-RMl9W7PUG0oqXIgbjqXcGE8PBgaNquQS2QFf79ec3gU2NZSg3Q+IIXmFx2iIwlk8CL0GuAffN9DCN5FoEkFnwQ==}
+    cpu: [arm64]
+    os: [darwin]
+    hasBin: true
+
+  '@impeccable/cli-darwin-x64@0.1.39':
+    resolution: {integrity: sha512-nmnDyf07rtkYIoVKWTdOELAxkZO65Vcdgq/esZt2FVwMhgHyejzN58Y5Zclf5i7oT1Y5bzX+C4zdoIyWkWGzww==}
+    cpu: [x64]
+    os: [darwin]
+    hasBin: true
+
+  '@impeccable/cli-linux-arm64@0.1.39':
+    resolution: {integrity: sha512-cLNYskvhi8sxvS0KOd3aHq5luSjr3j4wQRDKSXbHFlWYZHD2LE72YzeOggp8htdttOb97Kj45XUgqCLl6cKLow==}
+    cpu: [arm64]
+    os: [linux]
+    hasBin: true
+
+  '@impeccable/cli-linux-x64@0.1.39':
+    resolution: {integrity: sha512-ARcF8N5z8jtUnJtP3Ce/EJDH+GwBRp25jEywbD/t07bbzB1+/cEYv+WDiWkLMab2Nq9PItob/N+uY+fNFSK61Q==}
+    cpu: [x64]
+    os: [linux]
+    hasBin: true
+
+  '@impeccable/cli-windows-x64@0.1.39':
+    resolution: {integrity: sha512-Tf9DkaWXoumfJDJqBtUtiCo2gXrvNaMJ2Km87HblIhHLIOK162Gq+DPEDg5gok5RKY/RgAcYLGG0l504XECyfw==}
+    cpu: [x64]
+    os: [win32]
+    hasBin: true
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -2433,6 +2469,11 @@ packages:
     resolution: {integrity: sha512-hsBTNUqQTDwkWtcdYI2i06Y/nUBEsNEDJKjWdigLvegy8kDuJAS8uRlpkkcQpyEXL0Z/pjDy5HBmMjRCJ2gq+g==}
     engines: {node: '>= 4'}
 
+  impeccable@4.13.5:
+    resolution: {integrity: sha512-ce2ow2g0sKz1T5xoTEDMDbRjbAuvAVBAproeub85x57jZXw25Sjhq17cRR/mAy/sDziAGZbs9/ErqHN7BR4fKg==}
+    engines: {node: '>=18.19.0'}
+    hasBin: true
+
   indent-string@4.0.0:
     resolution: {integrity: sha512-EdDDZu4A2OyIK7Lr/2zG+w5jmbuk1DVBnEwREQvBzspBJkCEbRa8GxU1lghYcaGJCnRWibjDXlq779X1/y5xwg==}
     engines: {node: '>=8'}
@@ -2686,6 +2727,15 @@ packages:
 
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
+
+  lucide-react@1.89.0:
+    resolution: {integrity: sha512-yBHSg1Axuap6ebaiCNd88ZRE8hEIGyRYiX/4WdXf4bTT5kx/OkDyoILBpB1HaNuA5YvrZXH3A42aeK85mAxV9A==}
+    peerDependencies:
+      '@types/react': '*'
+      react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   lz-string@1.5.0:
     resolution: {integrity: sha512-h5bgJWpxJNswbU7qCrV0tIKQCaS3blPDrqKWx+QxzuzL1zGUzij9XCWLrSLsJPu5t+eWA/ycetzYAO5IOMcWAQ==}
@@ -3743,6 +3793,21 @@ snapshots:
       ajv: 8.20.0
       ajv-formats: 2.1.1(ajv@8.20.0)
       zod: 4.6.7
+
+  '@impeccable/cli-darwin-arm64@0.1.39':
+    optional: true
+
+  '@impeccable/cli-darwin-x64@0.1.39':
+    optional: true
+
+  '@impeccable/cli-linux-arm64@0.1.39':
+    optional: true
+
+  '@impeccable/cli-linux-x64@0.1.39':
+    optional: true
+
+  '@impeccable/cli-windows-x64@0.1.39':
+    optional: true
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -5451,6 +5516,14 @@ snapshots:
 
   ignore@5.3.2: {}
 
+  impeccable@4.13.5:
+    optionalDependencies:
+      '@impeccable/cli-darwin-arm64': 0.1.39
+      '@impeccable/cli-darwin-x64': 0.1.39
+      '@impeccable/cli-linux-arm64': 0.1.39
+      '@impeccable/cli-linux-x64': 0.1.39
+      '@impeccable/cli-windows-x64': 0.1.39
+
   indent-string@4.0.0: {}
 
   index-to-position@1.2.0: {}
@@ -5647,6 +5720,12 @@ snapshots:
   lru-cache@5.1.1:
     dependencies:
       yallist: 3.1.1
+
+  lucide-react@1.89.0(@types/react@19.3.0)(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+    optionalDependencies:
+      '@types/react': 19.3.0
 
   lz-string@1.5.0: {}
 

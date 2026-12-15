@@ -17,6 +17,7 @@ export const checks: Check[] = [
   { name: 'api-contract', stops: 'A server change the screens never heard about', seconds: 1.5, quick: true },
   { name: 'frontend-format', stops: 'Unformatted TypeScript', seconds: 0.6, quick: true },
   { name: 'frontend-lint', stops: 'Unhandled promises, untyped values', seconds: 0.8, quick: true },
+  { name: 'frontend-design', stops: 'Raw colours, boxes inside boxes, other signs of AI design', seconds: 0.2, quick: true },
   { name: 'frontend-types', stops: 'Type errors in TypeScript', seconds: 0.9, quick: true },
   { name: 'frontend-tests', stops: 'Broken behaviour on screen', seconds: 2.6, quick: true },
   { name: 'database', stops: 'A database that is not running', seconds: 1.3, quick: false },
@@ -24,7 +25,7 @@ export const checks: Check[] = [
   { name: 'backend-unused-packages', stops: 'Packages used but not declared', seconds: 0.4, quick: false },
   { name: 'frontend-unused', stops: 'Files, exports and packages nobody uses', seconds: 1.5, quick: false },
   { name: 'frontend-build', stops: 'A production build that fails', seconds: 1.2, quick: false },
-  { name: 'browser-tests', stops: 'A user flow that fails in a real browser', seconds: 7.1, quick: false },
+  { name: 'browser-tests', stops: 'A user flow that fails, or text nobody can read, in a real browser', seconds: 12.2, quick: false },
 ]
 
 export type Moment = {
@@ -36,7 +37,7 @@ export type Moment = {
 export const moments: Moment[] = [
   {
     when: 'After each edit',
-    what: 'The formatter, the linter and the no-comments check run on the file that changed.',
+    what: 'The formatter, the linter, the no-comments check and the design check run on the file that changed.',
     runs: 'Claude Code hook',
   },
   {
@@ -51,7 +52,7 @@ export const moments: Moment[] = [
   },
   {
     when: 'Push',
-    what: 'All 19 checks, with the database, API fuzzing and a real browser.',
+    what: 'All 20 checks, with the database, API fuzzing and a real browser.',
     runs: 'make verify',
   },
   {
@@ -76,7 +77,7 @@ export const layers: Layer[] = [
   {
     place: 'Static analysis',
     talk: 'Lint rules, types and tests catch a mistake in seconds.',
-    here: 'Thirteen quick checks, each with a message that says what to do.',
+    here: 'Fifteen quick checks, each with a message that says what to do.',
   },
   {
     place: 'Verification',

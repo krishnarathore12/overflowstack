@@ -1,0 +1,22 @@
+id: no-kicker
+language: Tsx
+severity: error
+message: 'A small uppercase label above a heading. Delete the label and let the heading say it.'
+rule:
+  kind: jsx_element
+  has:
+    kind: jsx_opening_element
+    has:
+      stopBy: end
+      kind: string_fragment
+      regex: '\buppercase\b'
+  precedes:
+    stopBy:
+      kind: jsx_element
+    kind: jsx_element
+    regex: '^<(h[1-6]|CardTitle)\b'
+files:
+  - src/**/*.tsx
+ignores:
+  - src/components/ui/**
+  - src/**/*.test.tsx

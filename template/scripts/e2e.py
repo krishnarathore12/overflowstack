@@ -35,6 +35,7 @@ def main() -> int:
         "DATABASE_URL": url.render_as_string(hide_password=False),
         "API_PORT": str(free_port()),
         "WEB_PORT": str(free_port()),
+        "BROWSER_DEBUGGING_PORT": str(free_port()),
     }
     database = [sys.executable, str(ROOT / "scripts" / "db.py")]
     if run([*database, "create", name], BACKEND, env) != 0:

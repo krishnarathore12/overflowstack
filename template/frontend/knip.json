@@ -6,5 +6,5 @@
     "src/lib/api/schema.d.ts",
     "src/lib/utils.ts"
   ],
-  "ignoreDependencies": ["@ast-grep/cli"]
+  "ignoreDependencies": ["@ast-grep/cli", "lucide-react"]
 }

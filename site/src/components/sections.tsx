@@ -64,7 +64,7 @@ export function Checks() {
       <h2 className={heading}>Every correction is already a check</h2>
       <p className={lede}>
         The talk&rsquo;s main rule: when you correct an agent, do not write another instruction. Make it a lint rule, a
-        type or a test. Here that is done 19 times, and each failure message tells the agent what to do next.
+        type or a test. Here that is done 20 times, and each failure message tells the agent what to do next.
       </p>
 
       <div className="mt-12">
@@ -77,7 +77,7 @@ export function Checks() {
       </div>
       <p className="mt-4 max-w-[44rem] text-sm text-muted-foreground">
         The quick run takes about two seconds after an edit and needs no database. It also runs the backend tests that
-        can work without one, which makes 14. The full run takes about ten seconds. Times are from one run on an
+        can work without one, which makes 15. The full run takes about thirteen seconds. Times are from one run on an
         Apple-silicon Mac with warm caches.
       </p>
     </section>

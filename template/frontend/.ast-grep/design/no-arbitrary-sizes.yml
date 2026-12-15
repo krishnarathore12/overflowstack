@@ -1,0 +1,12 @@
+id: no-arbitrary-sizes
+language: Tsx
+severity: error
+message: 'One-off size. Use the spacing, radius and type scale, such as mt-3, rounded-lg or text-sm.'
+rule:
+  kind: string_fragment
+  regex: '(^|[\s:!-])(text|p[xytrblse]?|m[xytrblse]?|gap|gap-[xy]|space-[xy]|rounded|leading|tracking)-\[-?[\d.]'
+files:
+  - src/**/*.tsx
+ignores:
+  - src/components/ui/**
+  - src/**/*.test.tsx

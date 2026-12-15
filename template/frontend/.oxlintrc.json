@@ -6,6 +6,7 @@
     "coverage",
     "test-results",
     "playwright-report",
+    "src/components/ui",
     "src/lib/api/schema.d.ts",
     ".pnpmfile.cjs"
   ],

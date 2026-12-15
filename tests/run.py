@@ -17,6 +17,8 @@ NOTES_BACKEND = Path("backend/app/features/notes")
 NOTES_FRONTEND = Path("frontend/src/features/notes")
 SERVICE = NOTES_BACKEND / "service.py"
 API_TS = NOTES_FRONTEND / "api.ts"
+NOTES_PAGE = NOTES_FRONTEND / "components/notes-page.tsx"
+NOTE_LIST = NOTES_FRONTEND / "components/note-list.tsx"
 Mutation = Callable[[Path], None]
 
 
@@ -36,14 +38,22 @@ def append(relative: Path | str, text: str) -> Mutation:
     return mutate
 
 
-def replace(relative: Path | str, old: str, new: str) -> Mutation:
+def prepend(relative: Path | str, text: str) -> Mutation:
+    def mutate(project: Path) -> None:
+        path = project / relative
+        path.write_text(text + path.read_text())
+
+    return mutate
+
+
+def replace(relative: Path | str, old: str, new: str, every: bool = False) -> Mutation:
     def mutate(project: Path) -> None:
         path = project / relative
         source = path.read_text()
         if old not in source:
             message = f"canary is out of date: {old!r} not found in {relative}"
             raise SystemExit(message)
-        path.write_text(source.replace(old, new, 1))
+        path.write_text(source.replace(old, new) if every else source.replace(old, new, 1))
 
     return mutate
 
@@ -90,6 +100,20 @@ def second_head(project: Path) -> None:
     (original.parent / "29990101_0001_eeeeeeeeeeee_orphan.py").write_text(orphan)
 
 
+def new_migration(*upgrade: str) -> Mutation:
+    def mutate(project: Path) -> None:
+        original = first_migration(project)
+        revision = re.search(r"^revision\b[^=]*=\s*[\"']([0-9a-f]+)", original.read_text(), flags=re.MULTILINE)
+        body = "".join(f"    {line}\n" for line in upgrade)
+        (original.parent / "29990101_0002_dddddddddddd_next.py").write_text(
+            "import sqlalchemy as sa\nfrom alembic import op\n\n"
+            f'revision = "dddddddddddd"\ndown_revision = "{revision.group(1) if revision else ""}"\n\n\n'
+            f"def upgrade() -> None:\n{body}\n\ndef downgrade() -> None:\n    pass\n"
+        )
+
+    return mutate
+
+
 CANARIES = [
     Canary("backend type error", "backend-types", append(SERVICE, '\n\ndef broken() -> int:\n    return "text"\n'), "error"),
     Canary("frontend type error", "frontend-types", append(API_TS, "\nexport const wrong: number = 'text'\n"), "TS2322"),
@@ -132,9 +156,39 @@ CANARIES = [
         append(API_TS, "\n// oxlint-disable-next-line no-console\nconsole.log('x')\n"),
         "lint disable comment",
     ),
+    Canary(
+        "ast-grep silenced for a whole file",
+        "ratchet",
+        prepend(API_TS, "// ast-grep-ignore\n\n// explains a workaround\n"),
+        "ast-grep suppression",
+    ),
+    Canary(
+        "design detector silenced by a comment",
+        "ratchet",
+        append(API_TS, "\n// impeccable-disable side-tab\n"),
+        "design detector suppression",
+    ),
+    Canary(
+        "design detector silenced by an attribute",
+        "ratchet",
+        replace(NOTE_LIST, "<li ", '<li data-impeccable-ignore="side-tab" '),
+        "design detector suppression",
+    ),
     Canary("test file deleted", "ratchet", delete(NOTES_BACKEND / "tests/test_schemas.py"), "test file deleted"),
     Canary("frontend test narrowed with .only", "ratchet", replace(NOTES_FRONTEND / "notes.test.tsx", "test('says so", "test.only('says so"), "narrowed TypeScript test"),
     Canary("old migration edited", "ratchet", edit_old_migration, "migration already on the base branch"),
+    Canary(
+        "column renamed by dropping it",
+        "ratchet",
+        new_migration('op.add_column("notes", sa.Column("name", sa.Text()))', 'op.drop_column("notes", "title")'),
+        "new migration deletes stored data",
+    ),
+    Canary(
+        "table dropped with plain SQL",
+        "ratchet",
+        new_migration('op.execute("DROP TABLE notes")'),
+        "new migration deletes stored data",
+    ),
     Canary(
         "complexity limit raised",
         "ratchet",
@@ -160,6 +214,12 @@ CANARIES = [
         create("backend/app/features/orphans/__init__.py", ""),
         "exists in the backend but not",
     ),
+    Canary(
+        "browser test without a design scan",
+        "structure",
+        replace("frontend/e2e/notes.spec.ts", "await expectCleanDesign(page)", "await page.title()", every=True),
+        "never scans the rendered design",
+    ),
     Canary("merge conflict marker", "structure", append(".github/workflows/verify.yml", "\n<<<<<<< before updating\n"), "merge conflict marker"),
     Canary(
         "instructions file grows",
@@ -168,10 +228,61 @@ CANARIES = [
         "Rules for agents live in checks",
     ),
     Canary(
+        "skill grows into a rule book",
+        "structure",
+        append(".claude/skills/add-check/SKILL.md", "\n".join(f"- rule {n}" for n in range(80)) + "\n"),
+        "Skills hold steps, not rules",
+    ),
+    Canary(
+        "skill names a command that does not exist",
+        "structure",
+        replace(".claude/skills/review-ui/SKILL.md", "`make check ", "`make inspect "),
+        "which does not exist",
+    ),
+    Canary(
         "behaviour broken in the frontend",
         "frontend-tests",
         replace(NOTES_FRONTEND / "components/note-list.tsx", "No notes yet.", "Nothing here."),
         "No notes yet.",
+    ),
+    Canary("raw colour", "frontend-design", replace(NOTE_LIST, "text-muted-foreground", "text-gray-400"), "no-raw-colors"),
+    Canary(
+        "raw colour inside cn()",
+        "frontend-design",
+        append(NOTE_LIST, "\nexport const Late = ({ on }: { on: boolean }) => <p className={cn('p-2', on && 'text-red-500')}>Late</p>\n"),
+        "no-raw-colors",
+    ),
+    Canary("one-off size", "frontend-design", replace(NOTE_LIST, "py-3", "py-[13px]"), "no-arbitrary-sizes"),
+    Canary(
+        "card inside a card",
+        "frontend-design",
+        append(NOTE_LIST, "\nexport const Boxed = () => (\n  <Card>\n    <Card>Boxed</Card>\n  </Card>\n)\n"),
+        "no-nested-cards",
+    ),
+    Canary(
+        "small label above a heading",
+        "frontend-design",
+        replace(NOTES_PAGE, "      <h1", '      <p className="text-xs uppercase">Your</p>\n      <h1'),
+        "no-kicker",
+    ),
+    Canary("emoji as an icon", "frontend-design", replace(NOTE_LIST, "Try again", "\U0001f504 Try again"), "no-emoji-icons"),
+    Canary(
+        "gradient text",
+        "frontend-design",
+        replace(NOTES_PAGE, "tracking-tight", "tracking-tight bg-gradient-to-r from-primary to-muted bg-clip-text text-transparent"),
+        "gradient-text",
+    ),
+    Canary(
+        "coloured bar down one side",
+        "frontend-design",
+        replace(NOTE_LIST, 'className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 border-primary p-3"'),
+        "side-tab",
+    ),
+    Canary(
+        "clickable element that is not a button",
+        "frontend-lint",
+        replace(NOTE_LIST, "<li ", "<li onClick={() => undefined} "),
+        "jsx-a11y",
     ),
     Canary(
         "dependency added without relocking",
@@ -214,6 +325,13 @@ CANARIES = [
         replace(SERVICE, "    return session.scalars(statement).all()\n", "    session.scalars(statement).all()\n    return []\n"),
         "survives a reload",
     ),
+    Canary(
+        "unreadable error message",
+        "browser-tests",
+        replace(NOTE_LIST, '<p role="alert">', '<p role="alert" className="text-muted">'),
+        "low-contrast",
+    ),
+    Canary("long title runs off the screen", "browser-tests", replace(NOTE_LIST, " wrap-anywhere", ""), "text-overflow"),
 ]
 
 
@@ -296,6 +414,17 @@ def command_hooks(args: argparse.Namespace) -> int:
     started = time.monotonic()
     done = hook(project, "post-edit.sh", {"tool_name": "Write", "tool_input": {"file_path": str(bad_ts)}})
     results.append(expect(done.returncode == 2 and "no-floating-promises" in done.stderr, f"per-edit hook: unhandled promise exits 2 ({time.monotonic() - started:.1f}s)", done.stderr + done.stdout))
+    reset(project)
+
+    listed = project / NOTE_LIST
+    original = listed.read_text()
+    done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(listed)}})
+    results.append(expect(done.returncode == 0, "per-edit hook: clean component exits 0", done.stderr + done.stdout))
+    for old, new, rule in (("text-muted-foreground", "text-gray-400", "no-raw-colors"), ('className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab")):
+        listed.write_text(original.replace(old, new))
+        started = time.monotonic()
+        done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(listed)}})
+        results.append(expect(done.returncode == 2 and "Design problems" in done.stderr and rule in done.stderr, f"per-edit hook: {rule} exits 2 as a design problem ({time.monotonic() - started:.1f}s)", done.stderr + done.stdout))
     reset(project)
 
     done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(project / "missing.py")}})

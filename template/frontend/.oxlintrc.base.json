@@ -2,6 +2,7 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": [
     "react",
+    "jsx-a11y",
     "typescript",
     "oxc",
     "import",
@@ -151,13 +152,6 @@
             ]
           }
         ]
-      }
-    },
-    {
-      "files": ["src/components/ui/**"],
-      "rules": {
-        "react/only-export-components": "off",
-        "typescript/consistent-type-imports": "off"
       }
     }
   ]

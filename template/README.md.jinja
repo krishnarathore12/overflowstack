@@ -16,20 +16,22 @@ make dev       # API and frontend dev server
 
 | When | What runs |
 |---|---|
-| After each edit by Claude Code | Formatter and linter on the edited file |
+| After each edit by Claude Code | Formatter, linter and design check on the edited file |
 | When Claude Code finishes a turn | `make verify-fast`, if files changed |
 | `git commit` | Credential scan and `make verify-fast` |
 | `git push` | `make verify` |
 | Pull request | `make verify`, changed-line coverage, the diff check summary |
 
-- `make verify-fast` needs no database: structure, no-comments, the diff check against `main`, lint, types, unit tests and the API contract.
-- `make verify` adds database tests, migration tests, API fuzzing, unused-code checks, the production build and browser tests.
+- `make verify-fast` needs no database: structure, no-comments, the diff check against `main`, lint, design, types, unit tests and the API contract.
+- `make verify` adds database tests, migration tests, API fuzzing, unused-code checks, the production build and browser tests, which also scan the rendered design.
 - `make check name=<check>` runs one check. `make check` lists them.
 - Each run records its result in `.verify/last.json`.
 - Checks run side by side. `VERIFY_JOBS=1 make verify` runs them one at a time, which is easier to read when debugging.
 - `make verify-fast` does not rerun a check whose files are the same as the last time it passed, and says so. `VERIFY_NO_CACHE=1 make verify-fast` runs them all. `make verify`, `make check` and CI always run everything.
 
 The project's rules are not written in a document. Each one is a check, and the failure message says what to do.
+
+Three skills in `.claude/skills/` cover the steps that need judgment. Ask for what you want and Claude Code picks the skill: "we never do X" (`add-check`), "I need to track customers" (`build-feature`), "this screen looks generic" (`review-ui`).
 
 ## Layout
 
