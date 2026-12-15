@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
+import { debuggingPort } from './design-scan.ts'
+
 const apiPort = process.env.API_PORT ?? '8000'
 const webPort = process.env.WEB_PORT ?? '4173'
 const startupTimeoutMs = 60_000
@@ -15,6 +17,7 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${webPort}`,
     trace: 'retain-on-failure',
+    launchOptions: { args: [`--remote-debugging-port=${debuggingPort}`] },
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [

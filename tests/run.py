@@ -46,14 +46,14 @@ def prepend(relative: Path | str, text: str) -> Mutation:
     return mutate
 
 
-def replace(relative: Path | str, old: str, new: str) -> Mutation:
+def replace(relative: Path | str, old: str, new: str, every: bool = False) -> Mutation:
     def mutate(project: Path) -> None:
         path = project / relative
         source = path.read_text()
         if old not in source:
             message = f"canary is out of date: {old!r} not found in {relative}"
             raise SystemExit(message)
-        path.write_text(source.replace(old, new, 1))
+        path.write_text(source.replace(old, new) if every else source.replace(old, new, 1))
 
     return mutate
 
@@ -188,6 +188,12 @@ CANARIES = [
         create("backend/app/features/orphans/__init__.py", ""),
         "exists in the backend but not",
     ),
+    Canary(
+        "browser test without a design scan",
+        "structure",
+        replace("frontend/e2e/notes.spec.ts", "await expectCleanDesign(page)", "await page.title()", every=True),
+        "never scans the rendered design",
+    ),
     Canary("merge conflict marker", "structure", append(".github/workflows/verify.yml", "\n<<<<<<< before updating\n"), "merge conflict marker"),
     Canary(
         "instructions file grows",
@@ -281,6 +287,13 @@ CANARIES = [
         replace(SERVICE, "    return session.scalars(statement).all()\n", "    session.scalars(statement).all()\n    return []\n"),
         "survives a reload",
     ),
+    Canary(
+        "unreadable error message",
+        "browser-tests",
+        replace(NOTE_LIST, '<p role="alert">', '<p role="alert" className="text-muted">'),
+        "low-contrast",
+    ),
+    Canary("long title runs off the screen", "browser-tests", replace(NOTE_LIST, " wrap-anywhere", ""), "text-overflow"),
 ]
 
 

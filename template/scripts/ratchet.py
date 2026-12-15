@@ -79,6 +79,8 @@ CHECKER_CONFIG = (
     ".impeccable/*",
     "frontend/vitest.config.*",
     "frontend/playwright.config.*",
+    "frontend/design-scan.ts",
+    "frontend/sgconfig.design.yml",
     "frontend/pnpm-workspace.yaml",
 )
 ADVICE = (

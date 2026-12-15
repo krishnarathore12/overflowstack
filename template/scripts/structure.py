@@ -94,8 +94,14 @@ def feature_findings() -> list[str]:
                 findings.append(f"frontend/src/features/{name}/{required} is missing.")
         if not [*folder.rglob("*.test.ts"), *folder.rglob("*.test.tsx")]:
             findings.append(f"frontend/src/features/{name}/ needs at least one *.test.tsx file.")
-        if not (E2E / f"{name}.spec.ts").is_file():
+        browser_test = E2E / f"{name}.spec.ts"
+        if not browser_test.is_file():
             findings.append(f"frontend/e2e/{name}.spec.ts is missing: every frontend feature has a browser test.")
+        elif "expectCleanDesign(page)" not in browser_test.read_text():
+            findings.append(
+                f"frontend/e2e/{name}.spec.ts never scans the rendered design. "
+                "Call `await expectCleanDesign(page)` from '../design-scan.ts' with data, when empty and on an error."
+            )
     for name in sorted(backend - frontend - set(settings.get("backend_only", []))):
         findings.append(
             f"Feature '{name}' exists in the backend but not in frontend/src/features/. "
