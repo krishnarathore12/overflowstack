@@ -9,8 +9,9 @@ What changed from the plan:
 - Each design scan also saves a picture, which `review-ui` reads.
 - Also fixed on the way: `lucide-react` was missing, the stock red failed contrast on its own delete button, and `verify-fast` could fail on code that had just been corrected.
 - Each skill was tried on one request, not three.
+- `src/components/ui` is not linted at all. It is shadcn's code: adding every component broke about 19 rules. Edits made there are not linted either.
 
-Still open: tagging a release, and whether to exempt `src/components/ui` from more lint rules. Adding every shadcn component breaks about 19 of them; `sidebar` alone breaks two.
+Still open: tagging a release.
 
 ## Goal
 
