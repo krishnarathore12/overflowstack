@@ -1,0 +1,14 @@
+id: no-emoji-icons
+language: Tsx
+severity: error
+message: 'Emoji or symbol character used in the interface. Use an icon from lucide-react, or words.'
+rule:
+  any:
+    - kind: jsx_text
+    - kind: string_fragment
+  regex: '[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]'
+files:
+  - src/**/*.tsx
+ignores:
+  - src/components/ui/**
+  - src/**/*.test.tsx

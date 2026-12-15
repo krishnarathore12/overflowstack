@@ -8,8 +8,8 @@ export function NoteList() {
 
   if (notes.isPending) {
     return (
-      <div role="status" className="flex flex-col gap-6 py-4">
-        <span className="sr-only">Loading notes…</span>
+      <div className="flex flex-col gap-6 py-4">
+        <output className="sr-only">Loading notes…</output>
         <Skeleton className="h-4 w-2/3" />
         <Skeleton className="h-4 w-1/2" />
         <Skeleton className="h-4 w-3/5" />

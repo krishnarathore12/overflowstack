@@ -86,6 +86,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^5.1.1
         version: 5.1.1(vitest@5.1.1)
+      impeccable:
+        specifier: 4.13.5
+        version: 4.13.5
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
@@ -445,6 +448,36 @@ packages:
         optional: true
       zod:
         optional: true
+
+  '@impeccable/cli-darwin-arm64@0.1.39':
+    resolution: {integrity: sha512-RMl9W7PUG0oqXIgbjqXcGE8PBgaNquQS2QFf79ec3gU2NZSg3Q+IIXmFx2iIwlk8CL0GuAffN9DCN5FoEkFnwQ==}
+    cpu: [arm64]
+    os: [darwin]
+    hasBin: true
+
+  '@impeccable/cli-darwin-x64@0.1.39':
+    resolution: {integrity: sha512-nmnDyf07rtkYIoVKWTdOELAxkZO65Vcdgq/esZt2FVwMhgHyejzN58Y5Zclf5i7oT1Y5bzX+C4zdoIyWkWGzww==}
+    cpu: [x64]
+    os: [darwin]
+    hasBin: true
+
+  '@impeccable/cli-linux-arm64@0.1.39':
+    resolution: {integrity: sha512-cLNYskvhi8sxvS0KOd3aHq5luSjr3j4wQRDKSXbHFlWYZHD2LE72YzeOggp8htdttOb97Kj45XUgqCLl6cKLow==}
+    cpu: [arm64]
+    os: [linux]
+    hasBin: true
+
+  '@impeccable/cli-linux-x64@0.1.39':
+    resolution: {integrity: sha512-ARcF8N5z8jtUnJtP3Ce/EJDH+GwBRp25jEywbD/t07bbzB1+/cEYv+WDiWkLMab2Nq9PItob/N+uY+fNFSK61Q==}
+    cpu: [x64]
+    os: [linux]
+    hasBin: true
+
+  '@impeccable/cli-windows-x64@0.1.39':
+    resolution: {integrity: sha512-Tf9DkaWXoumfJDJqBtUtiCo2gXrvNaMJ2Km87HblIhHLIOK162Gq+DPEDg5gok5RKY/RgAcYLGG0l504XECyfw==}
+    cpu: [x64]
+    os: [win32]
+    hasBin: true
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -2433,6 +2466,11 @@ packages:
     resolution: {integrity: sha512-hsBTNUqQTDwkWtcdYI2i06Y/nUBEsNEDJKjWdigLvegy8kDuJAS8uRlpkkcQpyEXL0Z/pjDy5HBmMjRCJ2gq+g==}
     engines: {node: '>= 4'}
 
+  impeccable@4.13.5:
+    resolution: {integrity: sha512-ce2ow2g0sKz1T5xoTEDMDbRjbAuvAVBAproeub85x57jZXw25Sjhq17cRR/mAy/sDziAGZbs9/ErqHN7BR4fKg==}
+    engines: {node: '>=18.19.0'}
+    hasBin: true
+
   indent-string@4.0.0:
     resolution: {integrity: sha512-EdDDZu4A2OyIK7Lr/2zG+w5jmbuk1DVBnEwREQvBzspBJkCEbRa8GxU1lghYcaGJCnRWibjDXlq779X1/y5xwg==}
     engines: {node: '>=8'}
@@ -3743,6 +3781,21 @@ snapshots:
       ajv: 8.20.0
       ajv-formats: 2.1.1(ajv@8.20.0)
       zod: 4.6.7
+
+  '@impeccable/cli-darwin-arm64@0.1.39':
+    optional: true
+
+  '@impeccable/cli-darwin-x64@0.1.39':
+    optional: true
+
+  '@impeccable/cli-linux-arm64@0.1.39':
+    optional: true
+
+  '@impeccable/cli-linux-x64@0.1.39':
+    optional: true
+
+  '@impeccable/cli-windows-x64@0.1.39':
+    optional: true
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -5450,6 +5503,14 @@ snapshots:
   human-signals@8.0.1: {}
 
   ignore@5.3.2: {}
+
+  impeccable@4.13.5:
+    optionalDependencies:
+      '@impeccable/cli-darwin-arm64': 0.1.39
+      '@impeccable/cli-darwin-x64': 0.1.39
+      '@impeccable/cli-linux-arm64': 0.1.39
+      '@impeccable/cli-linux-x64': 0.1.39
+      '@impeccable/cli-windows-x64': 0.1.39
 
   indent-string@4.0.0: {}
 

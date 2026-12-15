@@ -1,0 +1,16 @@
+id: no-nested-cards
+language: Tsx
+severity: error
+message: 'A card inside a card. Keep the outer one and separate its parts with spacing, a heading or a divider.'
+rule:
+  kind: jsx_element
+  regex: '^<Card[\s>]'
+  inside:
+    stopBy: end
+    kind: jsx_element
+    regex: '^<Card[\s>]'
+files:
+  - src/**/*.tsx
+ignores:
+  - src/components/ui/**
+  - src/**/*.test.tsx

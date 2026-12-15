@@ -41,6 +41,7 @@ INPUTS = {
     "api-contract": CONTRACT_INPUTS,
     "frontend-format": FRONTEND_INPUTS,
     "frontend-lint": FRONTEND_INPUTS,
+    "frontend-design": FRONTEND_INPUTS,
     "frontend-types": FRONTEND_INPUTS,
     "frontend-tests": FRONTEND_INPUTS,
 }
@@ -60,11 +61,12 @@ class Check:
     inputs: tuple[str, ...] = ()
 
 
-def script(name: str) -> list[str]:
+def script(*names: str, paths: str = "") -> list[str]:
     scripts = json.loads((FRONTEND / "package.json").read_text()).get("scripts", {})
-    if name not in scripts:
-        return ["pnpm", "--silent", name]
-    return ["sh", "-c", f'PATH="$PWD/node_modules/.bin:$PATH"; {scripts[name]}']
+    for name in names:
+        if name not in scripts:
+            return ["pnpm", "--silent", name]
+    return ["sh", "-c", f'PATH="$PWD/node_modules/.bin:$PATH"; {" && ".join(scripts[name] for name in names)} {paths}']
 
 
 def builtin_checks() -> list[Check]:
@@ -154,6 +156,13 @@ def builtin_checks() -> list[Check]:
             FRONTEND,
             script("lint"),
             "Fix the code. Do not add a disable comment.",
+        ),
+        Check(
+            "frontend-design",
+            fast,
+            FRONTEND,
+            script("design-rules", "design-scan", paths="src index.html"),
+            "Change the design as the message says. Do not hide the finding.",
         ),
         Check(
             "frontend-types",

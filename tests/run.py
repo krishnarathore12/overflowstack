@@ -17,6 +17,8 @@ NOTES_BACKEND = Path("backend/app/features/notes")
 NOTES_FRONTEND = Path("frontend/src/features/notes")
 SERVICE = NOTES_BACKEND / "service.py"
 API_TS = NOTES_FRONTEND / "api.ts"
+NOTES_PAGE = NOTES_FRONTEND / "components/notes-page.tsx"
+NOTE_LIST = NOTES_FRONTEND / "components/note-list.tsx"
 Mutation = Callable[[Path], None]
 
 
@@ -155,7 +157,7 @@ CANARIES = [
     Canary(
         "design detector silenced by an attribute",
         "ratchet",
-        replace(NOTES_FRONTEND / "components/note-list.tsx", "<li ", '<li data-impeccable-ignore="side-tab" '),
+        replace(NOTE_LIST, "<li ", '<li data-impeccable-ignore="side-tab" '),
         "design detector suppression",
     ),
     Canary("test file deleted", "ratchet", delete(NOTES_BACKEND / "tests/test_schemas.py"), "test file deleted"),
@@ -198,6 +200,45 @@ CANARIES = [
         "frontend-tests",
         replace(NOTES_FRONTEND / "components/note-list.tsx", "No notes yet.", "Nothing here."),
         "No notes yet.",
+    ),
+    Canary("raw colour", "frontend-design", replace(NOTE_LIST, "text-muted-foreground", "text-gray-400"), "no-raw-colors"),
+    Canary(
+        "raw colour inside cn()",
+        "frontend-design",
+        append(NOTE_LIST, "\nexport const Late = ({ on }: { on: boolean }) => <p className={cn('p-2', on && 'text-red-500')}>Late</p>\n"),
+        "no-raw-colors",
+    ),
+    Canary("one-off size", "frontend-design", replace(NOTE_LIST, "py-3", "py-[13px]"), "no-arbitrary-sizes"),
+    Canary(
+        "card inside a card",
+        "frontend-design",
+        append(NOTE_LIST, "\nexport const Boxed = () => (\n  <Card>\n    <Card>Boxed</Card>\n  </Card>\n)\n"),
+        "no-nested-cards",
+    ),
+    Canary(
+        "small label above a heading",
+        "frontend-design",
+        replace(NOTES_PAGE, "      <h1", '      <p className="text-xs uppercase">Your</p>\n      <h1'),
+        "no-kicker",
+    ),
+    Canary("emoji as an icon", "frontend-design", replace(NOTE_LIST, "Try again", "\U0001f504 Try again"), "no-emoji-icons"),
+    Canary(
+        "gradient text",
+        "frontend-design",
+        replace(NOTES_PAGE, "tracking-tight", "tracking-tight bg-gradient-to-r from-primary to-muted bg-clip-text text-transparent"),
+        "gradient-text",
+    ),
+    Canary(
+        "coloured bar down one side",
+        "frontend-design",
+        replace(NOTE_LIST, 'className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 border-primary p-3"'),
+        "side-tab",
+    ),
+    Canary(
+        "clickable element that is not a button",
+        "frontend-lint",
+        replace(NOTE_LIST, "<li ", "<li onClick={() => undefined} "),
+        "jsx-a11y",
     ),
     Canary(
         "dependency added without relocking",
@@ -322,6 +363,17 @@ def command_hooks(args: argparse.Namespace) -> int:
     started = time.monotonic()
     done = hook(project, "post-edit.sh", {"tool_name": "Write", "tool_input": {"file_path": str(bad_ts)}})
     results.append(expect(done.returncode == 2 and "no-floating-promises" in done.stderr, f"per-edit hook: unhandled promise exits 2 ({time.monotonic() - started:.1f}s)", done.stderr + done.stdout))
+    reset(project)
+
+    listed = project / NOTE_LIST
+    original = listed.read_text()
+    done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(listed)}})
+    results.append(expect(done.returncode == 0, "per-edit hook: clean component exits 0", done.stderr + done.stdout))
+    for old, new, rule in (("text-muted-foreground", "text-gray-400", "no-raw-colors"), ('className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab")):
+        listed.write_text(original.replace(old, new))
+        started = time.monotonic()
+        done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(listed)}})
+        results.append(expect(done.returncode == 2 and "Design problems" in done.stderr and rule in done.stderr, f"per-edit hook: {rule} exits 2 as a design problem ({time.monotonic() - started:.1f}s)", done.stderr + done.stdout))
     reset(project)
 
     done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(project / "missing.py")}})
