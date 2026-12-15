@@ -44,6 +44,30 @@ test('reports a failure to load notes', async () => {
   expect(await screen.findByText('Could not load notes.')).toBeVisible()
 })
 
+test('tries again after a failure to load notes', async () => {
+  const user = userEvent.setup()
+  const fakeApi = installFakeApi()
+  fakeApi.on('GET', '/api/notes', () =>
+    Response.json({ detail: 'boom' }, { status: 500 }),
+  )
+
+  renderWithQueryClient(<NotesPage />)
+  const tryAgain = await screen.findByRole('button', { name: 'Try again' })
+  fakeApi.on('GET', '/api/notes', () => Response.json([OLDER]))
+  await user.click(tryAgain)
+
+  expect(await screen.findByText('Older note')).toBeVisible()
+})
+
+test('says that notes are loading', () => {
+  const fakeApi = installFakeApi()
+  fakeApi.on('GET', '/api/notes', () => Response.json([]))
+
+  renderWithQueryClient(<NotesPage />)
+
+  expect(screen.getByRole('status')).toHaveTextContent('Loading notes…')
+})
+
 test('posts the trimmed title, shows the new note first and clears the form', async () => {
   const user = userEvent.setup()
   const fakeApi = installFakeApi()
