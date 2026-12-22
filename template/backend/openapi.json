@@ -61,6 +61,28 @@
         "title": "NoteCreate",
         "type": "object"
       },
+      "NotePage": {
+        "description": "One page of notes, and how many pages there are.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NoteRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "pages"
+        ],
+        "title": "NotePage",
+        "type": "object"
+      },
       "NoteRead": {
         "description": "A stored note.",
         "properties": {
@@ -158,22 +180,54 @@
     },
     "/api/notes": {
       "get": {
-        "description": "List every note, newest first.",
+        "description": "List notes, newest first, optionally only those whose title contains `q`.",
         "operationId": "list_notes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "pattern": "^[^\\x00]*$",
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/NoteRead"
-                  },
-                  "title": "Response List Notes",
-                  "type": "array"
+                  "$ref": "#/components/schemas/NotePage"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List Notes",

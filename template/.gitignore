@@ -1,6 +1,7 @@
 .env
 .env.local
 .verify/
+.logs/
 .DS_Store
 .claude/skills/fastapi
 

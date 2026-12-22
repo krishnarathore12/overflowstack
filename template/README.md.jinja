@@ -12,6 +12,22 @@ make dev       # API and frontend dev server
 
 `make help` lists every command.
 
+`make setup` writes `.env` with ports and a database that belong to this folder alone, so another project or a second git worktree cannot collide with it. Run `make setup` in each new worktree. Variables set in the shell win over the file.
+
+## When something breaks
+
+Every response carries an `X-Request-ID`, and the error screens show it. The backend logs one line per request under that ID: route, status, time and number of database queries.
+
+```bash
+make logs                    # the last 20 requests to `make dev`
+make logs errors=1           # only the ones that failed, with the traceback
+make logs request=7f3a       # one request, by the start of its ID
+make logs route=/api/notes   # one route
+make logs source=e2e         # the last browser test run
+```
+
+A failed browser test prints what the backend logged during that test. In production the server writes JSON lines to stderr, or to `LOG_FILE` when that is set.
+
 ## How the checks work
 
 | When | What runs |
@@ -22,7 +38,7 @@ make dev       # API and frontend dev server
 | `git push` | `make verify` |
 | Pull request | `make verify`, changed-line coverage, the diff check summary |
 
-- `make verify-fast` needs no database: structure, no-comments, the diff check against `main`, lint, design, types, unit tests and the API contract.
+- `make verify-fast` needs no database: structure, no-comments, the diff check against `main`, lint, design, types, unit tests, the API contract and the route tree.
 - `make verify` adds database tests, migration tests, API fuzzing, unused-code checks, the production build and browser tests, which also scan the rendered design.
 - `make check name=<check>` runs one check. `make check` lists them.
 - Each run records its result in `.verify/last.json`.
@@ -31,15 +47,17 @@ make dev       # API and frontend dev server
 
 The project's rules are not written in a document. Each one is a check, and the failure message says what to do.
 
-Three skills in `.claude/skills/` cover the steps that need judgment. Ask for what you want and Claude Code picks the skill: "we never do X" (`add-check`), "I need to track customers" (`build-feature`), "this screen looks generic" (`review-ui`).
+Claude Code and Codex share three skills. Use `add-check` to prevent a repeated mistake, `build-feature` to implement a feature, and `review-ui` to inspect a rendered screen. In Codex, type `$` to pick a skill. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
 
 ## Layout
 
 ```
-backend/app/core/                shared code: settings, database
+backend/app/core/                shared code: settings, database, logging, pages
 backend/app/features/<name>/     router, schemas, models, service, tests
 backend/migrations/              Alembic migrations, one shared folder
+frontend/src/routes/             one file per address; `__root.tsx` is the header
 frontend/src/features/<name>/    api, hooks, schema, components, tests
+frontend/src/components/         the loading, error and not-found screens every route uses
 frontend/src/components/ui/      shadcn/ui components
 frontend/src/lib/                shared helpers and the generated API client
 frontend/e2e/<name>.spec.ts      browser tests

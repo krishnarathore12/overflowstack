@@ -3,6 +3,7 @@ import { vi } from 'vitest'
 type RecordedRequest = {
   method: string
   path: string
+  query: Record<string, string>
   body: unknown
 }
 
@@ -18,9 +19,11 @@ export function installFakeApi(): FakeApi {
   const routes = new Map<string, Route>()
 
   const handle = async (request: Request): Promise<Response> => {
+    const url = new URL(request.url)
     const recorded: RecordedRequest = {
       method: request.method,
-      path: new URL(request.url).pathname,
+      path: url.pathname,
+      query: Object.fromEntries(url.searchParams),
       body: request.body === null ? null : await request.json(),
     }
     requests.push(recorded)

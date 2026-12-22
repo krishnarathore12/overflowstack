@@ -12,8 +12,6 @@ jobs:
   reports:
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    env:
-      DATABASE_URL: postgresql+psycopg://app:app@localhost:54329/app
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -24,7 +22,7 @@ jobs:
         with:
           node-version-file: frontend/.node-version
       - run: (cd backend && uv sync --locked) && (cd frontend && pnpm install --frozen-lockfile)
-      - run: docker compose up -d --wait db
+      - run: python3 scripts/environment.py && docker compose up -d --wait db
 
       - name: Tests that pass when the code is broken (mutation testing)
         continue-on-error: true

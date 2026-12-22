@@ -1,28 +1,18 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 
-import { expect, test } from '@playwright/test'
-import { z } from 'zod'
+import { expect } from '@playwright/test'
 
+import { test } from '../browser-test.ts'
 import { expectCleanDesign } from '../design-scan.ts'
 
-const appConfigSchema = z.object({ name: z.string().min(1) })
-
-function expectedAppName(): string {
-  const path = fileURLToPath(new URL('../../app.json', import.meta.url))
-  if (!existsSync(path)) {
-    return 'overflowstack app'
-  }
-  return appConfigSchema.parse(JSON.parse(readFileSync(path, 'utf8'))).name
-}
+const notesApi = /\/api\/notes(\?|$)/
 
 test('a note added through the form is listed first and survives a reload', async ({
   page,
 }) => {
   const title = `Buy milk ${randomUUID()}`
 
-  await page.goto('/')
+  await page.goto('/notes')
   await page.getByLabel('Title').fill(title)
   await page.getByRole('button', { name: 'Add note' }).click()
 
@@ -39,8 +29,10 @@ test('the list looks right on a desktop and on a phone', async ({ page }) => {
     title,
     created_at: '2026-01-01T09:00:00Z',
   }))
-  await page.route('**/api/notes', (route) => route.fulfill({ json: notes }))
-  await page.goto('/')
+  await page.route(notesApi, (route) =>
+    route.fulfill({ json: { items: notes, pages: 3 } }),
+  )
+  await page.goto('/notes')
   await expect(page.getByRole('listitem')).toHaveCount(notes.length)
   await expectCleanDesign(page)
 
@@ -49,30 +41,37 @@ test('the list looks right on a desktop and on a phone', async ({ page }) => {
 })
 
 test('the empty list looks right', async ({ page }) => {
-  await page.route('**/api/notes', (route) => route.fulfill({ json: [] }))
-  await page.goto('/')
+  await page.route(notesApi, (route) =>
+    route.fulfill({ json: { items: [], pages: 0 } }),
+  )
+  await page.goto('/notes')
   await expect(page.getByText('No notes yet.')).toBeVisible()
   await expectCleanDesign(page)
 })
 
 test('a failure to load looks right', async ({ page }) => {
   await page.clock.install()
-  await page.route('**/api/notes', (route) =>
-    route.fulfill({ status: 500, json: {} }),
+  await page.route(notesApi, (route) =>
+    route.fulfill({
+      status: 500,
+      headers: { 'X-Request-ID': 'abc123' },
+      json: {},
+    }),
   )
-  await page.goto('/')
+  await page.goto('/notes')
   await expect(async () => {
     await page.clock.runFor(5_000)
     await expect(page.getByText('Could not load notes.')).toBeVisible({
       timeout: 100,
     })
   }).toPass()
+  await expect(page.getByText('abc123')).toBeVisible()
   await page.clock.resume()
   await expectCleanDesign(page)
 })
 
 test('a blank title is rejected in the form', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/notes')
   await page.getByLabel('Title').fill('   ')
   await page.getByRole('button', { name: 'Add note' }).click()
 
@@ -82,7 +81,7 @@ test('a blank title is rejected in the form', async ({ page }) => {
 test('a title longer than 200 characters is rejected in the form', async ({
   page,
 }) => {
-  await page.goto('/')
+  await page.goto('/notes')
   await page.getByLabel('Title').fill('a'.repeat(201))
   await page.getByRole('button', { name: 'Add note' }).click()
 
@@ -91,8 +90,53 @@ test('a title longer than 200 characters is rejected in the form', async ({
   ).toBeVisible()
 })
 
-test('the page title is the app name', async ({ page }) => {
-  await page.goto('/')
+test('notes can be opened from the header', async ({ page }) => {
+  await page.goto('/nowhere')
+  const link = page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Notes' })
+  await expect(link, 'Link to it in src/routes/__root.tsx').toBeVisible()
+  await link.click()
 
-  await expect(page).toHaveTitle(expectedAppName())
+  await expect(page.getByRole('heading', { name: 'Notes' })).toBeVisible()
+})
+
+test('the page and the filter survive a reload and the back button', async ({
+  page,
+  request,
+}) => {
+  const marker = randomUUID()
+  const created = await Promise.all(
+    Array.from({ length: 21 }, (_, index) =>
+      request.post('/api/notes', { data: { title: `${marker} ${index}` } }),
+    ),
+  )
+  expect(created.map((response) => response.status())).toEqual(
+    Array.from({ length: 21 }, () => 201),
+  )
+
+  await page.goto('/notes')
+  await page.getByLabel('Find notes').fill(marker)
+  await page.getByRole('button', { name: 'Find' }).click()
+  await expect(page.getByText('Page 1 of 2')).toBeVisible()
+  await expect(page.getByRole('listitem')).toHaveCount(20)
+
+  await page.getByRole('link', { name: 'Next' }).click()
+  await expect(page.getByRole('listitem')).toHaveCount(1)
+
+  await page.reload()
+  await expect(page.getByText('Page 2 of 2')).toBeVisible()
+  await expect(page.getByLabel('Find notes')).toHaveValue(marker)
+
+  await page.goBack()
+  await expect(page.getByText('Page 1 of 2')).toBeVisible()
+})
+
+test('a filter that matches nothing looks right', async ({ page }) => {
+  await page.route(notesApi, (route) =>
+    route.fulfill({ json: { items: [], pages: 0 } }),
+  )
+  await page.goto(`/notes?q=${'a'.repeat(200)}`)
+  await expect(page.getByText('No notes contain')).toBeVisible()
+  await expectCleanDesign(page)
 })

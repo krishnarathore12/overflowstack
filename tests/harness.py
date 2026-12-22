@@ -5,6 +5,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -64,6 +65,7 @@ def generate(destination: Path, install: bool = True) -> Path:
     if install:
         must(["uv", "sync", "--locked", "--quiet"], destination / "backend")
         must(["pnpm", "install", "--frozen-lockfile", "--silent"], destination / "frontend")
+    must([sys.executable, "scripts/environment.py"], destination)
     must(["git", "add", "-A"], destination)
     must(["git", "commit", "-q", "--no-verify", "-m", "generated"], destination)
     return destination

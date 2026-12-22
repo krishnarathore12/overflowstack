@@ -33,7 +33,7 @@ export interface paths {
         };
         /**
          * List Notes
-         * @description List every note, newest first.
+         * @description List notes, newest first, optionally only those whose title contains `q`.
          */
         get: operations["list_notes"];
         put?: never;
@@ -83,6 +83,16 @@ export interface components {
         NoteCreate: {
             /** Title */
             title: string;
+        };
+        /**
+         * NotePage
+         * @description One page of notes, and how many pages there are.
+         */
+        NotePage: {
+            /** Items */
+            items: components["schemas"]["NoteRead"][];
+            /** Pages */
+            pages: number;
         };
         /**
          * NoteRead
@@ -143,7 +153,10 @@ export interface operations {
     };
     list_notes: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                q?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -156,7 +169,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NoteRead"][];
+                    "application/json": components["schemas"]["NotePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

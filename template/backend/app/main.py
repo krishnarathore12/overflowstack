@@ -3,6 +3,9 @@ from fastapi.routing import APIRoute
 
 from app.core import health
 from app.core.errors import install_error_handlers
+from app.core.logs import configure_logging
+from app.core.request_log import log_request
+from app.core.settings import get_settings
 from app.registry import feature_routers
 
 
@@ -25,7 +28,9 @@ def create_app() -> FastAPI:
         api.include_router(router)
     application.include_router(api)
     install_error_handlers(application)
+    application.middleware("http")(log_request)
     return application
 
 
+configure_logging(get_settings().log_file)
 app = create_app()

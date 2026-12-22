@@ -1,15 +1,16 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-API_PORT ?= 8000
-WEB_PORT ?= 5173
+from-env-file = $(shell sed -n 's/^$(1)=//p' .env 2>/dev/null)
+API_PORT ?= $(or $(call from-env-file,API_PORT),8000)
+WEB_PORT ?= $(or $(call from-env-file,WEB_PORT),5173)
 PY := uv run --no-project --python 3.13 python
 BACKEND := cd backend && uv run --locked
 FRONTEND := cd frontend && pnpm --silent
 
-export API_PORT
+export API_PORT WEB_PORT
 
-.PHONY: help setup doctor verify-fast verify check fingerprint api-types db-up db-down migrate migration dev dev-api dev-web feature format relock secrets
+.PHONY: help setup doctor verify-fast verify check fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature format relock secrets
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -36,6 +37,12 @@ api-types: ## Regenerate backend/openapi.json and the frontend API types
 	@$(BACKEND) python -m app.openapi
 	@$(FRONTEND) api-types
 
+routes: ## Regenerate the frontend route tree from frontend/src/routes
+	@$(FRONTEND) routes
+
+logs: ## What the backend logged, by request: make logs errors=1, route=/api/notes, request=<id>, source=e2e, last=50
+	@$(PY) scripts/logs.py $(if $(source),--source "$(source)") $(if $(request),--request "$(request)") $(if $(route),--route "$(route)") $(if $(errors),--errors) $(if $(last),--last "$(last)")
+
 db-up: ## Start Postgres (reuses a server already answering at DATABASE_URL)
 	@$(BACKEND) python ../scripts/db.py ensure
 
@@ -50,10 +57,10 @@ migration: db-up ## Create a migration from model changes: make migration m="add
 	@$(BACKEND) alembic revision --autogenerate -m "$(m)"
 
 dev-api:
-	@$(BACKEND) uvicorn app.main:app --reload --port $(API_PORT)
+	@$(BACKEND) env LOG_FILE="$(CURDIR)/.logs/dev.jsonl" uvicorn app.main:app --reload --port $(API_PORT)
 
 dev-web:
-	@$(FRONTEND) dev --port $(WEB_PORT)
+	@$(FRONTEND) dev
 
 dev: migrate ## Run the API and the frontend dev server together
 	@$(MAKE) -j2 dev-api dev-web

@@ -1,10 +1,18 @@
+import { getRouteApi } from '@tanstack/react-router'
+
+import { RequestId } from '@/components/request-id'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 
 import { useNotes } from '../hooks'
+import { NotePages } from './note-pages'
+import { NotesEmpty } from './notes-empty'
+
+const route = getRouteApi('/notes')
 
 export function NoteList() {
-  const notes = useNotes()
+  const search = route.useSearch()
+  const notes = useNotes(search)
 
   if (notes.isPending) {
     return (
@@ -20,6 +28,7 @@ export function NoteList() {
     return (
       <div className="flex flex-col items-start gap-3 border-t py-6">
         <p role="alert">Could not load notes.</p>
+        <RequestId error={notes.error} />
         <Button
           variant="outline"
           disabled={notes.isFetching}
@@ -32,21 +41,19 @@ export function NoteList() {
       </div>
     )
   }
-  if (notes.data.length === 0) {
-    return (
-      <div className="border-t py-6">
-        <p className="font-medium">No notes yet.</p>
-        <p className="text-muted-foreground">Add the first one above.</p>
-      </div>
-    )
+  if (notes.data.items.length === 0) {
+    return <NotesEmpty pages={notes.data.pages} search={search} />
   }
   return (
-    <ul className="divide-y border-y">
-      {notes.data.map((note) => (
-        <li key={note.id} className="py-3 wrap-anywhere">
-          {note.title}
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-4" aria-busy={notes.isPlaceholderData}>
+      <ul className="divide-y border-y">
+        {notes.data.items.map((note) => (
+          <li key={note.id} className="py-3 wrap-anywhere">
+            {note.title}
+          </li>
+        ))}
+      </ul>
+      <NotePages page={search.page} pages={notes.data.pages} />
+    </div>
   )
 }

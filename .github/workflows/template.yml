@@ -12,8 +12,6 @@ jobs:
   self-test:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      DATABASE_URL: postgresql+psycopg://app:app@localhost:54329/app
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -23,8 +21,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version-file: template/frontend/.node-version
-      - name: Start Postgres
-        run: docker compose -f template/compose.yml up -d --wait db
       - name: Generate a project
         run: uv run --no-project --python 3.13 python tests/run.py generate "$RUNNER_TEMP/project"
       - name: Browser for the browser tests
@@ -35,5 +31,7 @@ jobs:
         run: uv run --no-project --python 3.13 python tests/run.py canaries "$RUNNER_TEMP/project"
       - name: Hook scripts behave
         run: uv run --no-project --python 3.13 python tests/run.py hooks "$RUNNER_TEMP/project"
+      - name: Two projects never share a database or a port
+        run: uv run --no-project --python 3.13 python tests/run.py isolation
       - name: Updating a project leaves no conflicts
         run: uv run --no-project --python 3.13 python tests/run.py update

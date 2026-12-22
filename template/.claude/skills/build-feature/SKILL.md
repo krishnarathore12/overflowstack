@@ -19,17 +19,22 @@ Run `make feature name=<plural>`, adding `singular=<one>` when it is not the nam
 
 1. **Model.** Replace `title` with the real fields. Put each limit in the database too, as the sample does with `CheckConstraint`. Index the columns you filter or sort by, and foreign keys.
 2. **Migration.** Run `make migration m="add <plural>"`, then read the file. A rename shows up as a drop and an add, which loses the data: rewrite it as a rename.
-3. **Schemas, service, router.** A route for one item answers 404 when it is missing, and declares that response. A list that can grow takes a limit.
+3. **Schemas, service, router.** A route for one item answers 404 when it is missing, and declares that response. Lists go through `paginate` in `app/core/pages.py`.
 4. **API types.** Run `make api-types`.
-5. **Screen.** Show it in `frontend/src/app.tsx`.
+5. **Screen.** `make feature` made its route in `frontend/src/routes/`. Link to it in the header, in `__root.tsx`. Keep filters and page numbers in the address, through the route's search schema.
 6. **Tests.** Turn the names from step 1 into real tests. Keep the design scans.
 
 ## What the sample does not show
 
 - **Edit and delete.** Confirm a delete, or offer undo. After each change, invalidate the same query key the list uses.
+- **A page for one item.** Add `frontend/src/routes/<plural>_.$id.tsx`, then run `make routes`. When the error is an `ApiError` with status 404, return `<NotFoundScreen />`.
 - **Links between features.** Backend features cannot import each other. Point at the other table by name, `ForeignKey("customers.id")`, and pass ids between services. If two features need the same code, move it to `app/core`.
 - **On the frontend**, import another feature only from `@/features/<name>`.
 - **shadcn/ui.** Run its commands inside `frontend/`, where `components.json` is: `pnpm exec shadcn add <component>`.
+
+## When something fails
+
+Run `make logs errors=1` for what the backend did, or `make logs request=<id>` with the request ID from the screen or the response header. Failed browser tests print it for you. Log what a step decided with `structlog.stdlib.get_logger(__name__)`; the request ID is added by itself. Never log what a user typed.
 
 ## 4. Finish
 
