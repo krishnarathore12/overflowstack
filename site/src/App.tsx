@@ -1,5 +1,5 @@
 import { Hero } from '@/components/hero'
-import { Checks, Moments, Pyramid, SiteFooter, Start, Talk } from '@/components/sections'
+import { Checks, Failures, Moments, SiteFooter, Skills, Start, Talk } from '@/components/sections'
 import { SiteHeader } from '@/components/site-header'
 
 function App() {
@@ -8,10 +8,11 @@ function App() {
       <SiteHeader />
       <main>
         <Hero />
-        <Talk />
-        <Pyramid />
-        <Checks />
         <Moments />
+        <Checks />
+        <Failures />
+        <Skills />
+        <Talk />
         <Start />
       </main>
       <SiteFooter />
