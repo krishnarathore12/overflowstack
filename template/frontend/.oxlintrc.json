@@ -8,6 +8,7 @@
     "playwright-report",
     "src/components/ui",
     "src/lib/api/schema.d.ts",
+    "src/routeTree.gen.ts",
     ".pnpmfile.cjs"
   ],
   "rules": {}

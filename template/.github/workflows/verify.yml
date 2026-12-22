@@ -19,7 +19,6 @@ jobs:
     timeout-minutes: 30
     env:
       CI: "true"
-      DATABASE_URL: postgresql+psycopg://app:app@localhost:54329/app
       RATCHET_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
       RATCHET_OVERRIDE: ${{ contains(github.event.pull_request.labels.*.name, 'ratchet-override') && '1' || '0' }}
     steps:
@@ -53,7 +52,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Start Postgres
-        run: docker compose up -d --wait db
+        run: python3 scripts/environment.py && docker compose up -d --wait db
 
       - name: Verify
         run: make verify

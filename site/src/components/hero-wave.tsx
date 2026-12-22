@@ -343,10 +343,9 @@ function draw(context: CanvasRenderingContext2D, view: View, scene: Scene): void
 
 type HeroWaveProps = {
   ground: RefObject<HTMLElement | null>
-  onArrive: () => void
 }
 
-export function HeroWave({ ground, onArrive }: HeroWaveProps) {
+export function HeroWave({ ground }: HeroWaveProps) {
   const frame = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
 
@@ -370,7 +369,6 @@ export function HeroWave({ ground, onArrive }: HeroWaveProps) {
     let request = 0
     let earlier = 0
     let onScreen = true
-    let arrived = false
 
     const measure = () => {
       const width = holder.clientWidth
@@ -383,12 +381,6 @@ export function HeroWave({ ground, onArrive }: HeroWaveProps) {
       draw(context, view, scene)
     }
 
-    const arrive = () => {
-      if (arrived) return
-      arrived = true
-      onArrive()
-    }
-
     const step = (now: number) => {
       const passed = earlier === 0 ? 0 : Math.min(0.05, (now - earlier) / 1000)
       earlier = now
@@ -397,7 +389,6 @@ export function HeroWave({ ground, onArrive }: HeroWaveProps) {
       scene.rise = 1 - (1 - progress) ** 3
       scene.glow = clamp(scene.time / 0.7, 0, 1)
       scene.scroll += passed * SCROLL_LINES_PER_SECOND
-      if (progress >= 1) arrive()
 
       const follow = 1 - Math.exp(-passed * 8)
       if (aim) {
@@ -445,7 +436,6 @@ export function HeroWave({ ground, onArrive }: HeroWaveProps) {
 
     if (still) {
       measure()
-      arrive()
       return () => sizes.disconnect()
     }
 
@@ -475,7 +465,7 @@ export function HeroWave({ ground, onArrive }: HeroWaveProps) {
       document.documentElement.removeEventListener('pointerleave', onLeave)
       cancelAnimationFrame(request)
     }
-  }, [ground, onArrive])
+  }, [ground])
 
   return (
     <div ref={frame} className="pointer-events-none absolute inset-0">

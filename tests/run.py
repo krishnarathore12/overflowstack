@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import shutil
+import socket
 import sys
 import tempfile
 import time
@@ -19,6 +20,8 @@ SERVICE = NOTES_BACKEND / "service.py"
 API_TS = NOTES_FRONTEND / "api.ts"
 NOTES_PAGE = NOTES_FRONTEND / "components/notes-page.tsx"
 NOTE_LIST = NOTES_FRONTEND / "components/note-list.tsx"
+NOTES_EMPTY = NOTES_FRONTEND / "components/notes-empty.tsx"
+NOTES_E2E = "frontend/e2e/notes.spec.ts"
 Mutation = Callable[[Path], None]
 
 
@@ -121,7 +124,7 @@ CANARIES = [
     Canary(
         "unhandled promise",
         "frontend-lint",
-        append(API_TS, "\nexport function leak(): void {\n  listNotes()\n}\n"),
+        append(API_TS, "\nexport function leak(): void {\n  listNotes({ page: 1, q: '' })\n}\n"),
         "no-floating-promises",
     ),
     Canary(
@@ -134,7 +137,7 @@ CANARIES = [
     Canary(
         "Python docstring outside a route",
         "no-comments-python",
-        replace(SERVICE, "def list_notes(session: Session) -> Sequence[Note]:\n", 'def list_notes(session: Session) -> Sequence[Note]:\n    """List notes."""\n'),
+        replace(SERVICE, "title_contains: str) -> Page[Note]:\n", 'title_contains: str) -> Page[Note]:\n    """List notes."""\n'),
         "Docstring",
     ),
     Canary("TypeScript comment", "no-comments-typescript", append(API_TS, "\n// explains a workaround\n"), "Comment found"),
@@ -217,7 +220,7 @@ CANARIES = [
     Canary(
         "browser test without a design scan",
         "structure",
-        replace("frontend/e2e/notes.spec.ts", "await expectCleanDesign(page)", "await page.title()", every=True),
+        replace(NOTES_E2E, "await expectCleanDesign(page)", "await page.title()", every=True),
         "never scans the rendered design",
     ),
     Canary("merge conflict marker", "structure", append(".github/workflows/verify.yml", "\n<<<<<<< before updating\n"), "merge conflict marker"),
@@ -242,10 +245,10 @@ CANARIES = [
     Canary(
         "behaviour broken in the frontend",
         "frontend-tests",
-        replace(NOTES_FRONTEND / "components/note-list.tsx", "No notes yet.", "Nothing here."),
+        replace(NOTES_EMPTY, "No notes yet.", "Nothing here."),
         "No notes yet.",
     ),
-    Canary("raw colour", "frontend-design", replace(NOTE_LIST, "text-muted-foreground", "text-gray-400"), "no-raw-colors"),
+    Canary("raw colour", "frontend-design", replace(NOTES_EMPTY, "text-muted-foreground", "text-gray-400"), "no-raw-colors"),
     Canary(
         "raw colour inside cn()",
         "frontend-design",
@@ -322,7 +325,7 @@ CANARIES = [
     Canary(
         "saved notes are not listed",
         "browser-tests",
-        replace(SERVICE, "    return session.scalars(statement).all()\n", "    session.scalars(statement).all()\n    return []\n"),
+        replace(SERVICE, "    return paginate(session, statement, page)\n", "    paginate(session, statement, page)\n    return Page(items=[], pages=0)\n"),
         "survives a reload",
     ),
     Canary(
@@ -330,6 +333,40 @@ CANARIES = [
         "browser-tests",
         replace(NOTE_LIST, '<p role="alert">', '<p role="alert" className="text-muted">'),
         "low-contrast",
+    ),
+    Canary(
+        "route added without regenerating the tree",
+        "frontend-routes",
+        create(
+            "frontend/src/routes/about.tsx",
+            "import { createFileRoute } from '@tanstack/react-router'\n\n"
+            "export const Route = createFileRoute('/about')({ component: () => <h1>About</h1> })\n",
+        ),
+        "routeTree.gen.ts",
+    ),
+    Canary(
+        "browser test that hides the backend log",
+        "frontend-lint",
+        replace(NOTES_E2E, "import { expect } from '@playwright/test'\n\nimport { test } from '../browser-test.ts'\n", "import { expect, test } from '@playwright/test'\n\n"),
+        "'test' import from '@playwright/test'",
+    ),
+    Canary(
+        "requests no longer logged",
+        "backend-tests",
+        replace("backend/app/main.py", '    application.middleware("http")(log_request)\n', ""),
+        "test_request_log",
+    ),
+    Canary(
+        "feature missing from the header",
+        "browser-tests",
+        replace("frontend/src/routes/__root.tsx", "              Notes\n", "              Home\n"),
+        "can be opened from the header",
+    ),
+    Canary(
+        "backend crash behind a browser test",
+        "browser-tests",
+        replace(SERVICE, "    note = Note(title=data.title)\n", '    if data.title.startswith("Buy milk"):\n        raise RuntimeError("planted crash")\n    note = Note(title=data.title)\n'),
+        "RuntimeError: planted crash",
     ),
     Canary("long title runs off the screen", "browser-tests", replace(NOTE_LIST, " wrap-anywhere", ""), "text-overflow"),
 ]
@@ -341,6 +378,11 @@ def project_path(args: argparse.Namespace) -> Path:
 
 def command_generate(args: argparse.Namespace) -> int:
     project = generate(project_path(args))
+    for name in ("add-check", "build-feature", "review-ui"):
+        codex = project / ".agents" / "skills" / name / "SKILL.md"
+        claude = project / ".claude" / "skills" / name / "SKILL.md"
+        if not codex.is_file() or not codex.samefile(claude):
+            raise SystemExit(f"Codex and Claude Code must share the generated {name} skill")
     print(f"generated {project}")
     return 0
 
@@ -410,7 +452,7 @@ def command_hooks(args: argparse.Namespace) -> int:
     reset(project)
 
     bad_ts = project / API_TS
-    bad_ts.write_text(bad_ts.read_text() + "\nexport function leak(): void {\n  listNotes()\n}\n")
+    bad_ts.write_text(bad_ts.read_text() + "\nexport function leak(): void {\n  listNotes({ page: 1, q: '' })\n}\n")
     started = time.monotonic()
     done = hook(project, "post-edit.sh", {"tool_name": "Write", "tool_input": {"file_path": str(bad_ts)}})
     results.append(expect(done.returncode == 2 and "no-floating-promises" in done.stderr, f"per-edit hook: unhandled promise exits 2 ({time.monotonic() - started:.1f}s)", done.stderr + done.stdout))
@@ -420,7 +462,7 @@ def command_hooks(args: argparse.Namespace) -> int:
     original = listed.read_text()
     done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(listed)}})
     results.append(expect(done.returncode == 0, "per-edit hook: clean component exits 0", done.stderr + done.stdout))
-    for old, new, rule in (("text-muted-foreground", "text-gray-400", "no-raw-colors"), ('className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab")):
+    for old, new, rule in (("divide-y", "divide-y text-gray-400", "no-raw-colors"), ('className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab")):
         listed.write_text(original.replace(old, new))
         started = time.monotonic()
         done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(listed)}})
@@ -501,14 +543,14 @@ def command_cache(args: argparse.Namespace) -> int:
     results.append(expect(code == 0 and skipped >= 12 and max(timings) < 1.0, f"repeat runs with nothing changed skip {skipped} checks and take {min(timings):.2f} to {max(timings):.2f}s", output))
 
     edited = project / SERVICE
-    edited.write_text(edited.read_text().replace("def list_notes(session: Session)", "def list_notes(session: Session, /)"))
+    edited.write_text(edited.read_text().replace("def list_notes(session: Session,", "def list_notes(session: Session, /,"))
     code, seconds, output = fast_run(project)
     reran_backend = not re.search(r"backend-types\s+unchanged", output)
     kept_frontend = bool(re.search(r"frontend-tests\s+unchanged", output))
     results.append(expect(code == 0 and reran_backend and kept_frontend, f"a backend edit reruns the backend checks only ({seconds:.2f}s)", output))
     reset(project)
 
-    edited = project / NOTES_FRONTEND / "components/note-list.tsx"
+    edited = project / NOTES_EMPTY
     edited.write_text(edited.read_text().replace("No notes yet.", "No notes yet. "))
     code, seconds, output = fast_run(project)
     reran_frontend = not re.search(r"frontend-tests\s+unchanged", output)
@@ -606,6 +648,44 @@ def command_update(args: argparse.Namespace) -> int:
     return 0 if all(results) else 1
 
 
+def own_environment(project: Path) -> dict[str, str]:
+    must([sys.executable, "scripts/environment.py"], project, {"DATABASE_URL": ""})
+    return dict(line.split("=", 1) for line in (project / ".env").read_text().splitlines())
+
+
+def command_isolation(_: argparse.Namespace) -> int:
+    results = []
+    with tempfile.TemporaryDirectory() as scratch:
+        first, second = Path(scratch) / "one" / "my-app", Path(scratch) / "two" / "my-app"
+        for project in (first, second):
+            copier_copy(REPO, project)
+        ours, theirs = own_environment(first), own_environment(second)
+        shared = [name for name in ours if ours[name] == theirs[name]]
+        results.append(expect(not shared, "two folders with the same name share no port, password, database or container", str(shared)))
+        results.append(expect(ours["DB_PORT"] in ours["DATABASE_URL"] and ours["DB_PASSWORD"] in ours["DATABASE_URL"], "the database address uses the folder's own port and password"))
+        results.append(expect((first / ".env").stat().st_mode & 0o077 == 0, "only the owner can read .env"))
+
+        kept = (first / ".env").read_text() + "MINE=1\n"
+        (first / ".env").write_text(kept)
+        own_environment(first)
+        results.append(expect((first / ".env").read_text() == kept, "an .env that exists is left alone"))
+
+        (first / ".env").unlink()
+        results.append(expect(own_environment(first) == ours, "a deleted .env comes back the same, so the database still opens"))
+
+        (first / ".env").unlink()
+        with socket.create_server(("127.0.0.1", int(ours["DB_PORT"]))):
+            moved = own_environment(first)
+        results.append(expect(moved["DB_PORT"] != ours["DB_PORT"], "a port that is taken is skipped"))
+
+        (second / ".env").unlink()
+        server = "postgresql+psycopg://me@db.example/mine"
+        must([sys.executable, "scripts/environment.py"], second, {"DATABASE_URL": server})
+        results.append(expect(f"DATABASE_URL={server}\n" in (second / ".env").read_text(), "a DATABASE_URL set by the user is remembered"))
+    print(f"\n{sum(results)} of {len(results)} isolation behaviours confirmed")
+    return 0 if all(results) else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Self-tests for the overflowstack template.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -619,6 +699,7 @@ def main() -> int:
             sub.add_argument("--only", default="")
             sub.add_argument("--evidence", default="")
     commands.add_parser("update").set_defaults(handler=command_update)
+    commands.add_parser("isolation").set_defaults(handler=command_isolation)
     args = parser.parse_args()
     return int(args.handler(args))
 

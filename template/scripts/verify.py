@@ -39,6 +39,7 @@ INPUTS = {
     "backend-imports": BACKEND_INPUTS,
     "backend-tests-fast": BACKEND_INPUTS,
     "api-contract": CONTRACT_INPUTS,
+    "frontend-routes": FRONTEND_INPUTS,
     "frontend-format": FRONTEND_INPUTS,
     "frontend-lint": FRONTEND_INPUTS,
     "frontend-design": FRONTEND_INPUTS,
@@ -142,6 +143,13 @@ def builtin_checks() -> list[Check]:
             ROOT,
             [*PY, "scripts/contract.py"],
             "Run `make api-types` and keep the regenerated files.",
+        ),
+        Check(
+            "frontend-routes",
+            fast,
+            ROOT,
+            [*PY, "scripts/routes.py"],
+            "Run `make routes` and keep the regenerated files.",
         ),
         Check(
             "frontend-format",

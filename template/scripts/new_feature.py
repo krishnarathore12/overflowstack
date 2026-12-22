@@ -12,6 +12,7 @@ SAMPLE_SINGULAR = "note"
 SOURCES = (
     Path("backend/app/features") / SAMPLE_PLURAL,
     Path("frontend/src/features") / SAMPLE_PLURAL,
+    Path("frontend/src/routes") / f"{SAMPLE_PLURAL}.tsx",
     Path("frontend/e2e") / f"{SAMPLE_PLURAL}.spec.ts",
 )
 SKIPPED = {"__pycache__", ".DS_Store"}
@@ -20,7 +21,7 @@ Created feature '{plural}' from the '{sample}' sample. Next:
   1. Edit backend/app/features/{plural}/models.py and schemas.py to describe the real data.
   2. make migration m="add {plural}"
   3. make api-types
-  4. Show the feature in frontend/src/app.tsx. Its browser test fails until the page shows it.
+  4. Link to /{plural} in the header, in frontend/src/routes/__root.tsx. The browser test fails until you do.
   5. make verify
 """
 FORMATTERS = (
@@ -99,6 +100,8 @@ def main() -> int:
     for path in written:
         print(f"  created {path.relative_to(ROOT)}")
     format_files(written)
+    if subprocess.run(["pnpm", "--silent", "routes"], cwd=ROOT / "frontend", check=False).returncode != 0:
+        print("Could not regenerate the route tree; run `make routes`.")
     print(NEXT_STEPS.format(plural=plural, sample=SAMPLE_PLURAL))
     return 0
 

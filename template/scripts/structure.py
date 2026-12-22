@@ -16,6 +16,9 @@ BACKEND_APP_ALLOWED = {"__init__.py", "main.py", "openapi.py", "registry.py", "c
 FRONTEND_SRC_ALLOWED = {
     "main.tsx",
     "app.tsx",
+    "router.ts",
+    "routeTree.gen.ts",
+    "routes",
     "index.css",
     "vite-env.d.ts",
     "features",

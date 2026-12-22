@@ -26,13 +26,13 @@ Later, `uvx copier update` pulls new checks into the project. It needs this repo
 
 | Part | Tools |
 |---|---|
-| Frontend | React 19, Vite 8, TypeScript 7, Tailwind 4, shadcn/ui, TanStack Query, React Hook Form, Zod, pnpm |
-| Backend | Python 3.13, FastAPI, Pydantic 2, SQLAlchemy 2 (typed), psycopg 3, Alembic, uv |
+| Frontend | React 19, Vite 8, TypeScript 7, Tailwind 4, shadcn/ui, TanStack Router, TanStack Query, React Hook Form, Zod, pnpm |
+| Backend | Python 3.13, FastAPI, Pydantic 2, SQLAlchemy 2 (typed), psycopg 3, Alembic, structlog, uv |
 | Database | Postgres 17 |
 | Frontend checks | oxlint (type-aware, with accessibility rules), `tsc -b`, Prettier, Vitest, Testing Library, Playwright, knip, ast-grep |
 | Design checks | five ast-grep rules, [impeccable](https://github.com/pbakaus/impeccable)'s detector on the source and on the rendered page |
 | Backend checks | Ruff, mypy strict, import-linter, pytest, pytest-alembic, Schemathesis, deptry |
-| Across both | generated API types (openapi-typescript), a layout check, a no-comments check, a diff check |
+| Across both | generated API types (openapi-typescript), a route tree check, a layout check, a no-comments check, a diff check |
 
 ## When the checks run
 
@@ -44,7 +44,7 @@ Later, `uvx copier update` pulls new checks into the project. It needs this repo
 | `git push` | `make verify` |
 | Pull request | `make verify`, changed-line coverage, and a summary for the human who merges |
 
-`make verify-fast` runs 15 checks and needs no database. `make verify` runs 20, including database tests, migration tests, API fuzzing and browser tests.
+`make verify-fast` runs 16 checks and needs no database. `make verify` runs 21, including database tests, migration tests, API fuzzing and browser tests.
 
 ## Three ideas that shape it
 
@@ -52,9 +52,19 @@ Later, `uvx copier update` pulls new checks into the project. It needs this repo
 - **Folders are named by feature.** `backend/app/features/notes/` and `frontend/src/features/notes/` hold everything about notes. `make feature name=invoices` creates both sides from the sample.
 - **The agent cannot lower the bar unnoticed.** The diff check compares a change with `main` and fails on new suppressions, skipped or deleted tests, looser limits, edited old migrations and new migrations that delete data. Only a human can accept an exception, with a pull request label.
 
+## When something breaks
+
+Every response carries a request ID. The error screens show it, and the backend logs one line per request under it: route, status, time and number of database queries. `make logs errors=1` or `make logs request=<id>` shows what happened, with library frames cut from the traceback. A failed browser test prints the backend's side of that test, so an agent sees the line that crashed and not only the button that did nothing.
+
+Each address is a file in `frontend/src/routes/`. Every route gets the shared loading, error and not-found screens, and its page number and filters live in the address, checked by a Zod schema.
+
+## Side by side
+
+`make setup` writes a `.env` with ports, a database password and a container name that belong to that folder alone. Two projects, or two git worktrees with an agent in each, can run at the same time without touching each other's data. There is no shared default database: without a `.env` or a `DATABASE_URL`, the app stops and says so. If `DATABASE_URL` is set when you run `make setup`, the project uses that server instead.
+
 ## Skills
 
-Checks decide what a machine can decide. Three short skills in `.claude/skills/` cover the steps that need judgment:
+Claude Code and Codex share three skills in every generated project. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
 
 | Skill | What it does |
 |---|---|
@@ -62,7 +72,7 @@ Checks decide what a machine can decide. Three short skills in `.claude/skills/`
 | `build-feature` | Takes a request from `make feature` to a working screen, including what the sample lacks |
 | `review-ui` | Opens pictures of the rendered screens and fixes what no detector sees |
 
-Claude Code picks them up from the request; nobody has to name them. A check keeps them short and confirms that the commands they mention exist. `make setup` also links the skill that ships inside FastAPI, so it matches the installed version.
+Both agents can select a skill from the request. In Codex, you can also name one directly with `$add-check`, `$build-feature`, or `$review-ui`. A check keeps the skills short and confirms that the commands they mention exist. The edit and end-of-turn hooks are specific to Claude Code. `make setup` also links the skill that ships inside FastAPI for Claude Code.
 
 Two more are worth installing for yourself, in `~/.claude/skills`: [shadcn/ui](https://ui.shadcn.com/docs/skills) and [Supabase's Postgres practices](https://github.com/supabase/agent-skills).
 
@@ -85,35 +95,35 @@ uv run --no-project --python 3.13 python tests/run.py green /tmp/probe      # a 
 uv run --no-project --python 3.13 python tests/run.py canaries /tmp/probe   # every planted mistake is caught
 uv run --no-project --python 3.13 python tests/run.py hooks /tmp/probe      # hook scripts behave
 uv run --no-project --python 3.13 python tests/run.py cache /tmp/probe      # skipping unchanged checks never hides a change
+uv run --no-project --python 3.13 python tests/run.py isolation             # two projects never share a database or a port
 uv run --no-project --python 3.13 python tests/run.py update                # an update leaves no conflicts
 ```
 
-Results on 15 December 2026, on an Apple-silicon Mac against a local Postgres 17:
+Results on 23 December 2026, on an Apple-silicon Mac against a local Postgres 17. Rows marked * are from 15 December and were not run again after logging and routing were added:
 
 | Test | Result |
 |---|---|
-| Fresh project, `make verify-fast` | 15 checks pass; 17 to 26 s on the very first run (done inside `make setup`), about 2.5 s with every check forced, 0.9 s after a backend edit, 1.5 s after a frontend edit, 0.2 s when nothing changed |
-| Fresh project, `make verify` | 20 checks pass in about 13 s once warm, 5 s of it spent scanning rendered pages; it never skips a check |
-| Skipping unchanged checks | 9 of 9 behaviours; 40 of 40 planted mistakes still fail the quick run right after a skipped, passing run |
-| Planted mistakes | 48 of 48 caught, each by the check that owns it |
+| Fresh project, `make verify-fast` | 16 checks pass; about 19 s on the very first run (done inside `make setup`), 2.3 s with every check forced, 1.7 s after a backend edit, 2.2 s after a frontend edit, 0.2 s when nothing changed |
+| Fresh project, `make verify` | 21 checks pass in about 24 s once warm, most of it browser tests; it never skips a check |
+| Skipping unchanged checks | 9 of 9 behaviours; 42 of 42 planted mistakes still fail the quick run right after a skipped, passing run |
+| Planted mistakes | 53 of 53 caught, each by the check that owns it |
 | Hook scripts, fed sample input | 16 of 16 behaviours |
 | `copier update` from v0.1.0 to v0.2.0 | 8 of 8 behaviours, no conflict markers |
+| Two projects set up side by side, each with its own Docker Postgres | both pass all 21 checks at the same time, and a note saved in one does not appear in the other; 7 of 7 isolation behaviours |
 | `make setup` then `make doctor` | works, and is safe to run again |
-| `git commit` and `git push` hooks | a bad commit is refused; a good push runs all 20 checks |
-| `make feature name=invoices` | passes all 20 checks once the page shows it |
-| Skills in real Claude Code sessions, one request each, skill never named | 3 of 3 picked the right skill and finished with passing checks |
-| Hooks in a real Claude Code session | the session-start hook ran; the stop hook blocked a type error, and the agent fixed it |
-| Credential scan | a planted AWS key is refused at commit |
+| `git commit` and `git push` hooks * | a bad commit is refused; a good push runs every check |
+| `make feature name=invoices` | passes all 21 checks once the header links to it |
+| Skills in real Claude Code sessions, one request each, skill never named * | 3 of 3 picked the right skill and finished with passing checks |
+| Hooks in a real Claude Code session * | the session-start hook ran; the stop hook blocked a type error, and the agent fixed it |
+| Credential scan * | a planted AWS key is refused at commit |
 
 ## Not tested yet
 
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
-- The design scan on Linux, which CI uses.
 - Dark mode. Nothing in the sample turns it on, so no scan covers it.
-- The GitHub Actions workflows and `scripts/github_ruleset.sh`. They have never run.
-- Postgres through Docker Compose. A local server stood in.
+- The GitHub Actions workflows inside a generated project, and `scripts/github_ruleset.sh`. They have never run.
 - Changed-line coverage, the migration SQL report and the weekly reports. Written, not run.
-- Linux and Windows. The ast-grep call in `frontend/package.json` uses a path that will not work on Windows.
+- Windows. The ast-grep call in `frontend/package.json` uses a path that will not work on Windows.
 
 ## Credit
 

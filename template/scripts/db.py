@@ -67,7 +67,8 @@ def ensure() -> int:
         print("Postgres is not answering at DATABASE_URL; starting it with Docker Compose.")
         started = subprocess.run(["docker", "compose", "up", "-d", "--wait", "db"], cwd=ROOT, check=False)
         if started.returncode != 0:
-            print("Could not start Postgres. Start Docker, or point DATABASE_URL at a running server.")
+            print("Could not start Postgres. Start Docker, or point DATABASE_URL at a running server. "
+                  "If another program took the port, delete .env and run `make setup`.")
             return 1
         deadline = time.monotonic() + WAIT_SECONDS
         while not reachable():

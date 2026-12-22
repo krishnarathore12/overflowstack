@@ -23,6 +23,9 @@ step "frontend dependencies"
 step "browser for end-to-end tests"
 (cd frontend && pnpm exec playwright install --only-shell chromium)
 
+step "ports and database for this folder"
+uv run --no-project --python 3.13 python scripts/environment.py
+
 step "database"
 if (cd backend && uv run --locked python ../scripts/db.py ensure); then
   (cd backend && uv run --locked alembic upgrade head)

@@ -18,3 +18,4 @@ files:
 ignores:
   - src/components/ui/**
   - src/lib/api/schema.d.ts
+  - src/routeTree.gen.ts

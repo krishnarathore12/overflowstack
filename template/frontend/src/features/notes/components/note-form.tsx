@@ -1,6 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useNavigate } from '@tanstack/react-router'
 import { useForm } from 'react-hook-form'
 
+import { RequestId } from '@/components/request-id'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -10,6 +12,7 @@ import { noteCreateSchema, type NoteCreate } from '../schema'
 
 export function NoteForm() {
   const createNote = useCreateNote()
+  const navigate = useNavigate()
   const form = useForm<NoteCreate>({
     resolver: zodResolver(noteCreateSchema),
     defaultValues: { title: '' },
@@ -20,6 +23,7 @@ export function NoteForm() {
     createNote.mutate(values, {
       onSuccess: () => {
         form.reset()
+        void navigate({ to: '/notes' })
       },
     })
   })
@@ -51,6 +55,7 @@ export function NoteForm() {
       >
         {titleError ?? (createNote.isError ? 'Could not save the note.' : '')}
       </p>
+      <RequestId error={createNote.error} />
     </form>
   )
 }

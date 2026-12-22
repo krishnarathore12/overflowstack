@@ -6,6 +6,7 @@ playwright-report
 pnpm-lock.yaml
 src/components/ui
 src/lib/api/schema.d.ts
+src/routeTree.gen.ts
 src/lib/utils.ts
 src/index.css
 components.json

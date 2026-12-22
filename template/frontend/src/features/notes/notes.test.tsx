@@ -3,12 +3,14 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import { installFakeApi } from '@/test/fake-api'
-import { renderWithQueryClient } from '@/test/render'
-
-import { NotesPage } from './index'
+import { renderPage } from '@/test/render'
 
 const OLDER = { id: 1, title: 'Older note', created_at: '2026-01-01T09:00:00Z' }
 const NEWER = { id: 2, title: 'Newer note', created_at: '2026-01-02T09:00:00Z' }
+
+function onePage(...items: (typeof OLDER)[]) {
+  return { items, pages: items.length === 0 ? 0 : 1 }
+}
 
 function listedTitles(): (string | null)[] {
   return screen.getAllByRole('listitem').map((item) => item.textContent)
@@ -16,9 +18,9 @@ function listedTitles(): (string | null)[] {
 
 test('shows notes in the order the server returns them, newest first', async () => {
   const fakeApi = installFakeApi()
-  fakeApi.on('GET', '/api/notes', () => Response.json([NEWER, OLDER]))
+  fakeApi.on('GET', '/api/notes', () => Response.json(onePage(NEWER, OLDER)))
 
-  renderWithQueryClient(<NotesPage />)
+  renderPage('/notes')
 
   await screen.findByText('Newer note')
   expect(listedTitles()).toEqual(['Newer note', 'Older note'])
@@ -26,9 +28,9 @@ test('shows notes in the order the server returns them, newest first', async () 
 
 test('says so when there are no notes', async () => {
   const fakeApi = installFakeApi()
-  fakeApi.on('GET', '/api/notes', () => Response.json([]))
+  fakeApi.on('GET', '/api/notes', () => Response.json(onePage()))
 
-  renderWithQueryClient(<NotesPage />)
+  renderPage('/notes')
 
   expect(await screen.findByText('No notes yet.')).toBeVisible()
 })
@@ -39,9 +41,23 @@ test('reports a failure to load notes', async () => {
     Response.json({ detail: 'boom' }, { status: 500 }),
   )
 
-  renderWithQueryClient(<NotesPage />)
+  renderPage('/notes')
 
   expect(await screen.findByText('Could not load notes.')).toBeVisible()
+})
+
+test('shows the request ID of a failure to load notes', async () => {
+  const fakeApi = installFakeApi()
+  fakeApi.on('GET', '/api/notes', () =>
+    Response.json(
+      { detail: 'boom' },
+      { status: 500, headers: { 'X-Request-ID': 'abc123' } },
+    ),
+  )
+
+  renderPage('/notes')
+
+  expect(await screen.findByText('abc123')).toBeVisible()
 })
 
 test('tries again after a failure to load notes', async () => {
@@ -51,21 +67,21 @@ test('tries again after a failure to load notes', async () => {
     Response.json({ detail: 'boom' }, { status: 500 }),
   )
 
-  renderWithQueryClient(<NotesPage />)
+  renderPage('/notes')
   const tryAgain = await screen.findByRole('button', { name: 'Try again' })
-  fakeApi.on('GET', '/api/notes', () => Response.json([OLDER]))
+  fakeApi.on('GET', '/api/notes', () => Response.json(onePage(OLDER)))
   await user.click(tryAgain)
 
   expect(await screen.findByText('Older note')).toBeVisible()
 })
 
-test('says that notes are loading', () => {
+test('says that notes are loading', async () => {
   const fakeApi = installFakeApi()
-  fakeApi.on('GET', '/api/notes', () => Response.json([]))
+  fakeApi.on('GET', '/api/notes', () => Response.json(onePage()))
 
-  renderWithQueryClient(<NotesPage />)
+  renderPage('/notes')
 
-  expect(screen.getByRole('status')).toHaveTextContent('Loading notes…')
+  expect(await screen.findByText('Loading notes…')).toBeInTheDocument()
 })
 
 test('posts the trimmed title, shows the new note first and clears the form', async () => {
@@ -77,13 +93,13 @@ test('posts the trimmed title, shows the new note first and clears the form', as
     created_at: '2026-01-03T09:00:00Z',
   }
   const stored = [NEWER, OLDER]
-  fakeApi.on('GET', '/api/notes', () => Response.json(stored))
+  fakeApi.on('GET', '/api/notes', () => Response.json(onePage(...stored)))
   fakeApi.on('POST', '/api/notes', () => {
     stored.unshift(created)
     return Response.json(created, { status: 201 })
   })
 
-  renderWithQueryClient(<NotesPage />)
+  renderPage('/notes')
   await screen.findByText('Newer note')
   await user.type(screen.getByLabelText('Title'), '  Buy milk  ')
   await user.click(screen.getByRole('button', { name: 'Add note' }))
@@ -93,7 +109,12 @@ test('posts the trimmed title, shows the new note first and clears the form', as
   expect(
     fakeApi.requests.filter((request) => request.method === 'POST'),
   ).toEqual([
-    { method: 'POST', path: '/api/notes', body: { title: 'Buy milk' } },
+    {
+      method: 'POST',
+      path: '/api/notes',
+      query: {},
+      body: { title: 'Buy milk' },
+    },
   ])
   expect(screen.getByLabelText('Title')).toHaveValue('')
 })
@@ -101,9 +122,9 @@ test('posts the trimmed title, shows the new note first and clears the form', as
 test('rejects a blank title without calling the server', async () => {
   const user = userEvent.setup()
   const fakeApi = installFakeApi()
-  fakeApi.on('GET', '/api/notes', () => Response.json([]))
+  fakeApi.on('GET', '/api/notes', () => Response.json(onePage()))
 
-  renderWithQueryClient(<NotesPage />)
+  renderPage('/notes')
   await screen.findByText('No notes yet.')
   await user.type(screen.getByLabelText('Title'), '   ')
   await user.click(screen.getByRole('button', { name: 'Add note' }))
@@ -117,7 +138,7 @@ test('accepts a title of exactly 200 characters', async () => {
   const user = userEvent.setup()
   const fakeApi = installFakeApi()
   const title = 'a'.repeat(200)
-  fakeApi.on('GET', '/api/notes', () => Response.json([]))
+  fakeApi.on('GET', '/api/notes', () => Response.json(onePage()))
   fakeApi.on('POST', '/api/notes', () =>
     Response.json(
       { id: 1, title, created_at: '2026-01-03T09:00:00Z' },
@@ -125,7 +146,7 @@ test('accepts a title of exactly 200 characters', async () => {
     ),
   )
 
-  renderWithQueryClient(<NotesPage />)
+  renderPage('/notes')
   await screen.findByText('No notes yet.')
   await user.click(screen.getByLabelText('Title'))
   await user.paste(title)
@@ -140,9 +161,9 @@ test('accepts a title of exactly 200 characters', async () => {
 test('rejects a title of 201 characters without calling the server', async () => {
   const user = userEvent.setup()
   const fakeApi = installFakeApi()
-  fakeApi.on('GET', '/api/notes', () => Response.json([]))
+  fakeApi.on('GET', '/api/notes', () => Response.json(onePage()))
 
-  renderWithQueryClient(<NotesPage />)
+  renderPage('/notes')
   await screen.findByText('No notes yet.')
   await user.click(screen.getByLabelText('Title'))
   await user.paste('a'.repeat(201))
@@ -157,12 +178,12 @@ test('rejects a title of 201 characters without calling the server', async () =>
 test('reports a failure to save and keeps what was typed', async () => {
   const user = userEvent.setup()
   const fakeApi = installFakeApi()
-  fakeApi.on('GET', '/api/notes', () => Response.json([]))
+  fakeApi.on('GET', '/api/notes', () => Response.json(onePage()))
   fakeApi.on('POST', '/api/notes', () =>
     Response.json({ detail: 'boom' }, { status: 500 }),
   )
 
-  renderWithQueryClient(<NotesPage />)
+  renderPage('/notes')
   await screen.findByText('No notes yet.')
   await user.type(screen.getByLabelText('Title'), 'Buy milk')
   await user.click(screen.getByRole('button', { name: 'Add note' }))
@@ -170,4 +191,115 @@ test('reports a failure to save and keeps what was typed', async () => {
   const alert = await screen.findByRole('alert')
   await within(alert).findByText('Could not save the note.')
   expect(screen.getByLabelText('Title')).toHaveValue('Buy milk')
+})
+
+test('asks for the page and the filter in the address', async () => {
+  const fakeApi = installFakeApi()
+  fakeApi.on('GET', '/api/notes', () =>
+    Response.json({ items: [OLDER], pages: 3 }),
+  )
+
+  renderPage('/notes?page=2&q=123')
+
+  expect(await screen.findByText('Page 2 of 3')).toBeVisible()
+  expect(screen.getByLabelText('Find notes')).toHaveValue('123')
+  expect(fakeApi.requests.map((request) => request.query)).toEqual([
+    { page: '2', q: '123' },
+  ])
+})
+
+test.each(['page=0', 'page=two', 'page=1.5', 'page=10001', ''])(
+  'opens the first page when the address says "%s"',
+  async (query) => {
+    const fakeApi = installFakeApi()
+    fakeApi.on('GET', '/api/notes', () => Response.json(onePage(OLDER)))
+
+    renderPage(`/notes?${query}`)
+
+    await screen.findByText('Older note')
+    expect(fakeApi.requests[0]?.query).toEqual({ page: '1', q: '' })
+  },
+)
+
+test('filtering starts again at the first page and keeps the filter in the address', async () => {
+  const user = userEvent.setup()
+  const fakeApi = installFakeApi()
+  fakeApi.on('GET', '/api/notes', ({ query }) =>
+    Response.json(
+      query.q === 'old' ? onePage(OLDER) : { items: [NEWER], pages: 3 },
+    ),
+  )
+
+  const router = renderPage('/notes?page=3')
+  await screen.findByText('Newer note')
+  await user.type(screen.getByLabelText('Find notes'), 'old')
+  await user.click(screen.getByRole('button', { name: 'Find' }))
+
+  expect(await screen.findByText('Older note')).toBeVisible()
+  expect(router.state.location.search).toEqual({ q: 'old' })
+})
+
+test('moves between pages and keeps the filter', async () => {
+  const user = userEvent.setup()
+  const fakeApi = installFakeApi()
+  fakeApi.on('GET', '/api/notes', ({ query }) =>
+    Response.json({ items: query.page === '1' ? [NEWER] : [OLDER], pages: 2 }),
+  )
+
+  const router = renderPage('/notes?q=note')
+  await user.click(await screen.findByRole('link', { name: 'Next' }))
+
+  expect(await screen.findByText('Older note')).toBeVisible()
+  expect(router.state.location.search).toEqual({ q: 'note', page: 2 })
+  expect(screen.queryByRole('link', { name: 'Next' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('link', { name: 'Previous' }))
+  expect(await screen.findByText('Newer note')).toBeVisible()
+  expect(router.state.location.search).toEqual({ q: 'note' })
+})
+
+test('says so when no note matches the filter', async () => {
+  const user = userEvent.setup()
+  const fakeApi = installFakeApi()
+  fakeApi.on('GET', '/api/notes', ({ query }) =>
+    Response.json(query.q === '' ? onePage(OLDER) : onePage()),
+  )
+
+  renderPage('/notes?q=zebra')
+
+  expect(await screen.findByText('No notes contain “zebra”.')).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Show all notes' }))
+  expect(await screen.findByText('Older note')).toBeVisible()
+  expect(screen.getByLabelText('Find notes')).toHaveValue('')
+})
+
+test('offers the first page when the address is past the last one', async () => {
+  const user = userEvent.setup()
+  const fakeApi = installFakeApi()
+  fakeApi.on('GET', '/api/notes', ({ query }) =>
+    Response.json({ items: query.page === '1' ? [OLDER] : [], pages: 1 }),
+  )
+
+  renderPage('/notes?page=9')
+
+  expect(await screen.findByText('There is no page 9.')).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Go to the first page' }))
+  expect(await screen.findByText('Older note')).toBeVisible()
+})
+
+test('a new note is shown even when another page was open', async () => {
+  const user = userEvent.setup()
+  const fakeApi = installFakeApi()
+  fakeApi.on('GET', '/api/notes', ({ query }) =>
+    Response.json({ items: query.page === '1' ? [NEWER] : [OLDER], pages: 2 }),
+  )
+  fakeApi.on('POST', '/api/notes', () => Response.json(NEWER, { status: 201 }))
+
+  const router = renderPage('/notes?page=2')
+  await screen.findByText('Older note')
+  await user.type(screen.getByLabelText('Title'), 'Newer note')
+  await user.click(screen.getByRole('button', { name: 'Add note' }))
+
+  expect(await screen.findByText('Newer note')).toBeVisible()
+  expect(router.state.location.search).toEqual({})
 })

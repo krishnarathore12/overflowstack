@@ -1,4 +1,5 @@
 _subdirectory: template
+_preserve_symlinks: true
 _min_copier_version: "9.4.0"
 _answers_file: .copier-answers.yml
 
@@ -9,6 +10,7 @@ _exclude:
   - "*.pyc"
   - "*.tsbuildinfo"
   - .verify
+  - .logs
   - .pytest_cache
   - .mypy_cache
   - .ruff_cache

@@ -153,6 +153,29 @@
           }
         ]
       }
+    },
+    {
+      "files": ["src/routes/**"],
+      "rules": {
+        "react/only-export-components": "off"
+      }
+    },
+    {
+      "files": ["e2e/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@playwright/test",
+                "importNames": ["test"],
+                "message": "Browser tests import `test` from '../browser-test.ts', which reports what the backend logged when a test fails."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

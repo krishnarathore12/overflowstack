@@ -1,10 +1,11 @@
 import json
+from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, text
 
 from app.core.db import get_engine, get_session
-from app.core.settings import DEFAULT_DATABASE_URL, get_settings
+from app.core.settings import Settings, get_settings
 from app.openapi import render
 
 
@@ -14,18 +15,31 @@ def clean_settings_cache() -> None:
     get_engine.cache_clear()
 
 
-def test_database_url_defaults_to_the_local_dev_database(
-    monkeypatch: pytest.MonkeyPatch, clean_settings_cache: None
-) -> None:
+@pytest.fixture
+def env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    path = tmp_path / ".env"
+    monkeypatch.setitem(Settings.model_config, "env_file", path)
+    return path
 
-    assert get_settings().database_url == DEFAULT_DATABASE_URL
+
+def test_there_is_no_default_database(env_file: Path, clean_settings_cache: None) -> None:
+    assert not env_file.exists()
+    with pytest.raises(RuntimeError, match=r"DATABASE_URL\. Run `make setup`"):
+        get_settings()
+
+
+def test_database_url_is_read_from_the_env_file(env_file: Path, clean_settings_cache: None) -> None:
+    env_file.write_text("DATABASE_URL=postgresql+psycopg://from-file/app\nWEB_PORT=1\n")
+
+    assert get_settings().database_url == "postgresql+psycopg://from-file/app"
     get_settings.cache_clear()
 
 
-def test_database_url_is_read_from_the_environment(
-    monkeypatch: pytest.MonkeyPatch, clean_settings_cache: None
+def test_the_environment_wins_over_the_env_file(
+    monkeypatch: pytest.MonkeyPatch, env_file: Path, clean_settings_cache: None
 ) -> None:
+    env_file.write_text("DATABASE_URL=postgresql+psycopg://from-file/app\n")
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@db.example:5432/other")
 
     assert get_settings().database_url == "postgresql+psycopg://u:p@db.example:5432/other"

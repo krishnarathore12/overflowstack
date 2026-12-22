@@ -20,6 +20,7 @@ NOT_COUNTED = (
     ".githooks/*",
     "frontend/src/components/ui/*",
     "frontend/src/lib/api/schema.d.ts",
+    "frontend/src/routeTree.gen.ts",
 )
 SUPPRESSIONS = {
     "noqa comment": r"#\s*noqa\b",
@@ -83,6 +84,7 @@ CHECKER_CONFIG = (
     "frontend/vitest.config.*",
     "frontend/playwright.config.*",
     "frontend/design-scan.ts",
+    "frontend/browser-test.ts",
     "frontend/sgconfig.design.yml",
     "frontend/pnpm-workspace.yaml",
 )

@@ -1,10 +1,14 @@
 from typing import Annotated
 
+from fastapi import Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.features.notes.models import TITLE_MAX_LENGTH
 
 NOT_BLANK_AND_NO_NUL = r"^[^\x00]*[^\s\x00][^\x00]*$"
+NO_NUL = r"^[^\x00]*$"
+
+TitleFilter = Annotated[str, Query(max_length=TITLE_MAX_LENGTH, pattern=NO_NUL)]
 
 
 class NoteCreate(BaseModel):
@@ -25,3 +29,12 @@ class NoteRead(BaseModel):
     id: int
     title: str
     created_at: AwareDatetime
+
+
+class NotePage(BaseModel):
+    """One page of notes, and how many pages there are."""
+
+    model_config = ConfigDict(strict=True, from_attributes=True, frozen=True)
+
+    items: list[NoteRead]
+    pages: int

@@ -79,6 +79,12 @@ def dependencies() -> Result:
     return OK, "dependencies are installed and the backend lockfile matches"
 
 
+def environment() -> Result:
+    if not (ROOT / ".env").is_file() and not os.environ.get("DATABASE_URL"):
+        return FAIL, "no .env, so this folder has no database or ports of its own. Run `make setup`."
+    return OK, "this folder has its own database address and ports"
+
+
 def database() -> Result:
     reached = run("uv", "run", "--locked", "python", "../scripts/db.py", "ping", cwd=ROOT / "backend", timeout=30)
     if reached.returncode != 0:
@@ -114,6 +120,7 @@ CHECKS: tuple[Callable[[], Result], ...] = (
     hook_scripts,
     claude_settings,
     dependencies,
+    environment,
     database,
     conflict_markers,
     merge_rule,
