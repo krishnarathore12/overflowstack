@@ -31,6 +31,29 @@ pub fn command<S: AsRef<OsStr>>(words: &[S], folder: &Path) -> Command {
     command
 }
 
+fn copy_tree(from: &Path, to: &Path) -> Result<(), Box<dyn Error>> {
+    if from.is_file() {
+        fs::create_dir_all(to.parent().unwrap_or(to))?;
+        fs::copy(from, to)?;
+        return Ok(());
+    }
+    for entry in fs::read_dir(from)?.flatten() {
+        if entry.file_name() != ".lake" && entry.file_name() != "target" {
+            copy_tree(&entry.path(), &to.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn backend_copy(name: &str, parts: &[&str]) -> Result<PathBuf, Box<dyn Error>> {
+    let copy = backend().join("target").join(name);
+    let _ = fs::remove_dir_all(&copy);
+    for part in parts {
+        copy_tree(&backend().join(part), &copy.join(part))?;
+    }
+    Ok(copy)
+}
+
 pub fn exit_code(status: std::process::ExitStatus) -> u8 {
     status
         .code()

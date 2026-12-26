@@ -7,14 +7,18 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use regex::Regex;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::project::{Outcome, all_output, backend, command, exit_code, files_under, shown};
+use crate::project::{
+    Outcome, all_output, backend, backend_copy, command, exit_code, files_under, shown,
+};
 
 const TRUSTED_AXIOMS: &[&str] = &["propext", "Classical.choice", "Quot.sound"];
 const CLAIMS: &str = "Rules/acceptance";
 const VERIFICATION: &str = "Rules/Verification";
 const EXTRACTION: &str = "Rules/Extraction";
+const LIBRARIES: &str = ".lake/libraries.json";
 const COPIED: &[&str] = &["Cargo.toml", "Cargo.lock", "hax.toml", "crates"];
 
 pub fn are_used() -> bool {
@@ -32,6 +36,23 @@ fn lake(words: &[&str]) -> Command {
     lake.env("PATH", format!("{home}/.elan/bin:{path}"))
         .env("MATHLIB_NO_CACHE_ON_UPDATE", "1");
     lake
+}
+
+fn lake_with_ready_libraries(words: &[&str]) -> Command {
+    lake(&[&["--packages", LIBRARIES], words].concat())
+}
+
+fn library_folders(manifest: &str) -> Result<Value, Box<dyn Error>> {
+    let mut manifest: Value = serde_json::from_str(manifest)?;
+    let packages = manifest["packages"].as_array_mut();
+    for package in packages.ok_or("lake-manifest.json lists no packages")? {
+        let name = package["name"].as_str().unwrap_or_default();
+        let inside = package["subDir"].as_str().unwrap_or_default();
+        let folder = Path::new(".lake/packages").join(name).join(inside);
+        package["dir"] = json!(folder);
+        package["type"] = json!("path");
+    }
+    Ok(json!({ "version": manifest["version"], "packages": manifest["packages"] }))
 }
 
 fn shared_packages() -> Result<PathBuf, Box<dyn Error>> {
@@ -60,6 +81,11 @@ fn link_packages() -> Result<PathBuf, Box<dyn Error>> {
         }
         symlink(&shared, &link)?;
     }
+    let manifest = fs::read_to_string(folder().join("lake-manifest.json"))?;
+    fs::write(
+        folder().join(LIBRARIES),
+        library_folders(&manifest)?.to_string(),
+    )?;
     Ok(shared)
 }
 
@@ -110,20 +136,6 @@ fn prepare() -> Outcome {
     Ok(0)
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<(), Box<dyn Error>> {
-    if from.is_file() {
-        fs::create_dir_all(to.parent().unwrap_or(to))?;
-        fs::copy(from, to)?;
-        return Ok(());
-    }
-    for entry in fs::read_dir(from)?.flatten() {
-        if entry.file_name() != ".lake" && entry.file_name() != "target" {
-            copy_tree(&entry.path(), &to.join(entry.file_name()))?;
-        }
-    }
-    Ok(())
-}
-
 fn translation(proofs: &Path) -> BTreeMap<String, String> {
     let folder = proofs.join(EXTRACTION);
     let read = |path: PathBuf| {
@@ -134,11 +146,7 @@ fn translation(proofs: &Path) -> BTreeMap<String, String> {
 }
 
 fn fresh_translation() -> Result<BTreeMap<String, String>, Box<dyn Error>> {
-    let copy = backend().join("target/lean-translation");
-    let _ = fs::remove_dir_all(&copy);
-    for name in COPIED {
-        copy_tree(&backend().join(name), &copy.join(name))?;
-    }
+    let copy = backend_copy("lean-translation", COPIED)?;
     let done = command(&["cargo", "hax", "extract"], &copy)
         .env(
             "CARGO_TARGET_DIR",
@@ -241,7 +249,7 @@ fn check() -> Outcome {
         .into_iter()
         .chain(modules.iter().chain(&proofs).map(String::as_str))
         .collect();
-    let built = lake(&words)
+    let built = lake_with_ready_libraries(&words)
         .output()
         .map_err(|problem| format!("Could not run lake ({problem}). Run `make setup`."))?;
     if !built.status.success() {
@@ -258,7 +266,8 @@ fn check() -> Outcome {
         .collect();
     let audit = folder().join(".lake/audit.lean");
     fs::write(&audit, imports + &questions)?;
-    let listed = lake(&["env", "lean", &audit.display().to_string()]).output()?;
+    let listed =
+        lake_with_ready_libraries(&["env", "lean", &audit.display().to_string()]).output()?;
     let listing = all_output(&listed);
     let answered = names
         .iter()
@@ -292,7 +301,16 @@ pub fn manage(words: &[&str]) -> Outcome {
 
 #[cfg(test)]
 mod tests {
-    use super::untrusted;
+    use super::{library_folders, untrusted};
+
+    #[test]
+    fn libraries_are_used_as_plain_folders() {
+        let manifest = r#"{"version": "1", "packages": [{"name": "a", "type": "git", "subDir": "b/c"}, {"name": "d", "type": "git", "subDir": null}]}"#;
+        let found = library_folders(manifest).unwrap_or_default();
+        assert_eq!(found["packages"][0]["dir"], ".lake/packages/a/b/c");
+        assert_eq!(found["packages"][0]["type"], "path");
+        assert_eq!(found["packages"][1]["dir"], ".lake/packages/d/");
+    }
 
     #[test]
     fn only_the_three_standard_axioms_are_trusted() {

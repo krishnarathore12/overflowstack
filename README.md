@@ -55,7 +55,7 @@ You also need [Rust](https://rustup.rs). `make setup` installs the other tools. 
 
 With `proofs=true`, Hax translates `backend/crates/rules/` to Lean, and three claims about paging are proved for every possible input. A person owns the claims; an agent may write the proofs. The claims are proved for Hax's translation of the Rust code. The translation itself is trusted, and the rest of the app is tested, not proved. The Lean libraries take about 8 GB, once for all projects on a machine.
 
-`make verify-fast` runs 15 checks and `make verify` runs 23, or 25 with proofs.
+`make verify-fast` runs 15 checks and `make verify` runs 23, or 25 with proofs. On your machine, `make verify` does not prove unchanged rules again; CI always does.
 
 ## When the checks run
 
@@ -145,15 +145,15 @@ Results for the Rust backend on 26 December 2026, on an Apple M5 against a local
 
 | Test | Result |
 |---|---|
-| Fresh project, `make verify-fast` | 15 checks pass; 2.6 s once built, 4 to 9 s after a backend edit, about 0.4 s when nothing changed |
-| Fresh project, `make verify` | 23 checks pass in 26 s once warm; 25 pass in 62 s with proofs. The first run takes 1.5 to 2 minutes |
+| Fresh project, `make verify-fast` | 15 checks pass; 2.6 s once built, 5 to 8 s after a backend edit, about 0.4 s when nothing changed |
+| Fresh project, `make verify` | 23 checks pass in 30 to 47 s once warm, on a Mac that was in use. Checking the proofs takes about 28 s, and a local run skips them when the rules have not changed. The first run takes 1.5 to 2 minutes |
 | Planted mistakes | 74 of 74 caught, 11 of them in the proofs |
-| Hooks, skipping unchanged checks, isolation, `copier update` | 16 of 16, 9 of 9, 7 of 7, 8 of 8 |
+| Hooks, skipping unchanged checks, isolation, `copier update` | 16 of 16, 12 of 12, 7 of 7, 8 of 8 |
 | `make feature name=invoices` | passes all 25 checks once the header links to it |
 
 ## Not tested yet
 
-- The Rust backend on Linux, and its GitHub Actions workflows. Everything above ran on a Mac.
+- The Lean proofs on Linux. The Rust backend without proofs passes on Linux in this repository's own workflow; the times above are from a Mac.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
 - Dark mode. Nothing in the sample turns it on, so no scan covers it.
 - The GitHub Actions workflows inside a generated project, and `scripts/github_ruleset.sh`. They have never run.

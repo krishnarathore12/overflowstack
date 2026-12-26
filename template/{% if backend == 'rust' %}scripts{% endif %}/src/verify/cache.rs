@@ -89,14 +89,20 @@ fn seconds(time: SystemTime) -> f64 {
         .as_secs_f64()
 }
 
-pub fn write_clock(began: SystemTime, ended: Option<SystemTime>) -> io::Result<()> {
-    let clock = serde_json::json!([seconds(began), ended.map(seconds)]);
+pub fn write_clock(
+    began: SystemTime,
+    ended: Option<SystemTime>,
+    stamp: Option<SystemTime>,
+) -> io::Result<()> {
+    let clock = serde_json::json!([seconds(began), ended.map(seconds), stamp.map(seconds)]);
     fs::write(state("clock.json"), clock.to_string())
 }
 
 pub fn retouch_files_edited_during_last_run(digests: Option<&Digests>) -> Option<SystemTime> {
     let clock = fs::read_to_string(state("clock.json")).ok()?;
-    let (began, ended): (f64, Option<f64>) = serde_json::from_str(&clock).ok()?;
+    let (began, ended, own_stamp): (f64, Option<f64>, Option<f64>) =
+        serde_json::from_str(&clock).ok()?;
+    let is_own_stamp = |time: f64| own_stamp.is_some_and(|stamp| (time - stamp).abs() < 1e-6);
     let now = seconds(SystemTime::now());
     let (first, last) = (began.floor(), ended.unwrap_or(now).floor());
     let stamp = UNIX_EPOCH + Duration::from_secs_f64(now.max(last + 1.0));
@@ -106,7 +112,9 @@ pub fn retouch_files_edited_during_last_run(digests: Option<&Digests>) -> Option
         let Ok(modified) = fs::metadata(&path).and_then(|metadata| metadata.modified()) else {
             continue;
         };
-        if (first..=last).contains(&seconds(modified).floor())
+        let modified = seconds(modified);
+        if (first..=last).contains(&modified.floor())
+            && !is_own_stamp(modified)
             && File::open(&path)
                 .and_then(|file| file.set_modified(stamp))
                 .is_ok()

@@ -43,7 +43,7 @@ A failed browser test prints what the backend logged during that test. In produc
 - `make check name=<check>` runs one check. `make check` lists them.
 - Each run records its result in `.verify/last.json`.
 - Checks run side by side. `VERIFY_JOBS=1 make verify` runs them one at a time, which is easier to read when debugging.
-- `make verify-fast` does not rerun a check whose files are the same as the last time it passed, and says so. `VERIFY_NO_CACHE=1 make verify-fast` runs them all. `make verify`, `make check` and CI always run everything.
+- `make verify-fast` does not rerun a check whose files are the same as the last time it passed, and says so. `VERIFY_NO_CACHE=1 make verify-fast` runs them all. `make verify`, `make check` and CI always run everything{% if proofs %}, except that `make verify` does not prove unchanged rules again; CI does{% endif %}.
 
 The project's rules are not written in a document. Each one is a check, and the failure message says what to do.
 

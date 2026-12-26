@@ -46,3 +46,39 @@ jobs:
         run: uv run --no-project --python 3.13 python tests/run.py isolation --backend ${{ matrix.backend }}
       - name: Updating a project leaves no conflicts
         run: uv run --no-project --python 3.13 python tests/run.py update --backend ${{ matrix.backend }}
+
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: template/frontend/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: template/frontend/.node-version
+      - name: Rust
+        run: rustup toolchain install 1.100.0 --profile minimal --component clippy --component rustfmt
+      - name: Generate a project with proofs
+        run: uv run --no-project --python 3.13 python tests/run.py generate "$RUNNER_TEMP/project" --backend rust --proofs
+      - name: Lean libraries from an earlier run
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.elan
+            ~/.cache/overflowstack
+          key: lean-${{ runner.os }}-${{ hashFiles('template/**/lake-manifest.json', 'template/**/lean-toolchain') }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-binstall
+      - name: Lean and Hax
+        run: |
+          [ -x "$HOME/.elan/bin/elan" ] || curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+          cargo binstall --no-confirm cargo-hax@0.5.1
+          cd "$RUNNER_TEMP/project" && cargo run --quiet --locked --manifest-path scripts/Cargo.toml -- proofs prepare
+      - name: The claims are proved
+        run: cd "$RUNNER_TEMP/project" && make check name=lean-translation,lean-proofs
+      - name: Every planted mistake in the proofs is caught
+        run: uv run --no-project --python 3.13 python tests/run.py canaries "$RUNNER_TEMP/project" --proofs

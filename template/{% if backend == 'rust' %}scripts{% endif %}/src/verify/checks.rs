@@ -20,6 +20,15 @@ const CONTRACT: &[&str] = &[
     "frontend/.pnpmfile.cjs",
 ];
 const RUST_COMMENTS: &[&str] = &["backend/", "scripts/", "frontend/pnpm-lock.yaml"];
+const PROOFS: &[&str] = &[
+    "backend/crates/rules/",
+    "backend/.cargo/",
+    "backend/Cargo.toml",
+    "backend/Cargo.lock",
+    "backend/hax.toml",
+    "rust-toolchain.toml",
+    "scripts/",
+];
 const ALWAYS: &[&str] = &[];
 const FAST: &[&str] = &["fast", "full"];
 const ONLY_FAST: &[&str] = &["fast"];
@@ -36,6 +45,7 @@ pub struct Check {
     pub hint: String,
     pub after: Vec<String>,
     pub inputs: Vec<String>,
+    pub skips_in_full: bool,
 }
 
 impl Check {
@@ -45,6 +55,11 @@ impl Check {
 
     fn after(mut self, names: &[&str]) -> Self {
         self.after = owned(names);
+        self
+    }
+
+    fn skipped_when_unchanged(mut self) -> Self {
+        self.skips_in_full = true;
         self
     }
 
@@ -75,6 +90,7 @@ fn check(
         hint: hint.to_owned(),
         after: Vec::new(),
         inputs: owned(inputs),
+        skips_in_full: false,
     }
 }
 
@@ -245,19 +261,21 @@ fn proof_checks() -> Vec<Check> {
             FULL,
             root(),
             own(&["proofs", "translate", "--check"]),
-            ALWAYS,
+            PROOFS,
             "Run `make proofs` and keep the files it writes.",
-        ),
+        )
+        .skipped_when_unchanged(),
         check(
             "lean-proofs",
             FULL,
             root(),
             own(&["proofs", "check"]),
-            ALWAYS,
+            PROOFS,
             "Fix the rule or the proof in Rules/Verification. Do not use `sorry` or an axiom, and do not change \
             Rules/acceptance. If a claim is false, stop and show the user the numbers that break it.",
         )
-        .after(&["lean-translation"]),
+        .after(&["lean-translation"])
+        .skipped_when_unchanged(),
     ]
 }
 
@@ -401,6 +419,7 @@ pub fn all() -> Result<Vec<Check>, Box<dyn Error>> {
             hint: entry["hint"].as_str().unwrap_or_default().to_owned(),
             after: words(entry, "after").unwrap_or(earlier),
             inputs: words(entry, "inputs").unwrap_or_default(),
+            skips_in_full: false,
         });
     }
     Ok(checks)

@@ -155,7 +155,7 @@ fn run(mode: &str, only: &[&str]) -> Outcome {
     let began = SystemTime::now();
     let digests = cache::file_digests();
     let newest_stamp = cache::retouch_files_edited_during_last_run(digests.as_ref());
-    cache::write_clock(began, None)?;
+    cache::write_clock(began, None, newest_stamp)?;
     let keys: BTreeMap<String, String> = digests
         .iter()
         .flat_map(|digests| {
@@ -168,11 +168,18 @@ fn run(mode: &str, only: &[&str]) -> Outcome {
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
-    let may_skip = mode == "fast" && only.is_empty() && !cache::wants_fresh_run();
+    let may_skip = only.is_empty() && !cache::wants_fresh_run();
+    let skippable: BTreeSet<&str> = selected
+        .iter()
+        .filter(|check| mode == "fast" || check.skips_in_full)
+        .map(|check| check.name.as_str())
+        .collect();
     let unchanged: BTreeSet<String> = keys
         .iter()
         .filter(|(name, key)| {
-            may_skip && passes.get(*name).is_some_and(|known| known.contains(key))
+            may_skip
+                && skippable.contains(name.as_str())
+                && passes.get(*name).is_some_and(|known| known.contains(key))
         })
         .map(|(name, _)| name.clone())
         .collect();
@@ -197,6 +204,7 @@ fn run(mode: &str, only: &[&str]) -> Outcome {
     cache::write_clock(
         began,
         Some(newest_stamp.map_or_else(SystemTime::now, |stamp| stamp.max(SystemTime::now()))),
+        newest_stamp,
     )?;
     let recorded = if only.is_empty() { mode } else { "partial" };
     let record = json!({

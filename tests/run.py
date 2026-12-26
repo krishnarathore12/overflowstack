@@ -654,7 +654,8 @@ def command_green(args: argparse.Namespace) -> int:
 
 def command_canaries(args: argparse.Namespace) -> int:
     project = project_path(args)
-    wanted = [c for c in canaries_for(project) if not args.only or args.only in c.name or args.only == c.check]
+    known = PROOF_CANARIES if args.proofs else canaries_for(project)
+    wanted = [c for c in known if not args.only or args.only in c.name or args.only == c.check]
     failures = []
     evidence = {}
     for canary in wanted:
@@ -781,6 +782,27 @@ def fast_run(project: Path) -> tuple[int, float, str]:
     return done.returncode, time.monotonic() - started, done.stdout + done.stderr
 
 
+def full_run_behaviours(project: Path) -> list[bool]:
+    def times() -> dict[str, float]:
+        return {str(path): path.stat().st_mtime for path in (project / "backend/crates").rglob("*.rs")}
+
+    results = []
+    first = run(["make", "verify"], project)
+    before = times()
+    again = run(["make", "verify"], project)
+    touched = [name for name, time_ in times().items() if before.get(name) != time_]
+    results.append(expect(first.returncode == again.returncode == 0 and not touched, "a full run never marks source files as changed", ", ".join(touched) or again.stdout))
+    skipped = re.findall(r"ok +(\S+) +unchanged", again.stdout)
+    proofs = ["lean-translation", "lean-proofs"] if (project / "backend/hax.toml").is_file() else []
+    results.append(expect(skipped == proofs, f"a full run skips only unchanged proofs: {', '.join(skipped) or 'none here'}", again.stdout))
+    if proofs:
+        wrong_page_count(project)
+        broken = run(["make", "verify"], project)
+        results.append(expect("FAIL   lean-proofs" in broken.stdout, "a full run proves a changed rule again", broken.stdout))
+        reset(project)
+    return results
+
+
 def command_cache(args: argparse.Namespace) -> int:
     project = project_path(args)
     stack = stack_of(project)
@@ -855,6 +877,8 @@ def command_cache(args: argparse.Namespace) -> int:
     results.append(expect(done.returncode == 0 and "unchanged" not in done.stdout, "VERIFY_NO_CACHE=1 runs every check", done.stdout))
     done = run(["make", "verify-fast"], project, env={"CI": "true"})
     results.append(expect(done.returncode == 0 and "unchanged" not in done.stdout, "CI runs every check", done.stdout))
+    if is_rust(project):
+        results += full_run_behaviours(project)
     print(f"\n{sum(results)} of {len(results)} skip-if-unchanged behaviours confirmed")
     return 0 if all(results) else 1
 
@@ -961,6 +985,7 @@ def main() -> int:
             sub.add_argument("--target", default="verify")
         if name == "canaries":
             sub.add_argument("--only", default="")
+            sub.add_argument("--proofs", action="store_true")
             sub.add_argument("--evidence", default="")
     for name, handler in (("update", command_update), ("isolation", command_isolation)):
         sub = commands.add_parser(name)

@@ -45,7 +45,7 @@ Write the theorem in `Verification/<Topic>.lean` and import that file in `../Rul
 | Multiplies two variables | `omega` cannot. Use `calc` with `Nat.mul_le_mul`, `Nat.div_add_mod` or `ring` |
 | Follows from a theorem you have | `apply WP.spec_mono (that_theorem x)` |
 
-To check one file quickly, run this in `backend/crates/rules/proofs/`: `~/.elan/bin/lake env lean Rules/Verification/<Topic>.lean`. No output means it is proved. `make proofs` builds every file in `Verification/`, also before there is a claim for it.
+To check one file quickly, run this in `backend/crates/rules/proofs/`: `~/.elan/bin/lake --packages=.lake/libraries.json env lean Rules/Verification/<Topic>.lean`. No output means it is proved. `make proofs` builds every file in `Verification/`, also before there is a claim for it.
 
 When a step fails, read the values Lean prints. They are either a fact you forgot to give it, or an input that breaks the rule. Run the Rust function on them to find out which.
 
