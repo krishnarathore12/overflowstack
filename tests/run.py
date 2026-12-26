@@ -29,6 +29,7 @@ UI = COMPONENTS / "ui"
 ROW_LIST = COMPONENTS / "patterns/row-list.tsx"
 APP_HEADER = COMPONENTS / "patterns/app-header.tsx"
 HINT = COMPONENTS / "patterns/hint.tsx"
+PAGE_HEADER = COMPONENTS / "patterns/page-header.tsx"
 STYLES = "frontend/src/index.css"
 NOTES_E2E = "frontend/e2e/notes.spec.ts"
 NOTES_CRATE = Path("backend/crates/features/notes")
@@ -228,8 +229,22 @@ DESIGN_SYSTEM_CANARIES = [
         "class kept in a .ts file",
         "frontend-design",
         plant_class_in_ts,
-        "no-own-look-ts",
+        "no-built-class-names",
     ),
+    Canary(
+        "class kept in a constant in a screen",
+        "frontend-design",
+        create(NOTE_SCREEN, "const box = 'rounded-xl bg-muted p-4'\n\nexport const NoteExtra = () => <div className={box} />\n"),
+        "no-built-class-names",
+    ),
+    Canary(
+        "class picked from a map in a screen",
+        "frontend-design",
+        create(NOTE_SCREEN, "const tones = { calm: 'bg-muted', loud: 'bg-primary' }\n\nexport const NoteExtra = ({ loud }: { loud: boolean }) => <div className={tones[loud ? 'loud' : 'calm']} />\n"),
+        "no-built-class-names",
+    ),
+    Canary("look passed through a tone prop", "frontend-design", screen('<Hint tone="bg-muted text-foreground">Saved</Hint>', "import { Hint } from '@/components/patterns/hint'\n"), "no-own-look"),
+    Canary("hand-drawn SVG in a screen", "frontend-design", screen('<svg viewBox="0 0 10 10" aria-hidden="true" />'), "no-inline-svg"),
     Canary("hover colour", "frontend-design", screen('<div className="p-2 hover:bg-muted" />'), "no-own-look"),
     Canary("inline style", "frontend-design", screen("<div style={{ color: 'red' }} />"), "no-inline-style"),
     Canary("div acting as a button", "frontend-lint", screen('<div role="button" tabIndex={0}>Save</div>'), "jsx-a11y"),
@@ -264,10 +279,22 @@ DESIGN_SYSTEM_CANARIES = [
         "save-bar.tsx: not shown in the design guide",
     ),
     Canary(
-        "pattern made without shadcn components",
+        "own piece exported from a shadcn file",
         "frontend-design",
-        create(COMPONENTS / "patterns/plain-bar.tsx", "export const PlainBar = () => <div>Plain</div>\n"),
-        "imports none",
+        append(UI / "card.tsx", "\nexport function StatCard() {\n  return <Card>1</Card>\n}\n"),
+        "exports StatCard besides the parts of card",
+    ),
+    Canary(
+        "component kept in the ui hooks folder",
+        "frontend-design",
+        create(UI / "hooks/stat-card.tsx", "export const StatCard = () => null\n"),
+        "holds only the hooks shadcn adds",
+    ),
+    Canary(
+        "class of its own in index.css",
+        "frontend-design",
+        append(STYLES, "\n.fancy-card {\n    border-radius: 2rem;\n}\n"),
+        "makes a class of its own",
     ),
     Canary("palette switched back on", "frontend-design", replace(STYLES, "    --color-*: initial;\n", ""), "Tailwind's own colours are switched on"),
     Canary(
@@ -331,6 +358,7 @@ SHARED_CANARIES = [
         "design detector suppression",
     ),
     Canary("frontend test narrowed with .only", "ratchet", replace(NOTES_FRONTEND / "notes.test.tsx", "test('says so", "test.only('says so"), "narrowed TypeScript test"),
+    Canary("design key removed from app.json", "ratchet", replace("app.json", '  "design": "none",\n', ""), 'app.json no longer has "design"'),
     Canary(
         "browser test without a design scan",
         "structure",
@@ -379,7 +407,7 @@ SHARED_CANARIES = [
     Canary(
         "small label above a heading",
         "frontend-design",
-        replace(NOTES_PAGE, "      <h1", '      <p className="text-xs uppercase">Your</p>\n      <h1'),
+        replace(PAGE_HEADER, "        <h1>{title}</h1>", '        <p className="text-xs uppercase">Your</p>\n        <h1>{title}</h1>'),
         "no-kicker",
     ),
     Canary("emoji as an icon", "frontend-design", replace(NOTE_LIST, "Try again", "\U0001f504 Try again"), "no-emoji-icons"),
@@ -891,6 +919,15 @@ def command_hooks(args: argparse.Namespace) -> int:
     results.append(expect(done.returncode == 2 and "Design system problems" in done.stderr and "not a shadcn component" in done.stderr, "per-edit hook: a file in components/ui that is not shadcn exits 2 as a design system problem", done.stderr + done.stdout))
     reset(project)
 
+    switch = project / UI / "switch.tsx"
+    switch.write_text("import { Switch as SwitchPrimitive } from 'radix-ui'\n\nexport const Switch = SwitchPrimitive.Root\n")
+    done = hook(project, "post-edit.sh", {"tool_name": "Write", "tool_input": {"file_path": str(switch)}})
+    results.append(expect(done.returncode == 0, "per-edit hook: a new shadcn component not yet in the guide exits 0, so the guide can come next", done.stderr + done.stdout))
+    stray.write_text("export const FancyCard = () => null\n")
+    done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(project / UI / "button.tsx")}})
+    results.append(expect(done.returncode == 0, "per-edit hook: a problem in another file is not reported on this edit", done.stderr + done.stdout))
+    reset(project)
+
     styles = project / STYLES
     styles.write_text(replace_once(styles.read_text(), "    --color-*: initial;\n", "", STYLES))
     done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(styles)}})
@@ -1030,6 +1067,9 @@ def command_design(args: argparse.Namespace) -> int:
     results.append(expect(done.returncode == 0 and (project / "frontend" / pagination).is_file(), "make component adds pagination from shadcn", output))
     results.append(expect(all(path.read_bytes() == body for path, body in edited.items()), "your edited button and label stay byte-identical", output))
     kept = output.split("Kept your version", 1)[-1].split("\n\n", 1)[0] if "Kept your version" in output else ""
+    types = run(["make", "check", "name=frontend-types"], project)
+    reported = "Types: the type check passes." if types.returncode == 0 else "Types: the type check FAILS"
+    results.append(expect(reported in output, f"it runs the type check and reports it truly ({reported})", output + types.stdout))
     results.append(expect(f"Added:\n  {pagination}" in output and "src/components/ui/button.tsx" in kept and "src/components/ui/label.tsx" in kept, "it lists what it added and which of your files it kept", output))
     done = run(["make", "check", "name=frontend-design"], project)
     results.append(expect(done.returncode != 0 and "pagination.tsx: not shown in the design guide" in done.stdout, "the new component fails the design check until it is in the guide", done.stdout + done.stderr))

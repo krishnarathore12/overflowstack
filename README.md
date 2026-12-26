@@ -151,12 +151,12 @@ Results on 27 December 2026, after the design system was added, on an Apple-sili
 
 | Test | Result |
 |---|---|
-| Fresh project, `make verify-fast` | 16 checks pass; 10.7 s on the first run in a new project, 2.3 s after a backend edit, 3.4 s after a frontend edit, 0.2 s when nothing changed |
-| Fresh project, `make verify` | 21 checks pass in 46 s, most of it browser tests, which now include the design guide; it never skips a check |
-| Skipping unchanged checks | 9 of 9 behaviours; 66 of 66 planted mistakes still fail the quick run right after a skipped, passing run |
-| Planted mistakes | 78 of 78 caught, each by the check that owns it, 24 of them aimed at the design system |
-| Hook scripts, fed sample input | 20 of 20 behaviours |
-| The design system (`design`) | 16 of 16 behaviours: layout and plain words pass, `make component` keeps your files, `make feature` waits for approval, a cream background passes the rendered scan |
+| Fresh project, `make verify-fast` | 16 checks pass; 4.4 s with every check run, 1.5 s after a backend edit, 3.2 s after a frontend edit, 0.2 s when nothing changed |
+| Fresh project, `make verify` | 21 checks pass in 72 s while a second project ran its planted mistakes, most of it browser tests, which now include the design guide; it never skips a check |
+| Skipping unchanged checks | 9 of 9 behaviours; 73 of 73 planted mistakes still fail the quick run right after a skipped, passing run |
+| Planted mistakes | 85 of 85 caught, each by the check that owns it, 31 of them aimed at the design system |
+| Hook scripts, fed sample input | 22 of 22 behaviours |
+| The design system (`design`) | 17 of 17 behaviours: layout and plain words pass, `make component` keeps your files and reports the type check, `make feature` waits for approval, a cream background passes the rendered scan |
 | `copier update` from v0.1.0 to v0.2.0 | 8 of 8 behaviours, no conflict markers |
 | Two projects side by side | 7 of 7 isolation behaviours |
 | Two projects, each with its own Docker Postgres * | both pass all 21 checks at the same time, and a note saved in one does not appear in the other |
