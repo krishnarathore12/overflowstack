@@ -180,8 +180,8 @@ Results for the Rust backend on 26 December 2026, on an Apple M5 against a local
 ## Not tested yet
 
 - The Lean proofs on Linux. The Rust backend without proofs passes on Linux in this repository's own workflow; the times above are from a Mac.
-- The `design-system` skill in a real session.
 - The design system self-tests for the Rust backend. The Rust results above are from before the design system was added.
+- The `design-system` skill beyond one trial project, which used Claude Code and Python, and in Codex.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
 - Dark mode in the screens. The design guide is scanned in dark at both widths, but nothing in the sample screens turns dark mode on, so no scan covers them in dark.
 - The GitHub Actions workflows inside a generated project, and `scripts/github_ruleset.sh`. They have never run.
