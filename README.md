@@ -4,7 +4,7 @@
 
 <h1 align="center">overflowstack</h1>
 
-A [Copier](https://copier.readthedocs.io) template for a new web project: React and TypeScript on the front, FastAPI and Postgres on the back, and a set of checks that a coding agent has to pass before its work counts as done.
+A [Copier](https://copier.readthedocs.io) template for a new web project: React and TypeScript on the front, FastAPI or Rust with Postgres on the back, and a set of checks that a coding agent has to pass before its work counts as done.
 
 The idea is simple. An agent saying "done" and a green test run are both weak evidence. So every rule in this template is a check that runs by itself, fails with a message that says what to do, and cannot be quietly switched off.
 
@@ -17,6 +17,8 @@ make setup      # git, dependencies, git hooks, database, API types, first commi
 make doctor     # confirms the setup is complete
 make verify     # every check
 ```
+
+Copier asks which backend you want: Python (the default) or Rust. For Rust it also asks whether to prove the business rules in Lean. See [The Rust backend](#the-rust-backend).
 
 You need `git`, `make`, [`uv`](https://docs.astral.sh/uv/), Node 26 with `pnpm`, `jq`, `gitleaks`, and Postgres (Docker Compose, or any server at `DATABASE_URL`).
 
@@ -34,6 +36,27 @@ Later, `uvx copier update` pulls new checks into the project. It needs this repo
 | Backend checks | Ruff, mypy strict, import-linter, pytest, pytest-alembic, Schemathesis, deptry |
 | Across both | generated API types (openapi-typescript), a route tree check, a layout check, a no-comments check, a diff check |
 
+## The Rust backend
+
+```bash
+uvx copier copy --data backend=rust --data proofs=true gh:krishnarathore12/overflowstack my-app
+```
+
+The frontend, the browser tests and the `make` commands are the same as with Python. The API behaves the same, and the checks are as strict.
+
+| Part | Tools |
+|---|---|
+| Backend | Rust 1.100, Axum, SQLx, utoipa, garde, tracing |
+| Backend checks | rustfmt, Clippy, cargo-nextest, `cargo sqlx prepare --check`, Schemathesis, cargo-shear, cargo-deny, ast-grep |
+| The checks themselves | a Rust program in `scripts/`, so the project has no Python code |
+| Proofs (optional) | Hax and Lean 4 |
+
+You also need [Rust](https://rustup.rs). `make setup` installs the other tools. `uv` is still needed to run Schemathesis and Copier.
+
+With `proofs=true`, Hax translates `backend/crates/rules/` to Lean, and three claims about paging are proved for every possible input. A person owns the claims; an agent may write the proofs. The claims are proved for Hax's translation of the Rust code. The translation itself is trusted, and the rest of the app is tested, not proved. The Lean libraries take about 8 GB, once for all projects on a machine.
+
+`make verify-fast` runs 15 checks and `make verify` runs 23, or 25 with proofs.
+
 ## When the checks run
 
 | When | What runs |
@@ -44,7 +67,7 @@ Later, `uvx copier update` pulls new checks into the project. It needs this repo
 | `git push` | `make verify` |
 | Pull request | `make verify`, changed-line coverage, and a summary for the human who merges |
 
-`make verify-fast` runs 16 checks and needs no database. `make verify` runs 21, including database tests, migration tests, API fuzzing and browser tests.
+With Python, `make verify-fast` runs 16 checks and needs no database. `make verify` runs 21, including database tests, migration tests, API fuzzing and browser tests.
 
 ## Three ideas that shape it
 
@@ -64,13 +87,14 @@ Each address is a file in `frontend/src/routes/`. Every route gets the shared lo
 
 ## Skills
 
-Claude Code and Codex share three skills in every generated project. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
+Claude Code and Codex share these skills in every generated project. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
 
 | Skill | What it does |
 |---|---|
 | `add-check` | Turns a correction into a check, and proves it by planting the mistake |
 | `build-feature` | Takes a request from `make feature` to a working screen, including what the sample lacks |
 | `review-ui` | Opens pictures of the rendered screens and fixes what no detector sees |
+| `prove` | Only with `proofs=true`: takes a business rule from one sentence to a proof in Lean, and stops with the numbers if the rule is false |
 
 Both agents can select a skill from the request. In Codex, you can also name one directly with `$add-check`, `$build-feature`, or `$review-ui`. A check keeps the skills short and confirms that the commands they mention exist. The edit and end-of-turn hooks are specific to Claude Code. `make setup` also links the skill that ships inside FastAPI for Claude Code.
 
@@ -90,13 +114,13 @@ Do not install dependencies inside `template/`. Copier copies that folder as it 
 ## Self-tests
 
 ```bash
-uv run --no-project --python 3.13 python tests/run.py generate /tmp/probe
+uv run --no-project --python 3.13 python tests/run.py generate /tmp/probe      # add --backend rust, and --proofs
 uv run --no-project --python 3.13 python tests/run.py green /tmp/probe      # a fresh project passes
 uv run --no-project --python 3.13 python tests/run.py canaries /tmp/probe   # every planted mistake is caught
 uv run --no-project --python 3.13 python tests/run.py hooks /tmp/probe      # hook scripts behave
 uv run --no-project --python 3.13 python tests/run.py cache /tmp/probe      # skipping unchanged checks never hides a change
-uv run --no-project --python 3.13 python tests/run.py isolation             # two projects never share a database or a port
-uv run --no-project --python 3.13 python tests/run.py update                # an update leaves no conflicts
+uv run --no-project --python 3.13 python tests/run.py isolation             # takes --backend rust too; two projects never share a database or a port
+uv run --no-project --python 3.13 python tests/run.py update                # takes --backend rust too; an update leaves no conflicts
 ```
 
 Results on 23 December 2026, on an Apple-silicon Mac against a local Postgres 17. Rows marked * are from 15 December and were not run again after logging and routing were added:
@@ -106,7 +130,7 @@ Results on 23 December 2026, on an Apple-silicon Mac against a local Postgres 17
 | Fresh project, `make verify-fast` | 16 checks pass; about 19 s on the very first run (done inside `make setup`), 2.3 s with every check forced, 1.7 s after a backend edit, 2.2 s after a frontend edit, 0.2 s when nothing changed |
 | Fresh project, `make verify` | 21 checks pass in about 24 s once warm, most of it browser tests; it never skips a check |
 | Skipping unchanged checks | 9 of 9 behaviours; 42 of 42 planted mistakes still fail the quick run right after a skipped, passing run |
-| Planted mistakes | 53 of 53 caught, each by the check that owns it |
+| Planted mistakes | 54 of 54 caught, each by the check that owns it |
 | Hook scripts, fed sample input | 16 of 16 behaviours |
 | `copier update` from v0.1.0 to v0.2.0 | 8 of 8 behaviours, no conflict markers |
 | Two projects set up side by side, each with its own Docker Postgres | both pass all 21 checks at the same time, and a note saved in one does not appear in the other; 7 of 7 isolation behaviours |
@@ -117,8 +141,19 @@ Results on 23 December 2026, on an Apple-silicon Mac against a local Postgres 17
 | Hooks in a real Claude Code session * | the session-start hook ran; the stop hook blocked a type error, and the agent fixed it |
 | Credential scan * | a planted AWS key is refused at commit |
 
+Results for the Rust backend on 26 December 2026, on an Apple M5 against a local Postgres 17:
+
+| Test | Result |
+|---|---|
+| Fresh project, `make verify-fast` | 15 checks pass; 2.6 s once built, 4 to 9 s after a backend edit, about 0.4 s when nothing changed |
+| Fresh project, `make verify` | 23 checks pass in 26 s once warm; 25 pass in 62 s with proofs. The first run takes 1.5 to 2 minutes |
+| Planted mistakes | 74 of 74 caught, 11 of them in the proofs |
+| Hooks, skipping unchanged checks, isolation, `copier update` | 16 of 16, 9 of 9, 7 of 7, 8 of 8 |
+| `make feature name=invoices` | passes all 25 checks once the header links to it |
+
 ## Not tested yet
 
+- The Rust backend on Linux, and its GitHub Actions workflows. Everything above ran on a Mac.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
 - Dark mode. Nothing in the sample turns it on, so no scan covers it.
 - The GitHub Actions workflows inside a generated project, and `scripts/github_ruleset.sh`. They have never run.

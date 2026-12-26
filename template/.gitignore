@@ -3,6 +3,9 @@
 .verify/
 .logs/
 .DS_Store
+target/
+.lake/
+coverage.lcov
 .claude/skills/fastapi
 
 .venv/
@@ -13,6 +16,7 @@ __pycache__/
 .ruff_cache/
 .import_linter_cache/
 .hypothesis/
+.schemathesis/
 .coverage
 coverage.xml
 htmlcov/

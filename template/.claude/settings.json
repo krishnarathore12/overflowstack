@@ -6,7 +6,9 @@
       "Bash(git commit * -n)",
       "Bash(git commit * -n *)",
       "Bash(git config *hooksPath*)",
-      "Bash(*RATCHET_OVERRIDE*)"
+      "Bash(*RATCHET_OVERRIDE*)",
+      "Edit(**/acceptance/**)",
+      "Write(**/acceptance/**)"
     ],
     "ask": ["Bash(gh pr merge *)"]
   },

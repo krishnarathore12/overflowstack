@@ -1,0 +1,96 @@
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+from-env-file = $(shell sed -n 's/^$(1)=//p' .env 2>/dev/null)
+API_PORT ?= $(or $(call from-env-file,API_PORT),8000)
+WEB_PORT ?= $(or $(call from-env-file,WEB_PORT),5173)
+export PATH := $(HOME)/.cargo/bin:$(PATH)
+CARGO := $(or $(wildcard $(HOME)/.cargo/bin/cargo),cargo)
+SCRIPTS := $(CARGO) run --quiet --locked --manifest-path scripts/Cargo.toml --
+BACKEND := cd backend &&
+FRONTEND := cd frontend && pnpm --silent
+
+export API_PORT WEB_PORT
+
+space := $(subst ,, )
+
+.PHONY: help setup doctor verify-fast verify check environment fingerprint api-types routes logs db-up db-down migrate migration queries proofs dev dev-api dev-web feature format relock secrets
+
+help: ## List the commands
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+setup: ## First-time setup: git, dependencies, git hooks, database, API types
+	@bash scripts/setup.sh
+
+doctor: ## Check that tools, hooks, the database and the GitHub merge rule are in place
+	@$(SCRIPTS) doctor
+
+verify-fast: ## Quick checks: lint, types, unit tests, diff check. No database needed
+	@$(SCRIPTS) verify fast
+
+verify: ## Every check, including database, API fuzzing and browser tests
+	@$(SCRIPTS) verify full
+
+check: ## Run one check by name: make check name=backend-lint
+	@$(SCRIPTS) verify $(if $(name),full --only "$(name)",list)
+
+environment:
+	@$(SCRIPTS) environment
+
+fingerprint:
+	@$(SCRIPTS) verify fingerprint
+
+api-types: ## Regenerate backend/openapi.json and the frontend API types
+	@$(BACKEND) cargo run --quiet -p api --bin openapi > openapi.json.new && mv openapi.json.new openapi.json
+	@$(FRONTEND) api-types
+
+routes: ## Regenerate the frontend route tree from frontend/src/routes
+	@$(FRONTEND) routes
+
+logs: ## What the backend logged, by request: make logs errors=1, route=/api/notes, request=<id>, source=e2e, last=50
+	@$(SCRIPTS) logs $(if $(source),--source "$(source)") $(if $(request),--request "$(request)") $(if $(route),--route "$(route)") $(if $(errors),--errors) $(if $(last),--last "$(last)")
+
+db-up: ## Start Postgres (reuses a server already answering at DATABASE_URL)
+	@$(SCRIPTS) db ensure
+
+db-down: ## Stop the Docker Compose Postgres
+	@docker compose down
+
+migrate: db-up ## Apply database migrations
+	@$(SCRIPTS) db migrate
+
+migration: ## Create an empty migration to write SQL in: make migration m="add invoices"
+	@$(BACKEND) sqlx migrate add -r --timestamp "$(subst $(space),_,$(m))"
+
+queries: db-up ## Check every SQL query against the migrations and save the result in backend/.sqlx
+	@$(SCRIPTS) queries
+
+proofs: ## Translate the business rules to Lean and check every claim about them
+	@$(SCRIPTS) proofs prepare
+	@$(SCRIPTS) proofs translate
+	@$(SCRIPTS) proofs check
+
+dev-api:
+	@$(SCRIPTS) dev
+
+dev-web:
+	@$(FRONTEND) dev
+
+dev: migrate ## Run the API and the frontend dev server together
+	@$(MAKE) -j2 dev-api dev-web
+
+feature: ## Create a feature on both sides from the sample: make feature name=invoices
+	@$(SCRIPTS) feature "$(name)" $(if $(singular),--singular "$(singular)")
+
+format: ## Format every file
+	@$(BACKEND) cargo fmt
+	@$(CARGO) fmt --manifest-path scripts/Cargo.toml
+	@$(FRONTEND) format
+
+relock: ## Rebuild both lockfiles after a dependency change
+	@$(BACKEND) cargo update --workspace
+	@$(CARGO) update --workspace --manifest-path scripts/Cargo.toml
+	@cd frontend && pnpm install --lockfile-only
+
+secrets: ## Scan for committed credentials
+	@bash scripts/secrets.sh
