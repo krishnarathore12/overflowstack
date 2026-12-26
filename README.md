@@ -34,7 +34,7 @@ Later, `uvx copier update` pulls new checks into the project. It needs this repo
 | Backend | Python 3.13, FastAPI, Pydantic 2, SQLAlchemy 2 (typed), psycopg 3, Alembic, structlog, uv |
 | Database | Postgres 17 |
 | Frontend checks | oxlint (type-aware, with accessibility rules), `tsc -b`, Prettier, Vitest, Testing Library, Playwright, knip, ast-grep |
-| Design checks | twelve ast-grep rules, a check of the design system itself, [impeccable](https://github.com/pbakaus/impeccable)'s detector on the source and on the rendered page |
+| Design checks | fourteen ast-grep rules, a check of the design system itself, [impeccable](https://github.com/pbakaus/impeccable)'s detector on the source and on the rendered page |
 | Backend checks | Ruff, mypy strict, import-linter, pytest, pytest-alembic, Schemathesis, deptry |
 | Across both | generated API types (openapi-typescript), a route tree check, a layout check, a no-comments check, a diff check |
 
@@ -142,27 +142,30 @@ uv run --no-project --python 3.13 python tests/run.py green /tmp/probe      # a 
 uv run --no-project --python 3.13 python tests/run.py canaries /tmp/probe   # every planted mistake is caught
 uv run --no-project --python 3.13 python tests/run.py hooks /tmp/probe      # hook scripts behave
 uv run --no-project --python 3.13 python tests/run.py cache /tmp/probe      # skipping unchanged checks never hides a change
+uv run --no-project --python 3.13 python tests/run.py design /tmp/probe     # the design gate and `make component`; needs the network for shadcn
 uv run --no-project --python 3.13 python tests/run.py isolation             # takes --backend rust too; two projects never share a database or a port
 uv run --no-project --python 3.13 python tests/run.py update                # takes --backend rust too; an update leaves no conflicts
 ```
 
-Results on 23 December 2026, on an Apple-silicon Mac against a local Postgres 17. Rows marked * are from 15 December and were not run again after logging and routing were added:
+Results on 27 December 2026, after the design system was added, on an Apple-silicon Mac against a local Postgres 17. Rows marked * are from 23 December and rows marked ** from 15 December; they were not run again:
 
 | Test | Result |
 |---|---|
-| Fresh project, `make verify-fast` | 16 checks pass; about 19 s on the very first run (done inside `make setup`), 2.3 s with every check forced, 1.7 s after a backend edit, 2.2 s after a frontend edit, 0.2 s when nothing changed |
-| Fresh project, `make verify` | 21 checks pass in about 24 s once warm, most of it browser tests; it never skips a check |
-| Skipping unchanged checks | 9 of 9 behaviours; 42 of 42 planted mistakes still fail the quick run right after a skipped, passing run |
-| Planted mistakes | 54 of 54 caught, each by the check that owns it |
-| Hook scripts, fed sample input | 16 of 16 behaviours |
+| Fresh project, `make verify-fast` | 16 checks pass; 10.7 s on the first run in a new project, 2.3 s after a backend edit, 3.4 s after a frontend edit, 0.2 s when nothing changed |
+| Fresh project, `make verify` | 21 checks pass in 46 s, most of it browser tests, which now include the design guide; it never skips a check |
+| Skipping unchanged checks | 9 of 9 behaviours; 66 of 66 planted mistakes still fail the quick run right after a skipped, passing run |
+| Planted mistakes | 77 of 78 caught, each by the check that owns it, 24 of them aimed at the design system. The 78th, a long title in the shared row pattern, fails the browser tests for the right reason, but the finding is not in the last 40 lines that `make check` shows |
+| Hook scripts, fed sample input | 20 of 20 behaviours |
+| The design system (`design`) | 16 of 16 behaviours: layout and plain words pass, `make component` keeps your files, `make feature` waits for approval, a cream background passes the rendered scan |
 | `copier update` from v0.1.0 to v0.2.0 | 8 of 8 behaviours, no conflict markers |
-| Two projects set up side by side, each with its own Docker Postgres | both pass all 21 checks at the same time, and a note saved in one does not appear in the other; 7 of 7 isolation behaviours |
-| `make setup` then `make doctor` | works, and is safe to run again |
-| `git commit` and `git push` hooks * | a bad commit is refused; a good push runs every check |
-| `make feature name=invoices` | passes all 21 checks once the header links to it |
-| Skills in real Claude Code sessions, one request each, skill never named * | 3 of 3 picked the right skill and finished with passing checks |
-| Hooks in a real Claude Code session * | the session-start hook ran; the stop hook blocked a type error, and the agent fixed it |
-| Credential scan * | a planted AWS key is refused at commit |
+| Two projects side by side | 7 of 7 isolation behaviours |
+| Two projects, each with its own Docker Postgres * | both pass all 21 checks at the same time, and a note saved in one does not appear in the other |
+| `make setup` then `make doctor` * | works, and is safe to run again |
+| `git commit` and `git push` hooks ** | a bad commit is refused; a good push runs every check |
+| `make feature name=invoices` * | passes all 21 checks once the header links to it |
+| Skills in real Claude Code sessions, one request each, skill never named ** | 3 of 3 picked the right skill and finished with passing checks |
+| Hooks in a real Claude Code session ** | the session-start hook ran; the stop hook blocked a type error, and the agent fixed it |
+| Credential scan ** | a planted AWS key is refused at commit |
 
 Results for the Rust backend on 26 December 2026, on an Apple M5 against a local Postgres 17:
 
@@ -179,7 +182,7 @@ Results for the Rust backend on 26 December 2026, on an Apple M5 against a local
 - The Rust backend on Linux, and its GitHub Actions workflows. Everything above ran on a Mac.
 - The `design-system` skill in a real session.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
-- Dark mode. Nothing in the sample turns it on, so no scan covers it.
+- Dark mode in the screens. The design guide is scanned in dark at both widths, but nothing in the sample screens turns dark mode on, so no scan covers them in dark.
 - The GitHub Actions workflows inside a generated project, and `scripts/github_ruleset.sh`. They have never run.
 - Changed-line coverage, the migration SQL report and the weekly reports. Written, not run.
 - Windows. The ast-grep call in `frontend/package.json` uses a path that will not work on Windows.

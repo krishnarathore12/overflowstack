@@ -42,6 +42,8 @@ jobs:
         run: uv run --no-project --python 3.13 python tests/run.py canaries "$RUNNER_TEMP/project"
       - name: Hook scripts behave
         run: uv run --no-project --python 3.13 python tests/run.py hooks "$RUNNER_TEMP/project"
+      - name: The design system comes first and make component keeps your files
+        run: uv run --no-project --python 3.13 python tests/run.py design "$RUNNER_TEMP/project"
       - name: Two projects never share a database or a port
         run: uv run --no-project --python 3.13 python tests/run.py isolation --backend ${{ matrix.backend }}
       - name: Updating a project leaves no conflicts

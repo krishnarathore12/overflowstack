@@ -13,7 +13,9 @@
     "ask": [
       "Bash(gh pr merge *)",
       "Bash(*design-approved*)",
-      "Bash(*scripts/design.py*)"
+      "Bash(*scripts/design.py*)",
+      "Edit(/app.json)",
+      "Write(/app.json)"
     ]
   },
   "hooks": {

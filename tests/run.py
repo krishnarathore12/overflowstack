@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -21,6 +22,14 @@ API_TS = NOTES_FRONTEND / "api.ts"
 NOTES_PAGE = NOTES_FRONTEND / "components/notes-page.tsx"
 NOTE_LIST = NOTES_FRONTEND / "components/note-list.tsx"
 NOTES_EMPTY = NOTES_FRONTEND / "components/notes-empty.tsx"
+NOTE_FORM = NOTES_FRONTEND / "components/note-form.tsx"
+NOTE_SCREEN = NOTES_FRONTEND / "components/note-extra.tsx"
+COMPONENTS = Path("frontend/src/components")
+UI = COMPONENTS / "ui"
+ROW_LIST = COMPONENTS / "patterns/row-list.tsx"
+APP_HEADER = COMPONENTS / "patterns/app-header.tsx"
+HINT = COMPONENTS / "patterns/hint.tsx"
+STYLES = "frontend/src/index.css"
 NOTES_E2E = "frontend/e2e/notes.spec.ts"
 NOTES_CRATE = Path("backend/crates/features/notes")
 RUST_SERVICE = NOTES_CRATE / "src/service.rs"
@@ -54,14 +63,17 @@ def prepend(relative: Path | str, text: str) -> Mutation:
     return mutate
 
 
+def replace_once(source: str, old: str, new: str, relative: Path | str, every: bool = False) -> str:
+    if old not in source:
+        message = f"canary is out of date: {old!r} not found in {relative}"
+        raise SystemExit(message)
+    return source.replace(old, new) if every else source.replace(old, new, 1)
+
+
 def replace(relative: Path | str, old: str, new: str, every: bool = False) -> Mutation:
     def mutate(project: Path) -> None:
         path = project / relative
-        source = path.read_text()
-        if old not in source:
-            message = f"canary is out of date: {old!r} not found in {relative}"
-            raise SystemExit(message)
-        path.write_text(source.replace(old, new) if every else source.replace(old, new, 1))
+        path.write_text(replace_once(path.read_text(), old, new, relative, every))
 
     return mutate
 
@@ -138,6 +150,141 @@ def prove_by_axiom(project: Path) -> None:
     replace(path, "namespace Proofs\n", "namespace Proofs\n\naxiom cheat (n : Nat) : False\n")(project)
 
 
+def screen(body: str, imports: str = "") -> Mutation:
+    return create(NOTE_SCREEN, f"{imports}\nexport function NoteExtra() {{\n  return {body}\n}}\n")
+
+
+def drop_from_dark(name: str) -> Mutation:
+    def mutate(project: Path) -> None:
+        path = project / STYLES
+        light, dark = path.read_text().split("\n.dark {", 1)
+        kept = "".join(line for line in dark.splitlines(keepends=True) if not line.strip().startswith(f"--{name}:"))
+        if kept == dark:
+            message = f"canary is out of date: --{name} not found in the .dark block of {STYLES}"
+            raise SystemExit(message)
+        path.write_text(f"{light}\n.dark {{{kept}")
+
+    return mutate
+
+
+def copy_folder(source: Path | str, target: Path | str) -> Mutation:
+    def mutate(project: Path) -> None:
+        shutil.copytree(project / source, project / target)
+
+    return mutate
+
+
+def feature_by_hand(backend: Path | str) -> Mutation:
+    def mutate(project: Path) -> None:
+        copy_folder(backend, Path(backend).parent / "invoices")(project)
+        copy_folder(NOTES_FRONTEND, NOTES_FRONTEND.parent / "invoices")(project)
+        shutil.copy(project / NOTES_E2E, project / "frontend/e2e/invoices.spec.ts")
+
+    return mutate
+
+
+def plant_class_in_ts(project: Path) -> None:
+    create(NOTES_FRONTEND / "styles.ts", "export const box = 'rounded-xl bg-muted p-4'\n")(project)
+    screen("<div className={box} />", "import { box } from '../styles'\n")(project)
+
+
+UI_IMPORT = "import { Button } from '@/components/ui/button'\n"
+DESIGN_SYSTEM_CANARIES = [
+    Canary("hand-made button in a screen", "frontend-design", screen('<button type="button">Save</button>'), "no-raw-controls"),
+    Canary(
+        "hand-made button in shared components",
+        "frontend-design",
+        create(COMPONENTS / "save-button.tsx", 'export function SaveButton() {\n  return <button type="button">Save</button>\n}\n'),
+        "no-raw-controls",
+    ),
+    Canary(
+        "hand-made button in a pattern",
+        "frontend-design",
+        append(ROW_LIST, '\nexport function RowAction() {\n  return <button type="button">Open</button>\n}\n'),
+        "no-raw-controls",
+    ),
+    Canary("direct Radix import", "frontend-design", screen("<Switch.Root />", "import { Switch } from 'radix-ui'\n"), "no-ui-libraries"),
+    Canary(
+        "Radix re-exported from a .ts file",
+        "frontend-design",
+        create("frontend/src/lib/switch.ts", "export { Switch } from 'radix-ui'\n"),
+        "no-ui-libraries-ts",
+    ),
+    Canary("own card made from a div", "frontend-design", screen('<div className="rounded-xl border p-4 shadow-sm">Hi</div>'), "no-own-look"),
+    Canary(
+        "shared Button restyled in a screen",
+        "frontend-design",
+        replace(NOTE_FORM, '<Button type="submit" disabled', '<Button type="submit" className="rounded-full" disabled'),
+        "no-own-look",
+    ),
+    Canary(
+        "class inside cn()",
+        "frontend-design",
+        screen("<div className={cn('p-2', 'bg-muted')} />", "import { cn } from '@/lib/utils'\n"),
+        "no-own-look",
+    ),
+    Canary("class in a template string", "frontend-design", screen("<div className={`p-2 bg-muted`} />"), "no-own-look"),
+    Canary(
+        "class kept in a .ts file",
+        "frontend-design",
+        plant_class_in_ts,
+        "no-own-look-ts",
+    ),
+    Canary("hover colour", "frontend-design", screen('<div className="p-2 hover:bg-muted" />'), "no-own-look"),
+    Canary("inline style", "frontend-design", screen("<div style={{ color: 'red' }} />"), "no-inline-style"),
+    Canary("div acting as a button", "frontend-lint", screen('<div role="button" tabIndex={0}>Save</div>'), "jsx-a11y"),
+    Canary(
+        "createElement('button')",
+        "frontend-design",
+        create(NOTE_SCREEN, "import { createElement } from 'react'\n\nexport const NoteExtra = () => createElement('button')\n"),
+        "no-create-element",
+    ),
+    Canary(
+        "class name built from pieces",
+        "frontend-design",
+        create(NOTE_SCREEN, "const side = 'bg'\n\nexport const NoteExtra = () => <div className={`${side}-muted`} />\n"),
+        "no-built-class-names",
+    ),
+    Canary(
+        "new file in ui that is not a shadcn component",
+        "frontend-design",
+        create(UI / "fancy-card.tsx", f"{UI_IMPORT}\nexport const FancyCard = () => <Button>Fancy</Button>\n"),
+        "fancy-card.tsx: not a shadcn component",
+    ),
+    Canary(
+        "shadcn component missing from the guide",
+        "frontend-design",
+        create(UI / "switch.tsx", "import { Switch as SwitchPrimitive } from 'radix-ui'\n\nexport const Switch = SwitchPrimitive.Root\n"),
+        "switch.tsx: not shown in the design guide",
+    ),
+    Canary(
+        "pattern missing from the guide",
+        "frontend-design",
+        create(COMPONENTS / "patterns/save-bar.tsx", f"{UI_IMPORT}\nexport const SaveBar = () => <Button>Save</Button>\n"),
+        "save-bar.tsx: not shown in the design guide",
+    ),
+    Canary(
+        "pattern made without shadcn components",
+        "frontend-design",
+        create(COMPONENTS / "patterns/plain-bar.tsx", "export const PlainBar = () => <div>Plain</div>\n"),
+        "imports none",
+    ),
+    Canary("palette switched back on", "frontend-design", replace(STYLES, "    --color-*: initial;\n", ""), "Tailwind's own colours are switched on"),
+    Canary(
+        "one of Tailwind's colours brought back",
+        "frontend-design",
+        replace(STYLES, "    --color-white: #fff;\n", "    --color-white: #fff;\n    --color-pink-500: oklch(0.65 0.24 354);\n"),
+        "--color-pink-500 brings back",
+    ),
+    Canary("main colour without a dark value", "frontend-design", drop_from_dark("primary"), "--primary has no dark (.dark) value"),
+    Canary(
+        "default controls no longer match",
+        "browser-tests",
+        replace(UI / "input.tsx", '"h-8 w-full', '"h-10 w-full'),
+        "Tune the other components in src/components/ui to match",
+    ),
+]
+
 SHARED_CANARIES = [
     Canary(
         "form accepts a title the API refuses",
@@ -180,7 +327,7 @@ SHARED_CANARIES = [
     Canary(
         "design detector silenced by an attribute",
         "ratchet",
-        replace(NOTE_LIST, "<li ", '<li data-impeccable-ignore="side-tab" '),
+        replace(ROW_LIST, "<li ", '<li data-impeccable-ignore="side-tab" '),
         "design detector suppression",
     ),
     Canary("frontend test narrowed with .only", "ratchet", replace(NOTES_FRONTEND / "notes.test.tsx", "test('says so", "test.only('says so"), "narrowed TypeScript test"),
@@ -215,14 +362,14 @@ SHARED_CANARIES = [
         replace(NOTES_EMPTY, "No notes yet.", "Nothing here."),
         "No notes yet.",
     ),
-    Canary("raw colour", "frontend-design", replace(NOTES_EMPTY, "text-muted-foreground", "text-gray-400"), "no-raw-colors"),
+    Canary("raw colour", "frontend-design", replace(APP_HEADER, "text-muted-foreground", "text-gray-400"), "no-raw-colors"),
     Canary(
         "raw colour inside cn()",
         "frontend-design",
-        append(NOTE_LIST, "\nexport const Late = ({ on }: { on: boolean }) => <p className={cn('p-2', on && 'text-red-500')}>Late</p>\n"),
+        append(HINT, "\nexport const Late = ({ on }: { on: boolean }) => <p className={cn('p-2', on && 'text-red-500')}>Late</p>\n"),
         "no-raw-colors",
     ),
-    Canary("one-off size", "frontend-design", replace(NOTE_LIST, "py-3", "py-[13px]"), "no-arbitrary-sizes"),
+    Canary("one-off size", "frontend-design", replace(ROW_LIST, "py-3", "py-[13px]"), "no-arbitrary-sizes"),
     Canary(
         "card inside a card",
         "frontend-design",
@@ -239,19 +386,19 @@ SHARED_CANARIES = [
     Canary(
         "gradient text",
         "frontend-design",
-        replace(NOTES_PAGE, "tracking-tight", "tracking-tight bg-gradient-to-r from-primary to-muted bg-clip-text text-transparent"),
+        replace(APP_HEADER, 'className="font-medium"', 'className="font-medium bg-gradient-to-r from-primary to-muted bg-clip-text text-transparent"'),
         "gradient-text",
     ),
     Canary(
         "coloured bar down one side",
         "frontend-design",
-        replace(NOTE_LIST, 'className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 border-primary p-3"'),
+        replace(ROW_LIST, 'className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 border-primary p-3"'),
         "side-tab",
     ),
     Canary(
         "clickable element that is not a button",
         "frontend-lint",
-        replace(NOTE_LIST, "<li ", "<li onClick={() => undefined} "),
+        replace(ROW_LIST, "<li ", "<li onClick={() => undefined} "),
         "jsx-a11y",
     ),
     Canary(
@@ -263,7 +410,7 @@ SHARED_CANARIES = [
     Canary(
         "unreadable error message",
         "browser-tests",
-        replace(NOTE_LIST, '<p role="alert">', '<p role="alert" className="text-muted">'),
+        replace(NOTE_LIST, '<EmptyTitle role="alert">', '<EmptyTitle role="alert" className="text-muted">'),
         "low-contrast",
     ),
     Canary(
@@ -285,10 +432,11 @@ SHARED_CANARIES = [
     Canary(
         "feature missing from the header",
         "browser-tests",
-        replace("frontend/src/routes/__root.tsx", "              Notes\n", "              Home\n"),
+        replace("frontend/src/routes/__root.tsx", ">Notes</AppHeaderLink>", ">Home</AppHeaderLink>"),
         "can be opened from the header",
     ),
-    Canary("long title runs off the screen", "browser-tests", replace(NOTE_LIST, " wrap-anywhere", ""), "text-overflow"),
+    Canary("long title runs off the screen", "browser-tests", replace(ROW_LIST, " wrap-anywhere", ""), "text-overflow"),
+    *DESIGN_SYSTEM_CANARIES,
 ]
 
 PYTHON_CANARIES = [
@@ -346,6 +494,7 @@ PYTHON_CANARIES = [
         "app.core",
     ),
     Canary("file outside the layout", "structure", create("backend/app/helpers.py", "VALUE = 1\n"), "outside the layout"),
+    Canary("feature added by hand before the design is approved", "structure", feature_by_hand(NOTES_BACKEND), "was added before the design system was approved"),
     Canary(
         "feature on one side only",
         "structure",
@@ -476,6 +625,7 @@ RUST_CANARIES = [
         "`rules` uses `sqlx`",
     ),
     Canary("file outside the layout", "structure", create("backend/crates/helpers/src/lib.rs", "pub const VALUE: u32 = 1;\n"), "outside the layout"),
+    Canary("feature added by hand before the design is approved", "structure", feature_by_hand(NOTES_CRATE), "was added before the design system was approved"),
     Canary(
         "feature on one side only",
         "structure",
@@ -633,7 +783,7 @@ def project_path(args: argparse.Namespace) -> Path:
 
 def command_generate(args: argparse.Namespace) -> int:
     project = generate(project_path(args), backend=args.backend, proofs=args.proofs)
-    for name in ("add-check", "build-feature", "review-ui", *(["prove"] if args.proofs else [])):
+    for name in ("add-check", "build-feature", "design-system", "review-ui", *(["prove"] if args.proofs else [])):
         codex = project / ".agents" / "skills" / name / "SKILL.md"
         claude = project / ".claude" / "skills" / name / "SKILL.md"
         if not codex.is_file() or not codex.samefile(claude):
@@ -715,15 +865,35 @@ def command_hooks(args: argparse.Namespace) -> int:
     reset(project)
 
     listed = project / NOTE_LIST
-    original = listed.read_text()
     done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(listed)}})
     results.append(expect(done.returncode == 0, "per-edit hook: clean component exits 0", done.stderr + done.stdout))
-    for old, new, rule in (("divide-y", "divide-y text-gray-400", "no-raw-colors"), ('className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab")):
-        listed.write_text(original.replace(old, new))
+    planted = (
+        (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 text-gray-400"', "no-raw-colors"),
+        (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 rounded-lg border"', "no-own-look"),
+        (ROW_LIST, 'className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
+    )
+    for relative, old, new, rule in planted:
+        edited = project / relative
+        edited.write_text(replace_once(edited.read_text(), old, new, relative))
         started = time.monotonic()
-        done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(listed)}})
+        done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(edited)}})
         results.append(expect(done.returncode == 2 and "Design problems" in done.stderr and rule in done.stderr, f"per-edit hook: {rule} exits 2 as a design problem ({time.monotonic() - started:.1f}s)", done.stderr + done.stdout))
+        reset(project)
+
+    stray = project / UI / "fancy-card.tsx"
+    stray.write_text("export const FancyCard = () => null\n")
+    done = hook(project, "post-edit.sh", {"tool_name": "Write", "tool_input": {"file_path": str(stray)}})
+    results.append(expect(done.returncode == 2 and "Design system problems" in done.stderr and "not a shadcn component" in done.stderr, "per-edit hook: a file in components/ui that is not shadcn exits 2 as a design system problem", done.stderr + done.stdout))
     reset(project)
+
+    styles = project / STYLES
+    styles.write_text(replace_once(styles.read_text(), "    --color-*: initial;\n", "", STYLES))
+    done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(styles)}})
+    results.append(expect(done.returncode == 2 and "Tailwind's own colours are switched on" in done.stderr, "per-edit hook: switching Tailwind's colours back on in index.css exits 2", done.stderr + done.stdout))
+    reset(project)
+
+    done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(project / UI / "button.tsx")}})
+    results.append(expect(done.returncode == 0, "per-edit hook: a clean shadcn component exits 0", done.stderr + done.stdout))
 
     done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(project / "missing.py")}})
     results.append(expect(done.returncode == 0, "per-edit hook: a file that no longer exists exits 0"))
@@ -772,6 +942,125 @@ def command_hooks(args: argparse.Namespace) -> int:
     reset(project)
     shutil.rmtree(project / ".verify", ignore_errors=True)
     print(f"\n{sum(results)} of {len(results)} hook behaviours confirmed (outside Claude Code, with sample input)")
+    return 0 if all(results) else 1
+
+
+LAYOUT_SCREEN = """import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+
+export function ShopSettings() {
+  return (
+    <section
+      aria-label="Shop settings"
+      className="mx-auto grid max-w-2xl gap-4 p-6 text-center md:grid-cols-2"
+    >
+      <h2>Fonts, borders and shadows</h2>
+      <p className="col-span-full truncate">
+        Pick a bold font, a rounded border and a soft shadow for your shop.
+      </p>
+      <Input placeholder="Search by text, border or colour" />
+      <Button
+        className="w-full sm:w-auto"
+        title="Save the rounded corners and the bold text"
+      >
+        Save
+      </Button>
+    </section>
+  )
+}
+"""
+EDITED_BUTTON = ("rounded-lg border border-transparent", "rounded-full border border-transparent")
+EDITED_LABEL = ("font-medium", "font-semibold")
+
+
+def changed_files(project: Path) -> list[str]:
+    return [line[3:] for line in must(["git", "status", "--porcelain", "--untracked-files=all"], project).splitlines()]
+
+
+def app_settings(project: Path) -> dict[str, object]:
+    return json.loads((project / "app.json").read_text())
+
+
+def feature_made(project: Path) -> bool:
+    backend = project / (NOTES_CRATE.parent if is_rust(project) else NOTES_BACKEND.parent) / "invoices"
+    return backend.is_dir() and (project / NOTES_FRONTEND.parent / "invoices").is_dir()
+
+
+CREAM = ("    --background: oklch(1 0 0);\n", "    --background: oklch(0.975 0.015 85);\n")
+GRADIENT_TEXT = ('className="font-medium"', 'className="font-medium bg-gradient-to-r from-primary to-muted bg-clip-text text-transparent"')
+
+
+def guide_scan(project: Path) -> subprocess.CompletedProcess[str]:
+    must(["make", "check", "name=database"], project)
+    spec = "e2e/design.spec.ts"
+    if is_rust(project):
+        return run([*script(project, "e2e"), spec], project)
+    return run(["uv", "run", "--locked", "python", "../scripts/e2e.py", spec], project / "backend")
+
+
+def command_design(args: argparse.Namespace) -> int:
+    project = project_path(args)
+    reset(project)
+    results = []
+
+    create(NOTES_FRONTEND / "components/shop-settings.tsx", LAYOUT_SCREEN)(project)
+    done = run(["make", "check", "name=frontend-design"], project)
+    results.append(expect(done.returncode == 0, "a screen with layout classes and ordinary words about fonts, borders and colours passes the design check", done.stdout + done.stderr))
+    done = run(["make", "check", "name=frontend-types"], project)
+    results.append(expect(done.returncode == 0, "the layout-only screen is real code that passes the type check", done.stdout + done.stderr))
+    reset(project)
+
+    done = run(["make", "component", "name=selct"], project)
+    results.append(expect(done.returncode != 0 and "Did you mean 'select'?" in done.stdout and not changed_files(project), "make component with a wrong name suggests the right one and changes nothing", done.stdout + done.stderr))
+
+    button, label = project / UI / "button.tsx", project / UI / "label.tsx"
+    button.write_text(replace_once(button.read_text(), *EDITED_BUTTON, button))
+    label.write_text(replace_once(label.read_text(), *EDITED_LABEL, label))
+    edited = {path: path.read_bytes() for path in (button, label)}
+    done = run(["make", "component", "name=pagination field"], project, timeout=600)
+    output = done.stdout + done.stderr
+    if done.returncode != 0 and "Could not reach the shadcn registry" in output:
+        print("FAIL  make component needs the network to reach the shadcn registry, and it could not. Run this again online.")
+    pagination = "src/components/ui/pagination.tsx"
+    results.append(expect(done.returncode == 0 and (project / "frontend" / pagination).is_file(), "make component adds pagination from shadcn", output))
+    results.append(expect(all(path.read_bytes() == body for path, body in edited.items()), "your edited button and label stay byte-identical", output))
+    kept = output.split("Kept your version", 1)[-1].split("\n\n", 1)[0] if "Kept your version" in output else ""
+    results.append(expect(f"Added:\n  {pagination}" in output and "src/components/ui/button.tsx" in kept and "src/components/ui/label.tsx" in kept, "it lists what it added and which of your files it kept", output))
+    done = run(["make", "check", "name=frontend-design"], project)
+    results.append(expect(done.returncode != 0 and "pagination.tsx: not shown in the design guide" in done.stdout, "the new component fails the design check until it is in the guide", done.stdout + done.stderr))
+    reset(project)
+
+    replace(STYLES, *CREAM)(project)
+    done = guide_scan(project)
+    results.append(expect(done.returncode == 0, "a cream background the user chose passes the rendered scan of the guide", done.stdout + done.stderr))
+    replace(APP_HEADER, *GRADIENT_TEXT)(project)
+    done = guide_scan(project)
+    output = done.stdout + done.stderr
+    results.append(expect(done.returncode != 0 and "gradient-text" in output and "cream-palette" not in output, "with the same cream background, gradient text still fails the rendered scan", output))
+    reset(project)
+
+    before = app_settings(project)
+    done = run(["make", "feature", "name=invoices"], project)
+    results.append(expect(done.returncode != 0 and "design system is not approved" in done.stdout and not feature_made(project), 'make feature refuses while app.json has "design": "none"', done.stdout + done.stderr))
+    for command, value in ((["make", "design-approved"], "approved"), (["make", "design-approved", "stock=1"], "stock")):
+        reset(project)
+        approved = run(command, project)
+        after = app_settings(project)
+        kept_keys = {key: item for key, item in after.items() if key != "design"} == {key: item for key, item in before.items() if key != "design"}
+        results.append(expect(approved.returncode == 0 and after.get("design") == value and kept_keys, f'`{" ".join(command)}` records "{value}" and keeps the other keys in app.json', approved.stdout + approved.stderr))
+        done = run(["make", "feature", "name=invoices"], project)
+        results.append(expect(done.returncode == 0 and feature_made(project), f'make feature works once the design is "{value}"', done.stdout + done.stderr))
+    reset(project)
+
+    older = app_settings(project)
+    del older["design"]
+    (project / "app.json").write_text(json.dumps(older, indent=2) + "\n")
+    done = run(["make", "feature", "name=invoices"], project)
+    results.append(expect(done.returncode == 0 and feature_made(project), "make feature is never blocked in an older project with no design value", done.stdout + done.stderr))
+    done = run(["make", "check", "name=structure"], project)
+    results.append(expect(done.returncode == 0, "the structure check accepts the new feature in that older project", done.stdout + done.stderr))
+    reset(project)
+    print(f"\n{sum(results)} of {len(results)} design system behaviours confirmed")
     return 0 if all(results) else 1
 
 
@@ -950,7 +1239,7 @@ def command_isolation(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Self-tests for the overflowstack template.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache)):
+    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design)):
         sub = commands.add_parser(name)
         sub.add_argument("project")
         sub.set_defaults(handler=handler)
