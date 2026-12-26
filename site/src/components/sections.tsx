@@ -1,11 +1,11 @@
-import { ArrowUp, ArrowUpRight, Braces, ChevronDown, PanelsTopLeft, Play, ShieldCheck, Terminal } from 'lucide-react'
+import { ArrowUp, ArrowUpRight, Braces, ChevronDown, Palette, PanelsTopLeft, Play, ShieldCheck, Sigma, Terminal } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
 import { HeroWave } from '@/components/hero-wave'
 import { Wordmark } from '@/components/site-header'
 import { CopyButton } from '@/components/copy-button'
-import { checks, failure, moments, repoUrl, startCommands, talkEmbed, talkUrl } from '@/data/site'
+import { backends, claim, failure, moments, repoUrl, startCommands, talkEmbed, talkUrl } from '@/data/site'
 
 export function Moments() {
   return (
@@ -30,14 +30,18 @@ export function Moments() {
   )
 }
 
-const fastChecks = [
-  ...checks.filter((check) => check.quick),
-  { name: 'backend-tests-fast', stops: 'Backend regressions that tests can catch without Postgres', seconds: null },
-]
+const testsWithoutPostgres = {
+  name: 'backend-tests-fast',
+  stops: 'Backend regressions that tests can catch without Postgres',
+  seconds: null,
+}
 
 export function Checks() {
   const [quick, setQuick] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [chosen, setChosen] = useState(0)
+  const { checks } = backends[chosen]
+  const fastChecks = [...checks.filter((check) => check.quick), testsWithoutPostgres]
   const run = quick ? fastChecks : checks
   const shown = expanded ? run : run.slice(0, 6)
 
@@ -60,7 +64,18 @@ export function Checks() {
           ? 'check a change locally without starting Postgres.'
           : 'test the full stack, including migrations, API contracts, and browser flows.'}
       </p>
-      <div className="switch">
+      <div className="switches">
+        <div className="switch" role="group" aria-label="Backend">
+        {backends.map(({ name }, index) => (
+          <button key={name} type="button" aria-pressed={chosen === index} onClick={() => {
+            setChosen(index)
+            setExpanded(false)
+          }}>
+            {name}
+          </button>
+        ))}
+      </div>
+        <div className="switch" role="group" aria-label="Run">
         {[false, true].map((fast) => (
           <button key={String(fast)} type="button" aria-pressed={quick === fast} onClick={() => {
             setQuick(fast)
@@ -69,6 +84,7 @@ export function Checks() {
             {fast ? 'Quick run' : 'Full run'} <span>{fast ? fastChecks.length : checks.length}</span>
           </button>
         ))}
+      </div>
       </div>
       <ul id="check-list" className="checks" aria-live="polite">
         {shown.map(({ name, stops, seconds }) => (
@@ -94,6 +110,45 @@ export function Checks() {
 
 const tones = { bad: 'text-red-400', good: 'text-primary', quiet: 'text-muted-foreground', plain: 'text-foreground/80' }
 
+const proofFacts = [
+  { title: 'You own the claim.', detail: 'It is one sentence you can read, next to its exact meaning in Lean. An agent writes the proof, and cannot edit the claim.' },
+  { title: 'Every input, not a sample.', detail: 'A test tries some numbers. A proof covers all of them, and shows that the rule never crashes.' },
+  { title: 'Only your rules are proved.', detail: 'The proof is about a Lean translation of your Rust rules, made by Hax. That translation is trusted. The rest of the app is tested.' },
+]
+
+export function Proofs() {
+  return (
+    <section id="proofs" className="shell block-section">
+      <h2>Choose Rust, and prove your rules.</h2>
+      <p className="description">
+        The backend can be Python or Rust. With Rust, you can also have Lean prove rules about money, limits or permissions.
+      </p>
+      <div className="console mt-10">
+        <div className="console-bar"><Terminal size={17} /> {claim.file}</div>
+        <pre className="overflow-x-auto p-5 font-mono text-xs leading-6 sm:text-sm sm:leading-7" tabIndex={0}>
+          {claim.lines.map(({ text, tone }) => (
+            <span key={text} className={'block ' + tones[tone]}>{text}</span>
+          ))}
+        </pre>
+      </div>
+      <Facts facts={proofFacts} />
+    </section>
+  )
+}
+
+function Facts({ facts }: { facts: { title: string; detail: string }[] }) {
+  return (
+    <ul className="mt-10 grid gap-8 md:grid-cols-3 md:gap-10">
+      {facts.map(({ title, detail }) => (
+        <li key={title}>
+          <h3 className="font-semibold tracking-[-0.01em]">{title}</h3>
+          <p className="mt-2 max-w-sm text-sm text-muted-foreground">{detail}</p>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 const answers = [
   { title: 'Every request has an ID.', detail: 'The error screen shows it, and the backend logs its route, status, time and query count.' },
   { title: 'One command finds it.', detail: 'make logs request=<id> shows that request alone, without the library noise.' },
@@ -115,34 +170,29 @@ export function Failures() {
           ))}
         </pre>
       </div>
-      <ul className="mt-10 grid gap-8 md:grid-cols-3 md:gap-10">
-        {answers.map(({ title, detail }) => (
-          <li key={title}>
-            <h3 className="font-semibold tracking-[-0.01em]">{title}</h3>
-            <p className="mt-2 max-w-sm text-sm text-muted-foreground">{detail}</p>
-          </li>
-        ))}
-      </ul>
+      <Facts facts={answers} />
     </section>
   )
 }
 
 const skills = [
+  { name: 'design-system', Icon: Palette, description: 'Agree on a look with you before the first screen. Screens then use only that, so a change happens in one place.' },
   { name: 'add-check', Icon: ShieldCheck, description: 'Turn a repeated mistake into a check. Plant the mistake to prove the check catches it.' },
   { name: 'build-feature', Icon: Braces, description: 'Take a feature from a generated folder to a working screen backed by real data and tests.' },
   { name: 'review-ui', Icon: PanelsTopLeft, description: 'Inspect screenshots at phone and desktop widths to catch visual issues that automated rules miss.' },
+  { name: 'prove', folder: '{% if proofs %}prove{% endif %}', Icon: Sigma, description: 'Rust and Lean only. Take a business rule from one plain sentence to a proof.' },
 ]
 
 export function Skills() {
   return (
     <section id="skills" className="shell block-section">
-      <h2>Three skills for Claude Code and Codex.</h2>
+      <h2>Five skills for Claude Code and Codex.</h2>
       <ul className="mt-12 grid gap-10 md:grid-cols-3">
-        {skills.map(({ name, Icon, description }) => (
+        {skills.map(({ name, folder = name, Icon, description }) => (
           <li key={name}>
             <Icon size={28} strokeWidth={1.6} className="mb-5 text-primary" />
             <a
-              href={repoUrl + '/blob/main/template/.claude/skills/' + name + '/SKILL.md'}
+              href={repoUrl + '/tree/main/template/.claude/skills/' + encodeURIComponent(folder)}
               className="inline-flex items-center gap-2 font-mono text-lg hover:text-primary"
             >
               {name} <ArrowUpRight className="text-muted-foreground" size={16} />
@@ -192,7 +242,7 @@ export function Start() {
       <div className="shell relative z-10 pt-22 text-center">
         <h2>Start a project.</h2>
         <p className="mx-auto mt-4 max-w-lg text-muted-foreground">
-          Have Git, make, uv, Node 26 with pnpm, jq, gitleaks, and Postgres 17 ready. Then run these commands.
+          Have Git, make, uv, Node 26 with pnpm, jq, gitleaks, and Postgres 17 ready, plus Rust if you choose it. Then run these commands. The first one asks about the backend.
         </p>
         <div className="console mx-auto mt-8 max-w-2xl text-left">
           <div className="console-bar">

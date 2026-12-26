@@ -167,20 +167,18 @@ Results on 27 December 2026, after the design system was added, on an Apple-sili
 | Hooks in a real Claude Code session ** | the session-start hook ran; the stop hook blocked a type error, and the agent fixed it |
 | Credential scan ** | a planted AWS key is refused at commit |
 
-Results for the Rust backend on 26 December 2026, on an Apple M5 against a local Postgres 17:
+Results for the Rust backend with proofs on 27 December 2026, after the design system was added, on an Apple M5 against a local Postgres 17. The row marked * is from 26 December, before the design system:
 
 | Test | Result |
 |---|---|
 | Fresh project, `make verify-fast` | 15 checks pass; 2.6 s once built, 5 to 8 s after a backend edit, about 0.4 s when nothing changed |
-| Fresh project, `make verify` | 23 checks pass in 30 to 47 s once warm, on a Mac that was in use. Checking the proofs takes about 28 s, and a local run skips them when the rules have not changed. The first run takes 1.5 to 2 minutes |
-| Planted mistakes | 74 of 74 caught, 11 of them in the proofs |
-| Hooks, skipping unchanged checks, isolation, `copier update` | 16 of 16, 12 of 12, 7 of 7, 8 of 8 |
-| `make feature name=invoices` | passes all 25 checks once the header links to it |
+| Fresh project, `make verify` | 25 checks pass in 27 to 33 s once warm, with the proofs skipped because the rules had not changed. Checking the proofs alone takes 28 to 50 s. The first run took about 2 minutes |
+| Planted mistakes | 105 of 105 caught, 11 of them in the proofs |
+| Hooks, skipping unchanged checks, the design system, isolation, `copier update` | 22 of 22, 12 of 12, 17 of 17, 7 of 7, 8 of 8 |
+| `make feature name=invoices` * | passes all 25 checks once the header links to it |
 
 ## Not tested yet
 
-- The Lean proofs on Linux. The Rust backend without proofs passes on Linux in this repository's own workflow; the times above are from a Mac.
-- The design system self-tests for the Rust backend. The Rust results above are from before the design system was added.
 - The `design-system` skill beyond one trial project, which used Claude Code and Python, and in Codex.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
 - Dark mode in the screens. The design guide is scanned in dark at both widths, but nothing in the sample screens turns dark mode on, so no scan covers them in dark.
