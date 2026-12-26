@@ -802,6 +802,11 @@ def command_green(args: argparse.Namespace) -> int:
     return done.returncode
 
 
+def with_kept_logs(project: Path, output: str) -> str:
+    kept = re.findall(r"earlier lines are in (\.verify/[\w-]+\.log)", output)
+    return output + "".join((project / path).read_text() for path in kept if (project / path).is_file())
+
+
 def command_canaries(args: argparse.Namespace) -> int:
     project = project_path(args)
     wanted = [c for c in canaries_for(project) if not args.only or args.only in c.name or args.only == c.check]
@@ -813,7 +818,7 @@ def command_canaries(args: argparse.Namespace) -> int:
         started = time.monotonic()
         done = run(["make", "check", f"name={canary.check}"], project)
         seconds = time.monotonic() - started
-        output = done.stdout + done.stderr
+        output = with_kept_logs(project, done.stdout + done.stderr)
         caught = done.returncode != 0 and canary.expect in output
         print(f"{'caught' if caught else 'MISSED'}  {canary.name:<44} {canary.check:<26} {seconds:5.1f}s")
         evidence[canary.name] = {"check": canary.check, "caught": caught, "seconds": round(seconds, 1), "output": output[-1800:]}
@@ -1111,6 +1116,7 @@ def command_cache(args: argparse.Namespace) -> int:
         fast_run(project)
         canary.mutate(project)
         code, seconds, output = fast_run(project)
+        output = with_kept_logs(project, output)
         if not (code != 0 and f"FAIL   {canary.check}" in output and canary.expect in output):
             missed.append(canary.name)
             print(f"MISSED  {canary.name} ({canary.check})")

@@ -154,7 +154,7 @@ Results on 27 December 2026, after the design system was added, on an Apple-sili
 | Fresh project, `make verify-fast` | 16 checks pass; 10.7 s on the first run in a new project, 2.3 s after a backend edit, 3.4 s after a frontend edit, 0.2 s when nothing changed |
 | Fresh project, `make verify` | 21 checks pass in 46 s, most of it browser tests, which now include the design guide; it never skips a check |
 | Skipping unchanged checks | 9 of 9 behaviours; 66 of 66 planted mistakes still fail the quick run right after a skipped, passing run |
-| Planted mistakes | 77 of 78 caught, each by the check that owns it, 24 of them aimed at the design system. The 78th, a long title in the shared row pattern, fails the browser tests for the right reason, but the finding is not in the last 40 lines that `make check` shows |
+| Planted mistakes | 78 of 78 caught, each by the check that owns it, 24 of them aimed at the design system |
 | Hook scripts, fed sample input | 20 of 20 behaviours |
 | The design system (`design`) | 16 of 16 behaviours: layout and plain words pass, `make component` keeps your files, `make feature` waits for approval, a cream background passes the rendered scan |
 | `copier update` from v0.1.0 to v0.2.0 | 8 of 8 behaviours, no conflict markers |
@@ -181,6 +181,7 @@ Results for the Rust backend on 26 December 2026, on an Apple M5 against a local
 
 - The Rust backend on Linux, and its GitHub Actions workflows. Everything above ran on a Mac.
 - The `design-system` skill in a real session.
+- The design system self-tests for the Rust backend. The Rust results above are from before the design system was added.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
 - Dark mode in the screens. The design guide is scanned in dark at both widths, but nothing in the sample screens turns dark mode on, so no scan covers them in dark.
 - The GitHub Actions workflows inside a generated project, and `scripts/github_ruleset.sh`. They have never run.
