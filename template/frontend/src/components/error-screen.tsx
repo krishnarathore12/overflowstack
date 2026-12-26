@@ -8,9 +8,7 @@ export function ErrorScreen({ error, reset }: ErrorComponentProps) {
 
   return (
     <div role="alert" className="flex flex-col items-start gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight">
-        This page did not load
-      </h1>
+      <h1>This page did not load</h1>
       <p>Something went wrong. Try again in a moment.</p>
       <RequestId error={error} />
       <Button
