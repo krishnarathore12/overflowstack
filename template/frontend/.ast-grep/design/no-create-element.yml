@@ -1,0 +1,17 @@
+id: no-create-element
+language: Tsx
+severity: error
+message: 'createElement makes elements that the design checks cannot see. Write JSX with a component from @/components/ui instead.'
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '(^|\.)createElement$'
+  not:
+    regex: '^document\.createElement\(\s*[''"]a[''"]'
+files:
+  - src/**/*.tsx
+ignores:
+  - src/components/ui/**
+  - src/**/*.test.tsx
+  - src/test/**

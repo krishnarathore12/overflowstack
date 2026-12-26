@@ -5,6 +5,7 @@ use std::path::Path;
 use regex::Regex;
 use serde_json::Value;
 
+use crate::design::{self, BUILD_IT_FIRST, NOT_APPROVED, SAMPLE_FEATURE};
 use crate::project::{Outcome, files_under, read, root, tracked_files};
 
 const FEATURE_REQUIRED: &[&str] = &[
@@ -184,6 +185,23 @@ fn one_sided_findings(backend: &Names, frontend: &Names) -> Vec<String> {
     findings
 }
 
+fn design_findings(backend: &Names, frontend: &Names) -> Vec<String> {
+    match design::state() {
+        Err(problem) => vec![problem],
+        Ok(Some(value)) if value == NOT_APPROVED => backend
+            .union(frontend)
+            .filter(|name| name.as_str() != SAMPLE_FEATURE)
+            .map(|name| {
+                format!(
+                    "Feature '{name}' was added before the design system was approved \
+                    (app.json has \"design\": \"none\"). {BUILD_IT_FIRST}"
+                )
+            })
+            .collect(),
+        Ok(_) => Vec::new(),
+    }
+}
+
 fn instruction_findings(tracked: &[String]) -> Vec<String> {
     let mut findings = Vec::new();
     for (name, limit) in INSTRUCTION_LIMITS {
@@ -303,6 +321,7 @@ pub fn check() -> Outcome {
         backend_findings(&backend),
         frontend_findings(&frontend),
         one_sided_findings(&backend, &frontend),
+        design_findings(&backend, &frontend),
         instruction_findings(&tracked),
         skill_findings(&tracked)?,
         conflict_findings(&tracked),

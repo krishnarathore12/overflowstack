@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::design::{self, BUILD_IT_FIRST, NOT_APPROVED};
 use crate::project::{Outcome, backend, command, files_under, frontend, option, root, shown};
 
 const SAMPLE: (&str, &str) = ("notes", "note");
@@ -170,6 +171,19 @@ fn is_word(text: &str, shortest: usize) -> bool {
 }
 
 pub fn create(words: &[&str]) -> Outcome {
+    match design::state() {
+        Err(problem) => {
+            println!("{problem}");
+            return Ok(1);
+        }
+        Ok(Some(value)) if value == NOT_APPROVED => {
+            println!(
+                "No new features yet: the design system is not approved (app.json has \"design\": \"none\"). {BUILD_IT_FIRST}"
+            );
+            return Ok(1);
+        }
+        Ok(_) => {}
+    }
     let plural = words.first().copied().unwrap_or_default().trim();
     let given = option(words, "--singular").unwrap_or_default().trim();
     let singular = if given.is_empty() {

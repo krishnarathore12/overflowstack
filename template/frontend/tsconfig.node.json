@@ -22,6 +22,8 @@
     "playwright.config.ts",
     "design-scan.ts",
     "browser-test.ts",
+    "design-system.ts",
+    "add-component.ts",
     "e2e"
   ]
 }
