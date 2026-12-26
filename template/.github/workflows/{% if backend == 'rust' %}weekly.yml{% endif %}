@@ -1,0 +1,56 @@
+name: weekly
+
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: Rust, at the version in rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            backend
+            scripts
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: sqlx-cli@0.9.1,cargo-nextest@0.9.154,cargo-shear@1.14.1,cargo-deny@0.22.3,cargo-mutants@27.1.0
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: frontend/.node-version
+      - run: (cd frontend && pnpm install --frozen-lockfile)
+      - run: make environment && docker compose up -d --wait db
+
+      - name: Tests that pass when the code is broken (mutation testing)
+        continue-on-error: true
+        run: |
+          echo "## Mutation testing" >> "$GITHUB_STEP_SUMMARY"
+          make -s migrate
+          (cd backend && cargo mutants --test-tool nextest --no-shuffle) 2>&1 | tail -n 60 >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Known vulnerabilities
+        continue-on-error: true
+        run: |
+          echo "## Dependency audit" >> "$GITHUB_STEP_SUMMARY"
+          (cd backend && cargo deny check advisories) >> "$GITHUB_STEP_SUMMARY" 2>&1
+          (cd frontend && pnpm audit) >> "$GITHUB_STEP_SUMMARY" 2>&1
+
+      - name: API fuzzing without a fixed seed
+        continue-on-error: true
+        run: |
+          echo "## Exploratory API fuzzing" >> "$GITHUB_STEP_SUMMARY"
+          make -s migrate
+          cargo run --quiet --manifest-path scripts/Cargo.toml -- fuzz --explore 2>&1 | tail -n 40 >> "$GITHUB_STEP_SUMMARY"

@@ -16,6 +16,7 @@ _exclude:
   - .ruff_cache
   - .import_linter_cache
   - .hypothesis
+  - .schemathesis
   - .coverage
   - coverage.xml
   - coverage
@@ -28,6 +29,22 @@ _exclude:
   - .DS_Store
   - .env
   - .provisional-openapi.json
+  - target
+  - .lake
+  - coverage.lcov
+  - "{% if backend == 'rust' %}scripts/*.py{% endif %}"
+  - "{% if backend == 'rust' %}backend/app{% endif %}"
+  - "{% if backend == 'rust' %}backend/tests{% endif %}"
+  - "{% if backend == 'rust' %}backend/migrations/versions{% endif %}"
+  - "{% if backend == 'rust' %}backend/migrations/env.py{% endif %}"
+  - "{% if backend == 'rust' %}backend/migrations/script.py.mako{% endif %}"
+  - "{% if backend == 'rust' %}backend/conftest.py{% endif %}"
+  - "{% if backend == 'rust' %}backend/alembic.ini{% endif %}"
+  - "{% if backend == 'rust' %}backend/pyproject.toml{% endif %}"
+  - "{% if backend == 'rust' %}backend/ruff-base.toml{% endif %}"
+  - "{% if backend == 'rust' %}backend/uv.lock{% endif %}"
+  - "{% if backend == 'rust' %}backend/.python-version{% endif %}"
+  - "{% if backend == 'rust' %}backend/.gitignore{% endif %}"
 
 _skip_if_exists:
   - Makefile
@@ -41,6 +58,9 @@ _skip_if_exists:
   - backend/tests/**
   - backend/migrations/**
   - backend/openapi.json
+  - backend/Cargo.lock
+  - backend/crates/**
+  - backend/.sqlx/**
   - frontend/pnpm-lock.yaml
   - frontend/.oxlintrc.json
   - frontend/index.html
@@ -65,6 +85,20 @@ project_name:
   help: What is the project called?
   default: My App
   validator: "{% if not project_name.strip() %}Give the project a name.{% endif %}"
+
+backend:
+  type: str
+  help: Which language is the backend written in?
+  choices:
+    "Python: FastAPI, SQLAlchemy": python
+    "Rust: Axum, SQLx": rust
+  default: python
+
+proofs:
+  type: bool
+  help: Prove the business rules in Lean? Needs about 8 GB of disk space, once for all projects, and a slower first setup.
+  default: false
+  when: "{{ backend == 'rust' }}"
 
 template_repository:
   type: str

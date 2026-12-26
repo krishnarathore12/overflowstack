@@ -11,10 +11,16 @@ if [ -f .verify/last.json ]; then
   LAST=$(jq -r '"Last recorded run: \(.mode), \(if .ok then "passed" else "FAILED" end), finished \(.finished)."' .verify/last.json 2>/dev/null)
 fi
 
-CONTEXT=$(printf '%s\n%s\n\n%s\n%s' \
+DESIGN=""
+if [ "$(jq -r '.design // empty' app.json 2>/dev/null)" = none ]; then
+  DESIGN="The design system is not approved yet (app.json has \"design\": \"none\"). Build it with the design-system skill and get the user's approval before building any screen."
+fi
+
+CONTEXT=$(printf '%s\n%s\n\n%s\n%s\n%s' \
   "This project's commands, generated from its Makefile:" \
   "$(make -s help 2>/dev/null)" \
   "The project's rules are enforced by the checks behind \`make verify-fast\`; each failure message states what to do." \
-  "$LAST")
+  "$LAST" \
+  "$DESIGN")
 jq -n --arg c "$CONTEXT" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $c}}'
 exit 0

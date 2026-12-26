@@ -67,7 +67,11 @@ def script(*names: str, paths: str = "") -> list[str]:
     for name in names:
         if name not in scripts:
             return ["pnpm", "--silent", name]
-    return ["sh", "-c", f'PATH="$PWD/node_modules/.bin:$PATH"; {" && ".join(scripts[name] for name in names)} {paths}']
+    lines = [scripts[name] for name in names]
+    lines[-1] = f"{lines[-1]} {paths}"
+    if len(lines) > 1:
+        lines = ["status=0", *(f"{line} || status=1" for line in lines), "exit $status"]
+    return ["sh", "-c", f'PATH="$PWD/node_modules/.bin:$PATH"; {"; ".join(lines)}']
 
 
 def builtin_checks() -> list[Check]:
@@ -79,7 +83,7 @@ def builtin_checks() -> list[Check]:
             fast,
             ROOT,
             [*PY, "scripts/structure.py"],
-            "Move the file where the message says, or create the missing file.",
+            "Do what each message says: move or create the file it names, or build the design system first.",
         ),
         Check(
             "no-comments-python",
@@ -169,7 +173,7 @@ def builtin_checks() -> list[Check]:
             "frontend-design",
             fast,
             FRONTEND,
-            script("design-rules", "design-scan", paths="src index.html"),
+            script("design-system", "design-rules", "design-scan", paths="src index.html"),
             "Change the design as the message says. Do not hide the finding.",
         ),
         Check(

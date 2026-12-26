@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from design import BUILD_IT_FIRST, NOT_APPROVED, SAMPLE_FEATURE, DesignSettingError, design_state
+
 ROOT = Path(__file__).resolve().parent.parent
 BACKEND_FEATURES = ROOT / "backend" / "app" / "features"
 FRONTEND_FEATURES = ROOT / "frontend" / "src" / "features"
@@ -121,6 +123,21 @@ def feature_findings() -> list[str]:
     return findings
 
 
+def design_findings() -> list[str]:
+    try:
+        design = design_state()
+    except DesignSettingError as problem:
+        return [str(problem)]
+    if design != NOT_APPROVED:
+        return []
+    added = (feature_names(BACKEND_FEATURES) | feature_names(FRONTEND_FEATURES)) - {SAMPLE_FEATURE}
+    return [
+        f"Feature '{name}' was added before the design system was approved (app.json has \"design\": \"none\"). "
+        f"{BUILD_IT_FIRST}"
+        for name in sorted(added)
+    ]
+
+
 def instruction_findings() -> list[str]:
     findings = []
     for name, limit in INSTRUCTION_LIMITS.items():
@@ -202,7 +219,14 @@ def conflict_findings() -> list[str]:
 
 
 def main() -> int:
-    findings = [*layout_findings(), *feature_findings(), *instruction_findings(), *skill_findings(), *conflict_findings()]
+    findings = [
+        *layout_findings(),
+        *feature_findings(),
+        *design_findings(),
+        *instruction_findings(),
+        *skill_findings(),
+        *conflict_findings(),
+    ]
     for finding in findings:
         print(finding)
     return 1 if findings else 0

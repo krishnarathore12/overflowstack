@@ -4,6 +4,7 @@ import { debuggingPort } from './design-scan.ts'
 
 const apiPort = process.env.API_PORT ?? '8000'
 const webPort = process.env.WEB_PORT ?? '4173'
+const apiCommand = process.env.API_COMMAND ?? 'make -s -C .. dev-api'
 const startupTimeoutMs = 60_000
 
 export default defineConfig({
@@ -22,8 +23,7 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
-      command: `uv run uvicorn app.main:app --port ${apiPort}`,
-      cwd: '../backend',
+      command: apiCommand,
       url: `http://127.0.0.1:${apiPort}/api/health`,
       reuseExistingServer: false,
       timeout: startupTimeoutMs,

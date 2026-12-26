@@ -19,19 +19,27 @@ Run `make check` to list the checks. If one should have caught this, fix that ch
 |---|---|
 | Make it impossible: one owner, one way to do it, the other way deleted | the code |
 | A type that does not allow it | the code |
+{% if backend == 'rust' -%}
+| An existing lint rule, turned on | `frontend/.oxlintrc.json`, or `[workspace.lints.clippy]` in `backend/Cargo.toml` |
+| A forbidden function | `disallowed-methods` in `backend/clippy.toml` |
+| A forbidden package | `[bans]` in `backend/deny.toml` |
+| A code pattern in Rust | a new file in `backend/.ast-grep/` |
+{%- else -%}
 | An existing lint rule, turned on | `frontend/.oxlintrc.json`, or `[tool.ruff.lint]` `extend-select` in `backend/pyproject.toml` |
 | A forbidden import | `[[tool.importlinter.contracts]]` in `backend/pyproject.toml` |
+{%- endif %}
 | A code pattern in TypeScript | a new file in `frontend/.ast-grep/design/` for looks, `frontend/.ast-grep/rules/` for the rest |
 | Behaviour | a test next to the feature |
-| Anything else | a script in `scripts/`, listed in `verify.project.json` |
+{% if proofs %}| A business rule that must hold for every input | the `prove` skill |
+{% endif %}| Anything else | a script in `scripts/`, listed in `verify.project.json` |
 
 `verify.project.json` is a list. `hint` is printed on failure. Use `fast` only if it needs no database and takes under a second.
 
 ```json
-[{ "name": "no-float-money", "command": ["python3", "scripts/no_float_money.py"], "modes": ["fast", "full"], "hint": "Store money as integer cents." }]
+[{ "name": "no-float-money", "command": [{% if backend == 'rust' %}"bash", "scripts/no_float_money.sh"{% else %}"python3", "scripts/no_float_money.py"{% endif %}], "modes": ["fast", "full"], "hint": "Store money as integer cents." }]
 ```
 
-Do not edit `scripts/verify.py`, `backend/ruff-base.toml` or `frontend/.oxlintrc.base.json`. The template owns them and an update replaces them.
+Do not edit {% if backend == 'rust' %}`scripts/src/`{% else %}`scripts/verify.py`, `backend/ruff-base.toml`{% endif %} or `frontend/.oxlintrc.base.json`. The template owns them and an update replaces them.
 
 ## 3. Write the failure message
 

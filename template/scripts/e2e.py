@@ -44,11 +44,13 @@ def main() -> int:
     LOG_FILE.unlink(missing_ok=True)
     name = f"app_e2e_{secrets.token_hex(4)}"
     url = make_url(get_settings().database_url).set(database=name)
+    api_port = str(free_port())
     env = {
         **os.environ,
         "LOG_FILE": str(LOG_FILE),
         "DATABASE_URL": url.render_as_string(hide_password=False),
-        "API_PORT": str(free_port()),
+        "API_PORT": api_port,
+        "API_COMMAND": f"cd ../backend && uv run uvicorn app.main:app --port {api_port}",
         "WEB_PORT": str(free_port()),
         "BROWSER_DEBUGGING_PORT": str(free_port()),
     }

@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -12,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness import REPO, copier_copy, generate, hook, make_stub, must, reset, run
+from harness import REPO, copier_copy, generate, hook, is_rust, make_stub, must, reset, run, script
 
 NOTES_BACKEND = Path("backend/app/features/notes")
 NOTES_FRONTEND = Path("frontend/src/features/notes")
@@ -21,7 +22,21 @@ API_TS = NOTES_FRONTEND / "api.ts"
 NOTES_PAGE = NOTES_FRONTEND / "components/notes-page.tsx"
 NOTE_LIST = NOTES_FRONTEND / "components/note-list.tsx"
 NOTES_EMPTY = NOTES_FRONTEND / "components/notes-empty.tsx"
+NOTE_FORM = NOTES_FRONTEND / "components/note-form.tsx"
+NOTE_SCREEN = NOTES_FRONTEND / "components/note-extra.tsx"
+COMPONENTS = Path("frontend/src/components")
+UI = COMPONENTS / "ui"
+ROW_LIST = COMPONENTS / "patterns/row-list.tsx"
+APP_HEADER = COMPONENTS / "patterns/app-header.tsx"
+HINT = COMPONENTS / "patterns/hint.tsx"
+PAGE_HEADER = COMPONENTS / "patterns/page-header.tsx"
+STYLES = "frontend/src/index.css"
 NOTES_E2E = "frontend/e2e/notes.spec.ts"
+NOTES_CRATE = Path("backend/crates/features/notes")
+RUST_SERVICE = NOTES_CRATE / "src/service.rs"
+RUST_ROUTES = NOTES_CRATE / "src/routes.rs"
+RUST_API = Path("backend/crates/api/src/lib.rs")
+RUST_MIGRATION = "backend/migrations/20261129215600_create_notes.up.sql"
 Mutation = Callable[[Path], None]
 
 
@@ -49,14 +64,17 @@ def prepend(relative: Path | str, text: str) -> Mutation:
     return mutate
 
 
+def replace_once(source: str, old: str, new: str, relative: Path | str, every: bool = False) -> str:
+    if old not in source:
+        message = f"canary is out of date: {old!r} not found in {relative}"
+        raise SystemExit(message)
+    return source.replace(old, new) if every else source.replace(old, new, 1)
+
+
 def replace(relative: Path | str, old: str, new: str, every: bool = False) -> Mutation:
     def mutate(project: Path) -> None:
         path = project / relative
-        source = path.read_text()
-        if old not in source:
-            message = f"canary is out of date: {old!r} not found in {relative}"
-            raise SystemExit(message)
-        path.write_text(source.replace(old, new) if every else source.replace(old, new, 1))
+        path.write_text(replace_once(path.read_text(), old, new, relative, every))
 
     return mutate
 
@@ -117,10 +135,191 @@ def new_migration(*upgrade: str) -> Mutation:
     return mutate
 
 
-CANARIES = [
-    Canary("backend type error", "backend-types", append(SERVICE, '\n\ndef broken() -> int:\n    return "text"\n'), "error"),
+PROOFS = Path("backend/crates/rules/proofs/Rules")
+PAGING = "backend/crates/rules/src/paging.rs"
+UNFINISHED = "  apply WP.spec_mono (page_count_value total)\n  intro pages h\n  omega\n"
+
+
+def wrong_page_count(project: Path) -> None:
+    replace(PROOFS / "Extraction/Funs.lean", "  else full + 1#u64", "  else ok full")(project)
+    replace(PAGING, "full + 1", "full")(project)
+
+
+def prove_by_axiom(project: Path) -> None:
+    path = PROOFS / "Verification/Paging.lean"
+    replace(path, UNFINISHED, "  exact (cheat 0).elim\n")(project)
+    replace(path, "namespace Proofs\n", "namespace Proofs\n\naxiom cheat (n : Nat) : False\n")(project)
+
+
+def screen(body: str, imports: str = "") -> Mutation:
+    return create(NOTE_SCREEN, f"{imports}\nexport function NoteExtra() {{\n  return {body}\n}}\n")
+
+
+def drop_from_dark(name: str) -> Mutation:
+    def mutate(project: Path) -> None:
+        path = project / STYLES
+        light, dark = path.read_text().split("\n.dark {", 1)
+        kept = "".join(line for line in dark.splitlines(keepends=True) if not line.strip().startswith(f"--{name}:"))
+        if kept == dark:
+            message = f"canary is out of date: --{name} not found in the .dark block of {STYLES}"
+            raise SystemExit(message)
+        path.write_text(f"{light}\n.dark {{{kept}")
+
+    return mutate
+
+
+def copy_folder(source: Path | str, target: Path | str) -> Mutation:
+    def mutate(project: Path) -> None:
+        shutil.copytree(project / source, project / target)
+
+    return mutate
+
+
+def feature_by_hand(backend: Path | str) -> Mutation:
+    def mutate(project: Path) -> None:
+        copy_folder(backend, Path(backend).parent / "invoices")(project)
+        copy_folder(NOTES_FRONTEND, NOTES_FRONTEND.parent / "invoices")(project)
+        shutil.copy(project / NOTES_E2E, project / "frontend/e2e/invoices.spec.ts")
+
+    return mutate
+
+
+def plant_class_in_ts(project: Path) -> None:
+    create(NOTES_FRONTEND / "styles.ts", "export const box = 'rounded-xl bg-muted p-4'\n")(project)
+    screen("<div className={box} />", "import { box } from '../styles'\n")(project)
+
+
+UI_IMPORT = "import { Button } from '@/components/ui/button'\n"
+DESIGN_SYSTEM_CANARIES = [
+    Canary("hand-made button in a screen", "frontend-design", screen('<button type="button">Save</button>'), "no-raw-controls"),
+    Canary(
+        "hand-made button in shared components",
+        "frontend-design",
+        create(COMPONENTS / "save-button.tsx", 'export function SaveButton() {\n  return <button type="button">Save</button>\n}\n'),
+        "no-raw-controls",
+    ),
+    Canary(
+        "hand-made button in a pattern",
+        "frontend-design",
+        append(ROW_LIST, '\nexport function RowAction() {\n  return <button type="button">Open</button>\n}\n'),
+        "no-raw-controls",
+    ),
+    Canary("direct Radix import", "frontend-design", screen("<Switch.Root />", "import { Switch } from 'radix-ui'\n"), "no-ui-libraries"),
+    Canary(
+        "Radix re-exported from a .ts file",
+        "frontend-design",
+        create("frontend/src/lib/switch.ts", "export { Switch } from 'radix-ui'\n"),
+        "no-ui-libraries-ts",
+    ),
+    Canary("own card made from a div", "frontend-design", screen('<div className="rounded-xl border p-4 shadow-sm">Hi</div>'), "no-own-look"),
+    Canary(
+        "shared Button restyled in a screen",
+        "frontend-design",
+        replace(NOTE_FORM, '<Button type="submit" disabled', '<Button type="submit" className="rounded-full" disabled'),
+        "no-own-look",
+    ),
+    Canary(
+        "class inside cn()",
+        "frontend-design",
+        screen("<div className={cn('p-2', 'bg-muted')} />", "import { cn } from '@/lib/utils'\n"),
+        "no-own-look",
+    ),
+    Canary("class in a template string", "frontend-design", screen("<div className={`p-2 bg-muted`} />"), "no-own-look"),
+    Canary(
+        "class kept in a .ts file",
+        "frontend-design",
+        plant_class_in_ts,
+        "no-built-class-names",
+    ),
+    Canary(
+        "class kept in a constant in a screen",
+        "frontend-design",
+        create(NOTE_SCREEN, "const box = 'rounded-xl bg-muted p-4'\n\nexport const NoteExtra = () => <div className={box} />\n"),
+        "no-built-class-names",
+    ),
+    Canary(
+        "class picked from a map in a screen",
+        "frontend-design",
+        create(NOTE_SCREEN, "const tones = { calm: 'bg-muted', loud: 'bg-primary' }\n\nexport const NoteExtra = ({ loud }: { loud: boolean }) => <div className={tones[loud ? 'loud' : 'calm']} />\n"),
+        "no-built-class-names",
+    ),
+    Canary("look passed through a tone prop", "frontend-design", screen('<Hint tone="bg-muted text-foreground">Saved</Hint>', "import { Hint } from '@/components/patterns/hint'\n"), "no-own-look"),
+    Canary("hand-drawn SVG in a screen", "frontend-design", screen('<svg viewBox="0 0 10 10" aria-hidden="true" />'), "no-inline-svg"),
+    Canary("hover colour", "frontend-design", screen('<div className="p-2 hover:bg-muted" />'), "no-own-look"),
+    Canary("inline style", "frontend-design", screen("<div style={{ color: 'red' }} />"), "no-inline-style"),
+    Canary("div acting as a button", "frontend-lint", screen('<div role="button" tabIndex={0}>Save</div>'), "jsx-a11y"),
+    Canary(
+        "createElement('button')",
+        "frontend-design",
+        create(NOTE_SCREEN, "import { createElement } from 'react'\n\nexport const NoteExtra = () => createElement('button')\n"),
+        "no-create-element",
+    ),
+    Canary(
+        "class name built from pieces",
+        "frontend-design",
+        create(NOTE_SCREEN, "const side = 'bg'\n\nexport const NoteExtra = () => <div className={`${side}-muted`} />\n"),
+        "no-built-class-names",
+    ),
+    Canary(
+        "new file in ui that is not a shadcn component",
+        "frontend-design",
+        create(UI / "fancy-card.tsx", f"{UI_IMPORT}\nexport const FancyCard = () => <Button>Fancy</Button>\n"),
+        "fancy-card.tsx: not a shadcn component",
+    ),
+    Canary(
+        "shadcn component missing from the guide",
+        "frontend-design",
+        create(UI / "switch.tsx", "import { Switch as SwitchPrimitive } from 'radix-ui'\n\nexport const Switch = SwitchPrimitive.Root\n"),
+        "switch.tsx: not shown in the design guide",
+    ),
+    Canary(
+        "pattern missing from the guide",
+        "frontend-design",
+        create(COMPONENTS / "patterns/save-bar.tsx", f"{UI_IMPORT}\nexport const SaveBar = () => <Button>Save</Button>\n"),
+        "save-bar.tsx: not shown in the design guide",
+    ),
+    Canary(
+        "own piece exported from a shadcn file",
+        "frontend-design",
+        append(UI / "card.tsx", "\nexport function StatCard() {\n  return <Card>1</Card>\n}\n"),
+        "exports StatCard besides the parts of card",
+    ),
+    Canary(
+        "component kept in the ui hooks folder",
+        "frontend-design",
+        create(UI / "hooks/stat-card.tsx", "export const StatCard = () => null\n"),
+        "holds only the hooks shadcn adds",
+    ),
+    Canary(
+        "class of its own in index.css",
+        "frontend-design",
+        append(STYLES, "\n.fancy-card {\n    border-radius: 2rem;\n}\n"),
+        "makes a class of its own",
+    ),
+    Canary("palette switched back on", "frontend-design", replace(STYLES, "    --color-*: initial;\n", ""), "Tailwind's own colours are switched on"),
+    Canary(
+        "one of Tailwind's colours brought back",
+        "frontend-design",
+        replace(STYLES, "    --color-white: #fff;\n", "    --color-white: #fff;\n    --color-pink-500: oklch(0.65 0.24 354);\n"),
+        "--color-pink-500 brings back",
+    ),
+    Canary("main colour without a dark value", "frontend-design", drop_from_dark("primary"), "--primary has no dark (.dark) value"),
+    Canary(
+        "default controls no longer match",
+        "browser-tests",
+        replace(UI / "input.tsx", '"h-8 w-full', '"h-10 w-full'),
+        "Tune the other components in src/components/ui to match",
+    ),
+]
+
+SHARED_CANARIES = [
+    Canary(
+        "form accepts a title the API refuses",
+        "frontend-tests",
+        replace(NOTES_FRONTEND / "schema.ts", "    .refine(hasNoNul, 'Title contains a character that cannot be saved')", ""),
+        "as the API does",
+    ),
     Canary("frontend type error", "frontend-types", append(API_TS, "\nexport const wrong: number = 'text'\n"), "TS2322"),
-    Canary("backend lint violation", "backend-lint", append(SERVICE, "\n\ndef risky(items: list[int] = []) -> None:\n    eval('1')\n"), "B006"),
     Canary(
         "unhandled promise",
         "frontend-lint",
@@ -133,26 +332,7 @@ CANARIES = [
         append(NOTES_FRONTEND / "hooks.ts", "\nexport const raw = (): Promise<Response> => fetch('/api/notes')\n"),
         "fetch",
     ),
-    Canary("Python comment", "no-comments-python", append(SERVICE, "\n# explains a workaround\n"), "Comment found"),
-    Canary(
-        "Python docstring outside a route",
-        "no-comments-python",
-        replace(SERVICE, "title_contains: str) -> Page[Note]:\n", 'title_contains: str) -> Page[Note]:\n    """List notes."""\n'),
-        "Docstring",
-    ),
     Canary("TypeScript comment", "no-comments-typescript", append(API_TS, "\n// explains a workaround\n"), "Comment found"),
-    Canary(
-        "skipped test",
-        "ratchet",
-        replace(NOTES_BACKEND / "tests/test_api.py", "def test_list_is_empty", '@pytest.mark.skip(reason="later")\ndef test_list_is_empty'),
-        "skipped or expected-to-fail Python test",
-    ),
-    Canary(
-        "type: ignore added",
-        "ratchet",
-        append(SERVICE, '\nVALUE: int = "x"  # type: ignore[assignment]\n'),
-        "type: ignore comment",
-    ),
     Canary(
         "lint disable added",
         "ratchet",
@@ -174,11 +354,142 @@ CANARIES = [
     Canary(
         "design detector silenced by an attribute",
         "ratchet",
-        replace(NOTE_LIST, "<li ", '<li data-impeccable-ignore="side-tab" '),
+        replace(ROW_LIST, "<li ", '<li data-impeccable-ignore="side-tab" '),
         "design detector suppression",
     ),
-    Canary("test file deleted", "ratchet", delete(NOTES_BACKEND / "tests/test_schemas.py"), "test file deleted"),
     Canary("frontend test narrowed with .only", "ratchet", replace(NOTES_FRONTEND / "notes.test.tsx", "test('says so", "test.only('says so"), "narrowed TypeScript test"),
+    Canary("design key removed from app.json", "ratchet", replace("app.json", '  "design": "none",\n', ""), 'app.json no longer has "design"'),
+    Canary(
+        "browser test without a design scan",
+        "structure",
+        replace(NOTES_E2E, "await expectCleanDesign(page)", "await page.title()", every=True),
+        "never scans the rendered design",
+    ),
+    Canary("merge conflict marker", "structure", append(".github/workflows/verify.yml", "\n<<<<<<< before updating\n"), "merge conflict marker"),
+    Canary(
+        "instructions file grows",
+        "structure",
+        append("AGENTS.md", "\n".join(f"- rule {n}" for n in range(12)) + "\n"),
+        "Rules for agents live in checks",
+    ),
+    Canary(
+        "skill grows into a rule book",
+        "structure",
+        append(".claude/skills/add-check/SKILL.md", "\n".join(f"- rule {n}" for n in range(80)) + "\n"),
+        "Skills hold steps, not rules",
+    ),
+    Canary(
+        "skill names a command that does not exist",
+        "structure",
+        replace(".claude/skills/review-ui/SKILL.md", "`make check ", "`make inspect "),
+        "which does not exist",
+    ),
+    Canary(
+        "behaviour broken in the frontend",
+        "frontend-tests",
+        replace(NOTES_EMPTY, "No notes yet.", "Nothing here."),
+        "No notes yet.",
+    ),
+    Canary("raw colour", "frontend-design", replace(APP_HEADER, "text-muted-foreground", "text-gray-400"), "no-raw-colors"),
+    Canary(
+        "raw colour inside cn()",
+        "frontend-design",
+        append(HINT, "\nexport const Late = ({ on }: { on: boolean }) => <p className={cn('p-2', on && 'text-red-500')}>Late</p>\n"),
+        "no-raw-colors",
+    ),
+    Canary("one-off size", "frontend-design", replace(ROW_LIST, "py-3", "py-[13px]"), "no-arbitrary-sizes"),
+    Canary(
+        "card inside a card",
+        "frontend-design",
+        append(NOTE_LIST, "\nexport const Boxed = () => (\n  <Card>\n    <Card>Boxed</Card>\n  </Card>\n)\n"),
+        "no-nested-cards",
+    ),
+    Canary(
+        "small label above a heading",
+        "frontend-design",
+        replace(PAGE_HEADER, "        <h1>{title}</h1>", '        <p className="text-xs uppercase">Your</p>\n        <h1>{title}</h1>'),
+        "no-kicker",
+    ),
+    Canary("emoji as an icon", "frontend-design", replace(NOTE_LIST, "Try again", "\U0001f504 Try again"), "no-emoji-icons"),
+    Canary(
+        "gradient text",
+        "frontend-design",
+        replace(APP_HEADER, 'className="font-medium"', 'className="font-medium bg-gradient-to-r from-primary to-muted bg-clip-text text-transparent"'),
+        "gradient-text",
+    ),
+    Canary(
+        "coloured bar down one side",
+        "frontend-design",
+        replace(ROW_LIST, 'className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 border-primary p-3"'),
+        "side-tab",
+    ),
+    Canary(
+        "clickable element that is not a button",
+        "frontend-lint",
+        replace(ROW_LIST, "<li ", "<li onClick={() => undefined} "),
+        "jsx-a11y",
+    ),
+    Canary(
+        "unused file and export",
+        "frontend-unused",
+        create("frontend/src/lib/leftover.ts", "export const leftover = 1\n"),
+        "leftover",
+    ),
+    Canary(
+        "unreadable error message",
+        "browser-tests",
+        replace(NOTE_LIST, '<EmptyTitle role="alert">', '<EmptyTitle role="alert" className="text-muted">'),
+        "low-contrast",
+    ),
+    Canary(
+        "route added without regenerating the tree",
+        "frontend-routes",
+        create(
+            "frontend/src/routes/about.tsx",
+            "import { createFileRoute } from '@tanstack/react-router'\n\n"
+            "export const Route = createFileRoute('/about')({ component: () => <h1>About</h1> })\n",
+        ),
+        "routeTree.gen.ts",
+    ),
+    Canary(
+        "browser test that hides the backend log",
+        "frontend-lint",
+        replace(NOTES_E2E, "import { expect } from '@playwright/test'\n\nimport { test } from '../browser-test.ts'\n", "import { expect, test } from '@playwright/test'\n\n"),
+        "'test' import from '@playwright/test'",
+    ),
+    Canary(
+        "feature missing from the header",
+        "browser-tests",
+        replace("frontend/src/routes/__root.tsx", ">Notes</AppHeaderLink>", ">Home</AppHeaderLink>"),
+        "can be opened from the header",
+    ),
+    Canary("long title runs off the screen", "browser-tests", replace(ROW_LIST, " wrap-anywhere", ""), "text-overflow"),
+    *DESIGN_SYSTEM_CANARIES,
+]
+
+PYTHON_CANARIES = [
+    Canary("backend type error", "backend-types", append(SERVICE, '\n\ndef broken() -> int:\n    return "text"\n'), "error"),
+    Canary("backend lint violation", "backend-lint", append(SERVICE, "\n\ndef risky(items: list[int] = []) -> None:\n    eval('1')\n"), "B006"),
+    Canary("Python comment", "no-comments-python", append(SERVICE, "\n# explains a workaround\n"), "Comment found"),
+    Canary(
+        "Python docstring outside a route",
+        "no-comments-python",
+        replace(SERVICE, "title_contains: str) -> Page[Note]:\n", 'title_contains: str) -> Page[Note]:\n    """List notes."""\n'),
+        "Docstring",
+    ),
+    Canary(
+        "skipped test",
+        "ratchet",
+        replace(NOTES_BACKEND / "tests/test_api.py", "def test_list_is_empty", '@pytest.mark.skip(reason="later")\ndef test_list_is_empty'),
+        "skipped or expected-to-fail Python test",
+    ),
+    Canary(
+        "type: ignore added",
+        "ratchet",
+        append(SERVICE, '\nVALUE: int = "x"  # type: ignore[assignment]\n'),
+        "type: ignore comment",
+    ),
+    Canary("test file deleted", "ratchet", delete(NOTES_BACKEND / "tests/test_schemas.py"), "test file deleted"),
     Canary("old migration edited", "ratchet", edit_old_migration, "migration already on the base branch"),
     Canary(
         "column renamed by dropping it",
@@ -211,81 +522,12 @@ CANARIES = [
         "app.core",
     ),
     Canary("file outside the layout", "structure", create("backend/app/helpers.py", "VALUE = 1\n"), "outside the layout"),
+    Canary("feature added by hand before the design is approved", "structure", feature_by_hand(NOTES_BACKEND), "was added before the design system was approved"),
     Canary(
         "feature on one side only",
         "structure",
         create("backend/app/features/orphans/__init__.py", ""),
         "exists in the backend but not",
-    ),
-    Canary(
-        "browser test without a design scan",
-        "structure",
-        replace(NOTES_E2E, "await expectCleanDesign(page)", "await page.title()", every=True),
-        "never scans the rendered design",
-    ),
-    Canary("merge conflict marker", "structure", append(".github/workflows/verify.yml", "\n<<<<<<< before updating\n"), "merge conflict marker"),
-    Canary(
-        "instructions file grows",
-        "structure",
-        append("AGENTS.md", "\n".join(f"- rule {n}" for n in range(12)) + "\n"),
-        "Rules for agents live in checks",
-    ),
-    Canary(
-        "skill grows into a rule book",
-        "structure",
-        append(".claude/skills/add-check/SKILL.md", "\n".join(f"- rule {n}" for n in range(80)) + "\n"),
-        "Skills hold steps, not rules",
-    ),
-    Canary(
-        "skill names a command that does not exist",
-        "structure",
-        replace(".claude/skills/review-ui/SKILL.md", "`make check ", "`make inspect "),
-        "which does not exist",
-    ),
-    Canary(
-        "behaviour broken in the frontend",
-        "frontend-tests",
-        replace(NOTES_EMPTY, "No notes yet.", "Nothing here."),
-        "No notes yet.",
-    ),
-    Canary("raw colour", "frontend-design", replace(NOTES_EMPTY, "text-muted-foreground", "text-gray-400"), "no-raw-colors"),
-    Canary(
-        "raw colour inside cn()",
-        "frontend-design",
-        append(NOTE_LIST, "\nexport const Late = ({ on }: { on: boolean }) => <p className={cn('p-2', on && 'text-red-500')}>Late</p>\n"),
-        "no-raw-colors",
-    ),
-    Canary("one-off size", "frontend-design", replace(NOTE_LIST, "py-3", "py-[13px]"), "no-arbitrary-sizes"),
-    Canary(
-        "card inside a card",
-        "frontend-design",
-        append(NOTE_LIST, "\nexport const Boxed = () => (\n  <Card>\n    <Card>Boxed</Card>\n  </Card>\n)\n"),
-        "no-nested-cards",
-    ),
-    Canary(
-        "small label above a heading",
-        "frontend-design",
-        replace(NOTES_PAGE, "      <h1", '      <p className="text-xs uppercase">Your</p>\n      <h1'),
-        "no-kicker",
-    ),
-    Canary("emoji as an icon", "frontend-design", replace(NOTE_LIST, "Try again", "\U0001f504 Try again"), "no-emoji-icons"),
-    Canary(
-        "gradient text",
-        "frontend-design",
-        replace(NOTES_PAGE, "tracking-tight", "tracking-tight bg-gradient-to-r from-primary to-muted bg-clip-text text-transparent"),
-        "gradient-text",
-    ),
-    Canary(
-        "coloured bar down one side",
-        "frontend-design",
-        replace(NOTE_LIST, 'className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 border-primary p-3"'),
-        "side-tab",
-    ),
-    Canary(
-        "clickable element that is not a button",
-        "frontend-lint",
-        replace(NOTE_LIST, "<li ", "<li onClick={() => undefined} "),
-        "jsx-a11y",
     ),
     Canary(
         "dependency added without relocking",
@@ -317,38 +559,10 @@ CANARIES = [
         "DEP003",
     ),
     Canary(
-        "unused file and export",
-        "frontend-unused",
-        create("frontend/src/lib/leftover.ts", "export const leftover = 1\n"),
-        "leftover",
-    ),
-    Canary(
         "saved notes are not listed",
         "browser-tests",
         replace(SERVICE, "    return paginate(session, statement, page)\n", "    paginate(session, statement, page)\n    return Page(items=[], pages=0)\n"),
         "survives a reload",
-    ),
-    Canary(
-        "unreadable error message",
-        "browser-tests",
-        replace(NOTE_LIST, '<p role="alert">', '<p role="alert" className="text-muted">'),
-        "low-contrast",
-    ),
-    Canary(
-        "route added without regenerating the tree",
-        "frontend-routes",
-        create(
-            "frontend/src/routes/about.tsx",
-            "import { createFileRoute } from '@tanstack/react-router'\n\n"
-            "export const Route = createFileRoute('/about')({ component: () => <h1>About</h1> })\n",
-        ),
-        "routeTree.gen.ts",
-    ),
-    Canary(
-        "browser test that hides the backend log",
-        "frontend-lint",
-        replace(NOTES_E2E, "import { expect } from '@playwright/test'\n\nimport { test } from '../browser-test.ts'\n", "import { expect, test } from '@playwright/test'\n\n"),
-        "'test' import from '@playwright/test'",
     ),
     Canary(
         "requests no longer logged",
@@ -357,19 +571,238 @@ CANARIES = [
         "test_request_log",
     ),
     Canary(
-        "feature missing from the header",
-        "browser-tests",
-        replace("frontend/src/routes/__root.tsx", "              Notes\n", "              Home\n"),
-        "can be opened from the header",
-    ),
-    Canary(
         "backend crash behind a browser test",
         "browser-tests",
         replace(SERVICE, "    note = Note(title=data.title)\n", '    if data.title.startswith("Buy milk"):\n        raise RuntimeError("planted crash")\n    note = Note(title=data.title)\n'),
         "RuntimeError: planted crash",
     ),
-    Canary("long title runs off the screen", "browser-tests", replace(NOTE_LIST, " wrap-anywhere", ""), "text-overflow"),
 ]
+
+RUST_CANARIES = [
+    Canary("backend type error", "backend-lint", append(RUST_SERVICE, '\npub(crate) fn broken() -> i32 {\n    "text"\n}\n'), "mismatched types"),
+    Canary(
+        "backend lint violation",
+        "backend-lint",
+        replace(RUST_SERVICE, "    Ok(note)\n", "    Ok(Some(note).unwrap())\n"),
+        "unwrap",
+    ),
+    Canary(
+        "unchecked SQL",
+        "backend-lint",
+        replace(RUST_SERVICE, "    Ok(note)\n", '    sqlx::query("SELECT 1").execute(pool).await?;\n    Ok(note)\n'),
+        "disallowed",
+    ),
+    Canary("Rust comment", "no-comments-rust", append(RUST_SERVICE, "\n// explains a workaround\n"), "Comment found"),
+    Canary(
+        "Rust doc comment outside a route",
+        "no-comments-rust",
+        replace(RUST_SERVICE, "pub(crate) async fn list_notes", "/// List notes.\npub(crate) async fn list_notes"),
+        "Comment found",
+    ),
+    Canary(
+        "skipped test",
+        "ratchet",
+        replace(NOTES_CRATE / "src/tests/schemas.rs", "#[test]\n", '#[test]\n#[ignore = "later"]\n'),
+        "skipped Rust test",
+    ),
+    Canary("allow attribute added", "ratchet", append(RUST_SERVICE, "\n#[allow(dead_code)]\nconst LATER: u32 = 1;\n"), "allow attribute"),
+    Canary("unsafe code added", "ratchet", append(RUST_SERVICE, "\npub(crate) unsafe fn quick() {}\n"), "unsafe code"),
+    Canary("test file deleted", "ratchet", delete(NOTES_CRATE / "src/tests/schemas.rs"), "test file deleted"),
+    Canary("test removed", "ratchet", replace(NOTES_CRATE / "src/tests/schemas.rs", "#[test]\n", ""), "fewer tests than on the base branch"),
+    Canary("old migration edited", "ratchet", append(RUST_MIGRATION, "\nSELECT 1;\n"), "migration already on the base branch"),
+    Canary(
+        "column renamed by dropping it",
+        "ratchet",
+        create("backend/migrations/29990101000000_rename.up.sql", "ALTER TABLE notes ADD name text;\nALTER TABLE notes DROP title;\n"),
+        "new migration deletes stored data",
+    ),
+    Canary(
+        "table dropped with plain SQL",
+        "ratchet",
+        create("backend/migrations/29990101000000_drop.up.sql", "DROP TABLE notes;\n"),
+        "new migration deletes stored data",
+    ),
+    Canary(
+        "complexity limit raised",
+        "ratchet",
+        replace("backend/clippy.toml", "too-many-lines-threshold = 60", "too-many-lines-threshold = 600"),
+        "threshold loosened",
+    ),
+    Canary(
+        "lint rule turned off",
+        "ratchet",
+        replace("backend/Cargo.toml", 'unwrap_used = "warn"', 'unwrap_used = "allow"'),
+        "lint rule turned off",
+    ),
+    Canary(
+        "route changed without regenerating types",
+        "api-contract",
+        replace(RUST_ROUTES, 'path = "/notes"', 'path = "/memos"', every=True),
+        "out of date",
+    ),
+    Canary(
+        "shared code uses a feature",
+        "backend-imports",
+        append("backend/crates/shared/Cargo.toml", "\n[build-dependencies]\nnotes.workspace = true\n"),
+        "`shared` uses feature `notes`",
+    ),
+    Canary(
+        "business rules use the database",
+        "backend-imports",
+        append("backend/crates/rules/Cargo.toml", "\n[dependencies]\nsqlx.workspace = true\n"),
+        "`rules` uses `sqlx`",
+    ),
+    Canary("file outside the layout", "structure", create("backend/crates/helpers/src/lib.rs", "pub const VALUE: u32 = 1;\n"), "outside the layout"),
+    Canary("feature added by hand before the design is approved", "structure", feature_by_hand(NOTES_CRATE), "was added before the design system was approved"),
+    Canary(
+        "feature on one side only",
+        "structure",
+        create("backend/crates/features/orphans/src/lib.rs", ""),
+        "exists in the backend but not",
+    ),
+    Canary(
+        "feature that is never served",
+        "structure",
+        replace("backend/crates/api/src/registry.rs", ".merge(notes::router())", ""),
+        "is not served",
+    ),
+    Canary(
+        "dependency added without relocking",
+        "backend-lint",
+        append(NOTES_CRATE / "Cargo.toml", "\n[build-dependencies]\nproptest.workspace = true\n"),
+        "lock",
+    ),
+    Canary(
+        "query changed without saving it",
+        "backend-lint",
+        replace(RUST_SERVICE, "RETURNING id, title, created_at", "RETURNING id, created_at, title"),
+        "sqlx",
+    ),
+    Canary(
+        "query for a column that does not exist",
+        "backend-queries",
+        create("backend/migrations/29990101000000_rename.up.sql", "ALTER TABLE notes RENAME title TO name;\n"),
+        "column",
+    ),
+    Canary(
+        "migration that cannot be undone",
+        "backend-tests",
+        replace("backend/migrations/20261129215600_create_notes.down.sql", "DROP TABLE notes;", "SELECT 1;"),
+        "every_migration_can_be_undone",
+    ),
+    Canary(
+        "route crashes on long input",
+        "api-fuzz",
+        replace(RUST_SERVICE, "        data.title,\n", "        data.title.repeat(3),\n"),
+        "Server error",
+    ),
+    Canary(
+        "answer that the API description does not mention",
+        "api-fuzz",
+        replace(RUST_ROUTES, "Ok((StatusCode::CREATED,", "Ok((StatusCode::ACCEPTED,"),
+        "Undocumented status code",
+    ),
+    Canary(
+        "unused package",
+        "backend-unused-packages",
+        append(NOTES_CRATE / "Cargo.toml", "proptest.workspace = true\n"),
+        "proptest",
+    ),
+    Canary(
+        "package with a licence that is not allowed",
+        "backend-dependencies",
+        replace("backend/deny.toml", '  "MIT",\n', ""),
+        "licenses FAILED",
+    ),
+    Canary(
+        "saved notes are not listed",
+        "browser-tests",
+        replace(RUST_SERVICE, "    Ok(NotePage {\n        items,", "    drop(items);\n    Ok(NotePage {\n        items: Vec::new(),"),
+        "survives a reload",
+    ),
+    Canary(
+        "requests no longer logged",
+        "backend-tests",
+        replace(RUST_API, "        .layer(middleware::from_fn(log_request))\n", ""),
+        "each_request_logs_one_line",
+    ),
+    Canary(
+        "backend crash behind a browser test",
+        "browser-tests",
+        replace(RUST_SERVICE, "    let note = sqlx::query_as!(", '    assert!(!data.title.starts_with("Buy milk"), "planted crash");\n    let note = sqlx::query_as!('),
+        "planted crash",
+    ),
+]
+
+PROOF_CANARIES = [
+    Canary("page count rounds down", "lean-translation", replace(PAGING, "full + 1", "full"), "does not match crates/rules"),
+    Canary("proof of a rule that is now wrong", "lean-proofs", wrong_page_count, "Verification/Paging.lean"),
+    Canary("proof left unfinished", "lean-proofs", replace(PROOFS / "Verification/Paging.lean", UNFINISHED, "  sorry\n"), "not finished"),
+    Canary("broken proof without a claim", "lean-proofs", create(PROOFS / "Verification/Loose.lean", "theorem wrong : (1 : Nat) = 2 := by omega\n"), "Verification/Loose.lean"),
+    Canary("proof hole added", "ratchet", replace(PROOFS / "Verification/Paging.lean", UNFINISHED, "  sorry\n"), "Lean proof hole"),
+    Canary("axiom added", "ratchet", append(PROOFS / "Verification/Paging.lean", "\naxiom cheat : False\n"), "Lean axiom"),
+    Canary("claim proved by an axiom", "lean-proofs", prove_by_axiom, "relies on"),
+    Canary("claim weakened", "ratchet", replace(PROOFS / "acceptance/Paging.lean", "2 ^ 63", "2 ^ 64"), "human-owned acceptance test changed"),
+    Canary("proof of a weaker claim", "lean-proofs", replace(PROOFS / "Verification/Paging.lean", "before.val < 2 ^ 63", "before.val < 2 ^ 64"), "acceptance/Paging.lean"),
+    Canary(
+        "new rule without a translation",
+        "lean-translation",
+        append(PAGING, "\npub fn half(total: u64) -> u64 {\n    total / 2\n}\n"),
+        "does not match crates/rules",
+    ),
+    Canary("rule left out of the proofs", "ratchet", append("backend/hax.toml", 'opaque = ["rules::paging::page_count"]\n'), "code left out of the proofs"),
+]
+
+
+@dataclass(frozen=True)
+class Stack:
+    service: Path
+    bad_code: str
+    bad_code_report: tuple[str, str]
+    comment: str
+    harmless: str
+    signature: tuple[str, str]
+    route: tuple[Path, str, str]
+    wrong_type: tuple[str, str]
+    compiled_check: str
+    database_url: str
+
+
+PYTHON = Stack(
+    service=SERVICE,
+    bad_code="\n\ndef risky(items: list[int] = []) -> None:\n    eval('1')\n",
+    bad_code_report=("Lint errors", "B006"),
+    comment="\n# workaround\n",
+    harmless="\nCHANGED = {}\n",
+    signature=("def list_notes(session: Session,", "def list_notes(session: Session, /,"),
+    route=(NOTES_BACKEND / "router.py", 'prefix="/notes"', 'prefix="/memos"'),
+    wrong_type=(") -> Note:", ") -> Nope:"),
+    compiled_check="backend-types",
+    database_url="postgresql+psycopg://me@db.example/mine",
+)
+RUST = Stack(
+    service=RUST_SERVICE,
+    bad_code="\npub(crate) fn broken( {\n",
+    bad_code_report=("Syntax errors", "error"),
+    comment="\n// workaround\n",
+    harmless="\npub(crate) const CHANGED: u32 = {};\n",
+    signature=("    Ok(note)\n", "    let stored = note;\n    Ok(stored)\n"),
+    route=(RUST_ROUTES, 'path = "/notes"', 'path = "/memos"'),
+    wrong_type=("-> ApiResult<NoteRead>", "-> ApiResult<NoteReal>"),
+    compiled_check="backend-lint",
+    database_url="postgres://me@db.example/mine",
+)
+
+
+def stack_of(project: Path) -> Stack:
+    return RUST if is_rust(project) else PYTHON
+
+
+def canaries_for(project: Path) -> list[Canary]:
+    if not is_rust(project):
+        return [*SHARED_CANARIES, *PYTHON_CANARIES]
+    proofs = PROOF_CANARIES if (project / "backend/hax.toml").is_file() else []
+    return [*SHARED_CANARIES, *RUST_CANARIES, *proofs]
 
 
 def project_path(args: argparse.Namespace) -> Path:
@@ -377,8 +810,8 @@ def project_path(args: argparse.Namespace) -> Path:
 
 
 def command_generate(args: argparse.Namespace) -> int:
-    project = generate(project_path(args))
-    for name in ("add-check", "build-feature", "review-ui"):
+    project = generate(project_path(args), backend=args.backend, proofs=args.proofs)
+    for name in ("add-check", "build-feature", "design-system", "review-ui", *(["prove"] if args.proofs else [])):
         codex = project / ".agents" / "skills" / name / "SKILL.md"
         claude = project / ".claude" / "skills" / name / "SKILL.md"
         if not codex.is_file() or not codex.samefile(claude):
@@ -397,9 +830,15 @@ def command_green(args: argparse.Namespace) -> int:
     return done.returncode
 
 
+def with_kept_logs(project: Path, output: str) -> str:
+    kept = re.findall(r"earlier lines are in (\.verify/[\w-]+\.log)", output)
+    return output + "".join((project / path).read_text() for path in kept if (project / path).is_file())
+
+
 def command_canaries(args: argparse.Namespace) -> int:
     project = project_path(args)
-    wanted = [c for c in CANARIES if not args.only or args.only in c.name or args.only == c.check]
+    known = PROOF_CANARIES if args.proofs else canaries_for(project)
+    wanted = [c for c in known if not args.only or args.only in c.name or args.only == c.check]
     failures = []
     evidence = {}
     for canary in wanted:
@@ -408,7 +847,7 @@ def command_canaries(args: argparse.Namespace) -> int:
         started = time.monotonic()
         done = run(["make", "check", f"name={canary.check}"], project)
         seconds = time.monotonic() - started
-        output = done.stdout + done.stderr
+        output = with_kept_logs(project, done.stdout + done.stderr)
         caught = done.returncode != 0 and canary.expect in output
         print(f"{'caught' if caught else 'MISSED'}  {canary.name:<44} {canary.check:<26} {seconds:5.1f}s")
         evidence[canary.name] = {"check": canary.check, "caught": caught, "seconds": round(seconds, 1), "output": output[-1800:]}
@@ -432,23 +871,24 @@ def expect(condition: bool, label: str, detail: str = "") -> bool:
 
 def command_hooks(args: argparse.Namespace) -> int:
     project = project_path(args)
+    stack = stack_of(project)
     reset(project)
     shutil.rmtree(project / ".verify", ignore_errors=True)
     results = []
 
-    bad_py = project / SERVICE
-    bad_py.write_text(bad_py.read_text() + "\n\ndef risky(items: list[int] = []) -> None:\n    eval('1')\n")
-    done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(bad_py)}})
-    results.append(expect(done.returncode == 2 and "Lint errors" in done.stderr and "B006" in done.stderr, "per-edit hook: Python lint error exits 2 and names the rule", done.stderr + done.stdout))
+    bad = project / stack.service
+    bad.write_text(bad.read_text() + stack.bad_code)
+    done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(bad)}})
+    results.append(expect(done.returncode == 2 and all(text in done.stderr for text in stack.bad_code_report), "per-edit hook: a mistake in backend code exits 2 and is named", done.stderr + done.stdout))
     reset(project)
 
-    done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(project / SERVICE)}})
-    results.append(expect(done.returncode == 0, "per-edit hook: clean Python file exits 0", done.stderr))
+    done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(project / stack.service)}})
+    results.append(expect(done.returncode == 0, "per-edit hook: clean backend file exits 0", done.stderr))
 
-    commented = project / SERVICE
-    commented.write_text(commented.read_text() + "\n# workaround\n")
+    commented = project / stack.service
+    commented.write_text(commented.read_text() + stack.comment)
     done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(commented)}})
-    results.append(expect(done.returncode == 2 and "Comment found" in done.stderr, "per-edit hook: Python comment exits 2", done.stderr + done.stdout))
+    results.append(expect(done.returncode == 2 and "Comment found" in done.stderr, "per-edit hook: backend comment exits 2", done.stderr + done.stdout))
     reset(project)
 
     bad_ts = project / API_TS
@@ -459,15 +899,44 @@ def command_hooks(args: argparse.Namespace) -> int:
     reset(project)
 
     listed = project / NOTE_LIST
-    original = listed.read_text()
     done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(listed)}})
     results.append(expect(done.returncode == 0, "per-edit hook: clean component exits 0", done.stderr + done.stdout))
-    for old, new, rule in (("divide-y", "divide-y text-gray-400", "no-raw-colors"), ('className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab")):
-        listed.write_text(original.replace(old, new))
+    planted = (
+        (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 text-gray-400"', "no-raw-colors"),
+        (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 rounded-lg border"', "no-own-look"),
+        (ROW_LIST, 'className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
+    )
+    for relative, old, new, rule in planted:
+        edited = project / relative
+        edited.write_text(replace_once(edited.read_text(), old, new, relative))
         started = time.monotonic()
-        done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(listed)}})
+        done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(edited)}})
         results.append(expect(done.returncode == 2 and "Design problems" in done.stderr and rule in done.stderr, f"per-edit hook: {rule} exits 2 as a design problem ({time.monotonic() - started:.1f}s)", done.stderr + done.stdout))
+        reset(project)
+
+    stray = project / UI / "fancy-card.tsx"
+    stray.write_text("export const FancyCard = () => null\n")
+    done = hook(project, "post-edit.sh", {"tool_name": "Write", "tool_input": {"file_path": str(stray)}})
+    results.append(expect(done.returncode == 2 and "Design system problems" in done.stderr and "not a shadcn component" in done.stderr, "per-edit hook: a file in components/ui that is not shadcn exits 2 as a design system problem", done.stderr + done.stdout))
     reset(project)
+
+    switch = project / UI / "switch.tsx"
+    switch.write_text("import { Switch as SwitchPrimitive } from 'radix-ui'\n\nexport const Switch = SwitchPrimitive.Root\n")
+    done = hook(project, "post-edit.sh", {"tool_name": "Write", "tool_input": {"file_path": str(switch)}})
+    results.append(expect(done.returncode == 0, "per-edit hook: a new shadcn component not yet in the guide exits 0, so the guide can come next", done.stderr + done.stdout))
+    stray.write_text("export const FancyCard = () => null\n")
+    done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(project / UI / "button.tsx")}})
+    results.append(expect(done.returncode == 0, "per-edit hook: a problem in another file is not reported on this edit", done.stderr + done.stdout))
+    reset(project)
+
+    styles = project / STYLES
+    styles.write_text(replace_once(styles.read_text(), "    --color-*: initial;\n", "", STYLES))
+    done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(styles)}})
+    results.append(expect(done.returncode == 2 and "Tailwind's own colours are switched on" in done.stderr, "per-edit hook: switching Tailwind's colours back on in index.css exits 2", done.stderr + done.stdout))
+    reset(project)
+
+    done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(project / UI / "button.tsx")}})
+    results.append(expect(done.returncode == 0, "per-edit hook: a clean shadcn component exits 0", done.stderr + done.stdout))
 
     done = hook(project, "post-edit.sh", {"tool_name": "Edit", "tool_input": {"file_path": str(project / "missing.py")}})
     results.append(expect(done.returncode == 0, "per-edit hook: a file that no longer exists exits 0"))
@@ -485,8 +954,8 @@ def command_hooks(args: argparse.Namespace) -> int:
         done = hook(project, "stop-gate.sh", {"stop_hook_active": False}, red)
         results.append(expect(done.returncode == 0 and not done.stdout.strip() and not (red / "calls").exists(), "stop hook: clean tree ends the turn without running anything", done.stdout))
 
-        marker = project / SERVICE
-        marker.write_text(marker.read_text() + "\nCHANGED = 1\n")
+        marker = project / stack.service
+        marker.write_text(marker.read_text() + stack.harmless.format(1))
         blocks = []
         for attempt in range(1, 5):
             done = hook(project, "stop-gate.sh", {"stop_hook_active": attempt > 1}, red)
@@ -503,12 +972,12 @@ def command_hooks(args: argparse.Namespace) -> int:
         calls_after = len((red / "calls").read_text().splitlines())
         results.append(expect(calls_before == calls_after and "NOT verified" in done.stdout, "stop hook: an unchanged unverified tree is not re-run, only re-reported", done.stdout))
 
-        marker.write_text(marker.read_text() + "CHANGED_AGAIN = 2\n")
+        marker.write_text(marker.read_text() + stack.harmless.format(2))
         done = hook(project, "stop-gate.sh", {"stop_hook_active": False}, green)
         results.append(expect(done.returncode == 0 and not done.stdout.strip() and (green / "calls").exists(), "stop hook: passing checks end the turn silently", done.stdout))
 
         reset(project)
-        marker.write_text(marker.read_text() + "\nPREEXISTING = 1\n")
+        marker.write_text(marker.read_text() + stack.harmless.format(3))
         hook(project, "session-start.sh", {"hook_event_name": "SessionStart", "source": "startup"})
         (green / "calls").unlink(missing_ok=True)
         done = hook(project, "stop-gate.sh", {"stop_hook_active": False}, green)
@@ -519,14 +988,158 @@ def command_hooks(args: argparse.Namespace) -> int:
     return 0 if all(results) else 1
 
 
+LAYOUT_SCREEN = """import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+
+export function ShopSettings() {
+  return (
+    <section
+      aria-label="Shop settings"
+      className="mx-auto grid max-w-2xl gap-4 p-6 text-center md:grid-cols-2"
+    >
+      <h2>Fonts, borders and shadows</h2>
+      <p className="col-span-full truncate">
+        Pick a bold font, a rounded border and a soft shadow for your shop.
+      </p>
+      <Input placeholder="Search by text, border or colour" />
+      <Button
+        className="w-full sm:w-auto"
+        title="Save the rounded corners and the bold text"
+      >
+        Save
+      </Button>
+    </section>
+  )
+}
+"""
+EDITED_BUTTON = ("rounded-lg border border-transparent", "rounded-full border border-transparent")
+EDITED_LABEL = ("font-medium", "font-semibold")
+
+
+def changed_files(project: Path) -> list[str]:
+    return [line[3:] for line in must(["git", "status", "--porcelain", "--untracked-files=all"], project).splitlines()]
+
+
+def app_settings(project: Path) -> dict[str, object]:
+    return json.loads((project / "app.json").read_text())
+
+
+def feature_made(project: Path) -> bool:
+    backend = project / (NOTES_CRATE.parent if is_rust(project) else NOTES_BACKEND.parent) / "invoices"
+    return backend.is_dir() and (project / NOTES_FRONTEND.parent / "invoices").is_dir()
+
+
+CREAM = ("    --background: oklch(1 0 0);\n", "    --background: oklch(0.975 0.015 85);\n")
+GRADIENT_TEXT = ('className="font-medium"', 'className="font-medium bg-gradient-to-r from-primary to-muted bg-clip-text text-transparent"')
+
+
+def guide_scan(project: Path) -> subprocess.CompletedProcess[str]:
+    must(["make", "check", "name=database"], project)
+    spec = "e2e/design.spec.ts"
+    if is_rust(project):
+        return run([*script(project, "e2e"), spec], project)
+    return run(["uv", "run", "--locked", "python", "../scripts/e2e.py", spec], project / "backend")
+
+
+def command_design(args: argparse.Namespace) -> int:
+    project = project_path(args)
+    reset(project)
+    results = []
+
+    create(NOTES_FRONTEND / "components/shop-settings.tsx", LAYOUT_SCREEN)(project)
+    done = run(["make", "check", "name=frontend-design"], project)
+    results.append(expect(done.returncode == 0, "a screen with layout classes and ordinary words about fonts, borders and colours passes the design check", done.stdout + done.stderr))
+    done = run(["make", "check", "name=frontend-types"], project)
+    results.append(expect(done.returncode == 0, "the layout-only screen is real code that passes the type check", done.stdout + done.stderr))
+    reset(project)
+
+    done = run(["make", "component", "name=selct"], project)
+    results.append(expect(done.returncode != 0 and "Did you mean 'select'?" in done.stdout and not changed_files(project), "make component with a wrong name suggests the right one and changes nothing", done.stdout + done.stderr))
+
+    button, label = project / UI / "button.tsx", project / UI / "label.tsx"
+    button.write_text(replace_once(button.read_text(), *EDITED_BUTTON, button))
+    label.write_text(replace_once(label.read_text(), *EDITED_LABEL, label))
+    edited = {path: path.read_bytes() for path in (button, label)}
+    done = run(["make", "component", "name=pagination field"], project, timeout=600)
+    output = done.stdout + done.stderr
+    if done.returncode != 0 and "Could not reach the shadcn registry" in output:
+        print("FAIL  make component needs the network to reach the shadcn registry, and it could not. Run this again online.")
+    pagination = "src/components/ui/pagination.tsx"
+    results.append(expect(done.returncode == 0 and (project / "frontend" / pagination).is_file(), "make component adds pagination from shadcn", output))
+    results.append(expect(all(path.read_bytes() == body for path, body in edited.items()), "your edited button and label stay byte-identical", output))
+    kept = output.split("Kept your version", 1)[-1].split("\n\n", 1)[0] if "Kept your version" in output else ""
+    types = run(["make", "check", "name=frontend-types"], project)
+    reported = "Types: the type check passes." if types.returncode == 0 else "Types: the type check FAILS"
+    results.append(expect(reported in output, f"it runs the type check and reports it truly ({reported})", output + types.stdout))
+    results.append(expect(f"Added:\n  {pagination}" in output and "src/components/ui/button.tsx" in kept and "src/components/ui/label.tsx" in kept, "it lists what it added and which of your files it kept", output))
+    done = run(["make", "check", "name=frontend-design"], project)
+    results.append(expect(done.returncode != 0 and "pagination.tsx: not shown in the design guide" in done.stdout, "the new component fails the design check until it is in the guide", done.stdout + done.stderr))
+    reset(project)
+
+    replace(STYLES, *CREAM)(project)
+    done = guide_scan(project)
+    results.append(expect(done.returncode == 0, "a cream background the user chose passes the rendered scan of the guide", done.stdout + done.stderr))
+    replace(APP_HEADER, *GRADIENT_TEXT)(project)
+    done = guide_scan(project)
+    output = done.stdout + done.stderr
+    results.append(expect(done.returncode != 0 and "gradient-text" in output and "cream-palette" not in output, "with the same cream background, gradient text still fails the rendered scan", output))
+    reset(project)
+
+    before = app_settings(project)
+    done = run(["make", "feature", "name=invoices"], project)
+    results.append(expect(done.returncode != 0 and "design system is not approved" in done.stdout and not feature_made(project), 'make feature refuses while app.json has "design": "none"', done.stdout + done.stderr))
+    for command, value in ((["make", "design-approved"], "approved"), (["make", "design-approved", "stock=1"], "stock")):
+        reset(project)
+        approved = run(command, project)
+        after = app_settings(project)
+        kept_keys = {key: item for key, item in after.items() if key != "design"} == {key: item for key, item in before.items() if key != "design"}
+        results.append(expect(approved.returncode == 0 and after.get("design") == value and kept_keys, f'`{" ".join(command)}` records "{value}" and keeps the other keys in app.json', approved.stdout + approved.stderr))
+        done = run(["make", "feature", "name=invoices"], project)
+        results.append(expect(done.returncode == 0 and feature_made(project), f'make feature works once the design is "{value}"', done.stdout + done.stderr))
+    reset(project)
+
+    older = app_settings(project)
+    del older["design"]
+    (project / "app.json").write_text(json.dumps(older, indent=2) + "\n")
+    done = run(["make", "feature", "name=invoices"], project)
+    results.append(expect(done.returncode == 0 and feature_made(project), "make feature is never blocked in an older project with no design value", done.stdout + done.stderr))
+    done = run(["make", "check", "name=structure"], project)
+    results.append(expect(done.returncode == 0, "the structure check accepts the new feature in that older project", done.stdout + done.stderr))
+    reset(project)
+    print(f"\n{sum(results)} of {len(results)} design system behaviours confirmed")
+    return 0 if all(results) else 1
+
+
 def fast_run(project: Path) -> tuple[int, float, str]:
     started = time.monotonic()
     done = run(["make", "verify-fast"], project)
     return done.returncode, time.monotonic() - started, done.stdout + done.stderr
 
 
+def full_run_behaviours(project: Path) -> list[bool]:
+    def times() -> dict[str, float]:
+        return {str(path): path.stat().st_mtime for path in (project / "backend/crates").rglob("*.rs")}
+
+    results = []
+    first = run(["make", "verify"], project)
+    before = times()
+    again = run(["make", "verify"], project)
+    touched = [name for name, time_ in times().items() if before.get(name) != time_]
+    results.append(expect(first.returncode == again.returncode == 0 and not touched, "a full run never marks source files as changed", ", ".join(touched) or again.stdout))
+    skipped = re.findall(r"ok +(\S+) +unchanged", again.stdout)
+    proofs = ["lean-translation", "lean-proofs"] if (project / "backend/hax.toml").is_file() else []
+    results.append(expect(skipped == proofs, f"a full run skips only unchanged proofs: {', '.join(skipped) or 'none here'}", again.stdout))
+    if proofs:
+        wrong_page_count(project)
+        broken = run(["make", "verify"], project)
+        results.append(expect("FAIL   lean-proofs" in broken.stdout, "a full run proves a changed rule again", broken.stdout))
+        reset(project)
+    return results
+
+
 def command_cache(args: argparse.Namespace) -> int:
     project = project_path(args)
+    stack = stack_of(project)
     reset(project)
     shutil.rmtree(project / ".verify", ignore_errors=True)
     listed = run(["make", "check"], project).stdout
@@ -542,10 +1155,10 @@ def command_cache(args: argparse.Namespace) -> int:
     skipped = output.count("unchanged since it last passed")
     results.append(expect(code == 0 and skipped >= 12 and max(timings) < 1.0, f"repeat runs with nothing changed skip {skipped} checks and take {min(timings):.2f} to {max(timings):.2f}s", output))
 
-    edited = project / SERVICE
-    edited.write_text(edited.read_text().replace("def list_notes(session: Session,", "def list_notes(session: Session, /,"))
+    edited = project / stack.service
+    edited.write_text(edited.read_text().replace(*stack.signature))
     code, seconds, output = fast_run(project)
-    reran_backend = not re.search(r"backend-types\s+unchanged", output)
+    reran_backend = not re.search(rf"{stack.compiled_check}\s+unchanged", output)
     kept_frontend = bool(re.search(r"frontend-tests\s+unchanged", output))
     results.append(expect(code == 0 and reran_backend and kept_frontend, f"a backend edit reruns the backend checks only ({seconds:.2f}s)", output))
     reset(project)
@@ -554,17 +1167,18 @@ def command_cache(args: argparse.Namespace) -> int:
     edited.write_text(edited.read_text().replace("No notes yet.", "No notes yet. "))
     code, seconds, output = fast_run(project)
     reran_frontend = not re.search(r"frontend-tests\s+unchanged", output)
-    kept_backend = bool(re.search(r"backend-types\s+unchanged", output))
+    kept_backend = bool(re.search(rf"{stack.compiled_check}\s+unchanged", output))
     results.append(expect(reran_frontend and kept_backend, f"a frontend edit reruns the frontend checks only ({seconds:.2f}s)", output))
     reset(project)
 
     missed = []
-    wanted = [c for c in CANARIES if c.check in fast_checks]
+    wanted = [c for c in canaries_for(project) if c.check in fast_checks]
     for canary in wanted:
         reset(project)
         fast_run(project)
         canary.mutate(project)
         code, seconds, output = fast_run(project)
+        output = with_kept_logs(project, output)
         if not (code != 0 and f"FAIL   {canary.check}" in output and canary.expect in output):
             missed.append(canary.name)
             print(f"MISSED  {canary.name} ({canary.check})")
@@ -576,44 +1190,48 @@ def command_cache(args: argparse.Namespace) -> int:
     results.append(expect(code == 0, f"undoing the mistake passes again ({seconds:.2f}s)", output))
 
     fresh = {"VERIFY_NO_CACHE": "1"}
-    router = project / NOTES_BACKEND / "router.py"
+    route_file, route, moved_route = stack.route
+    router = project / route_file
     stale_passes, stale_failures = 0, 0
     for _ in range(4):
         original = router.read_text()
-        router.write_text(original.replace('prefix="/notes"', 'prefix="/memos"'))
+        router.write_text(original.replace(route, moved_route))
         broken = run(["make", "check", "name=api-contract"], project)
         router.write_text(original)
         mended = run(["make", "verify-fast"], project, env=fresh)
         stale_failures += int(broken.returncode == 0 or mended.returncode != 0)
-        service = project / SERVICE
+        service = project / stack.service
         good = service.read_text()
-        service.write_text(good.replace(") -> Note:", ") -> Nope:"))
+        service.write_text(good.replace(*stack.wrong_type))
         wrong = run(["make", "verify-fast"], project, env=fresh)
         service.write_text(good)
-        stale_passes += int(wrong.returncode == 0 or "backend-types" not in wrong.stdout.split("NOT VERIFIED")[-1])
+        stale_passes += int(wrong.returncode == 0 or stack.compiled_check not in wrong.stdout.split("NOT VERIFIED")[-1])
         run(["make", "verify-fast"], project, env=fresh)
     results.append(expect(stale_failures == 0 and stale_passes == 0, "same-size edits made and undone within a second never leave a stale result (4 rounds)", f"stale failures {stale_failures}, stale passes {stale_passes}"))
     done = run(["make", "verify-fast"], project, env={"VERIFY_NO_CACHE": "1"})
     results.append(expect(done.returncode == 0 and "unchanged" not in done.stdout, "VERIFY_NO_CACHE=1 runs every check", done.stdout))
     done = run(["make", "verify-fast"], project, env={"CI": "true"})
     results.append(expect(done.returncode == 0 and "unchanged" not in done.stdout, "CI runs every check", done.stdout))
+    if is_rust(project):
+        results += full_run_behaviours(project)
     print(f"\n{sum(results)} of {len(results)} skip-if-unchanged behaviours confirmed")
     return 0 if all(results) else 1
 
 
 def command_update(args: argparse.Namespace) -> int:
     results = []
+    stack = RUST if args.backend == "rust" else PYTHON
     with tempfile.TemporaryDirectory() as scratch:
         template = Path(scratch) / "template-repo"
         project = Path(scratch) / "project"
-        excluded = ["node_modules", ".venv", "__pycache__", ".verify", "dist", ".git", "*.tsbuildinfo", ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage", "test-results"]
+        excluded = ["node_modules", ".venv", "target", "__pycache__", ".verify", "dist", ".git", "*.tsbuildinfo", ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage", "test-results"]
         must(["rsync", "-a", *[f"--exclude={name}" for name in excluded], f"{REPO}/", f"{template}/"], REPO)
         must(["git", "init", "-q", "-b", "main"], template)
         must(["git", "add", "-A"], template)
         must(["git", "commit", "-q", "-m", "first release"], template)
         must(["git", "tag", "v0.1.0"], template)
 
-        copier_copy(template, project, name="Update Probe")
+        copier_copy(template, project, name="Update Probe", backend=args.backend)
         must(["git", "init", "-q", "-b", "main"], project)
         must(["git", "add", "-A"], project)
         must(["git", "commit", "-q", "--no-verify", "-m", "generated"], project)
@@ -622,14 +1240,16 @@ def command_update(args: argparse.Namespace) -> int:
 
         makefile = project / "Makefile"
         makefile.write_text(makefile.read_text() + "\nhello: ## A project-owned command\n\t@echo hello\n")
-        service = project / SERVICE
-        service.write_text(service.read_text() + "\nPROJECT_CHANGE = 1\n")
+        service = project / stack.service
+        service.write_text(service.read_text() + "\nPROJECT_CHANGE\n")
         must(["git", "commit", "-qa", "--no-verify", "-m", "project changes"], project)
 
-        owned = template / "template" / "verify.mk"
+        made_for = f"{{% if backend == '{args.backend}' %}}"
+        owned = template / "template" / f"{made_for}verify.mk{{% endif %}}"
         owned.write_text(owned.read_text() + "\nnew-in-v2: ## Added by the template\n\t@echo new\n")
-        sample = template / "template" / SERVICE
-        sample.write_text(sample.read_text() + "\nTEMPLATE_CHANGE = 2\n")
+        folder = f"{made_for}backend{{% endif %}}" if stack is RUST else "backend"
+        sample = template / "template" / folder / stack.service.relative_to("backend")
+        sample.write_text(sample.read_text() + "\nTEMPLATE_CHANGE\n")
         must(["git", "commit", "-qa", "-m", "second release"], template)
         must(["git", "tag", "v0.2.0"], template)
 
@@ -640,7 +1260,7 @@ def command_update(args: argparse.Namespace) -> int:
         after = service.read_text()
         results.append(expect("PROJECT_CHANGE" in after and "TEMPLATE_CHANGE" not in after, "application code is left alone"))
         results.append(expect("v0.2.0" in (project / ".copier-answers.yml").read_text(), "the recorded template version moves forward"))
-        structure = run([sys.executable, "scripts/structure.py"], project)
+        structure = run(script(project, "structure"), project)
         results.append(expect("merge conflict marker" not in structure.stdout, "no merge conflict markers after the update", structure.stdout))
         rejects = [str(p) for p in project.rglob("*.rej")]
         results.append(expect(not rejects, "no rejected hunks left behind", "\n".join(rejects)))
@@ -649,16 +1269,16 @@ def command_update(args: argparse.Namespace) -> int:
 
 
 def own_environment(project: Path) -> dict[str, str]:
-    must([sys.executable, "scripts/environment.py"], project, {"DATABASE_URL": ""})
+    must(script(project, "environment"), project, {"DATABASE_URL": ""})
     return dict(line.split("=", 1) for line in (project / ".env").read_text().splitlines())
 
 
-def command_isolation(_: argparse.Namespace) -> int:
+def command_isolation(args: argparse.Namespace) -> int:
     results = []
     with tempfile.TemporaryDirectory() as scratch:
         first, second = Path(scratch) / "one" / "my-app", Path(scratch) / "two" / "my-app"
         for project in (first, second):
-            copier_copy(REPO, project)
+            copier_copy(REPO, project, backend=args.backend)
         ours, theirs = own_environment(first), own_environment(second)
         shared = [name for name in ours if ours[name] == theirs[name]]
         results.append(expect(not shared, "two folders with the same name share no port, password, database or container", str(shared)))
@@ -679,8 +1299,8 @@ def command_isolation(_: argparse.Namespace) -> int:
         results.append(expect(moved["DB_PORT"] != ours["DB_PORT"], "a port that is taken is skipped"))
 
         (second / ".env").unlink()
-        server = "postgresql+psycopg://me@db.example/mine"
-        must([sys.executable, "scripts/environment.py"], second, {"DATABASE_URL": server})
+        server = (RUST if args.backend == "rust" else PYTHON).database_url
+        must(script(second, "environment"), second, {"DATABASE_URL": server})
         results.append(expect(f"DATABASE_URL={server}\n" in (second / ".env").read_text(), "a DATABASE_URL set by the user is remembered"))
     print(f"\n{sum(results)} of {len(results)} isolation behaviours confirmed")
     return 0 if all(results) else 1
@@ -689,17 +1309,23 @@ def command_isolation(_: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Self-tests for the overflowstack template.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache)):
+    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design)):
         sub = commands.add_parser(name)
         sub.add_argument("project")
         sub.set_defaults(handler=handler)
+        if name == "generate":
+            sub.add_argument("--backend", default="python", choices=["python", "rust"])
+            sub.add_argument("--proofs", action="store_true")
         if name == "green":
             sub.add_argument("--target", default="verify")
         if name == "canaries":
             sub.add_argument("--only", default="")
+            sub.add_argument("--proofs", action="store_true")
             sub.add_argument("--evidence", default="")
-    commands.add_parser("update").set_defaults(handler=command_update)
-    commands.add_parser("isolation").set_defaults(handler=command_isolation)
+    for name, handler in (("update", command_update), ("isolation", command_isolation)):
+        sub = commands.add_parser(name)
+        sub.add_argument("--backend", default="python", choices=["python", "rust"])
+        sub.set_defaults(handler=handler)
     args = parser.parse_args()
     return int(args.handler(args))
 

@@ -1,0 +1,14 @@
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true
+cognitive-complexity-threshold = 10
+too-many-arguments-threshold = 6
+too-many-lines-threshold = 60
+disallowed-methods = [
+  { path = "std::env::var", reason = "Read configuration through shared::settings::Settings. Fix: add a typed field to Settings." },
+  { path = "std::env::var_os", reason = "Read configuration through shared::settings::Settings. Fix: add a typed field to Settings." },
+  { path = "sqlx::query", reason = "Use the sqlx::query! macro, which checks the SQL against the database when the code compiles." },
+  { path = "sqlx::query_as", reason = "Use the sqlx::query_as! macro, which checks the SQL against the database when the code compiles." },
+  { path = "sqlx::query_scalar", reason = "Use the sqlx::query_scalar! macro, which checks the SQL against the database when the code compiles." },
+]
