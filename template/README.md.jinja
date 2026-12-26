@@ -12,6 +12,8 @@ make dev       # API and frontend dev server
 
 `make help` lists every command.
 
+Before the first feature, ask the agent for a design system and approve it. `make feature` refuses until you do. See [The design system](#the-design-system).
+
 `make setup` writes `.env` with ports and a database that belong to this folder alone, so another project or a second git worktree cannot collide with it. Run `make setup` in each new worktree. Variables set in the shell win over the file.
 
 ## When something breaks
@@ -27,6 +29,28 @@ make logs source=e2e         # the last browser test run
 ```
 
 A failed browser test prints what the backend logged during that test. In production the server writes JSON lines to stderr, or to `LOG_FILE` when that is set.
+
+## The design system
+
+Screens use only the project's own design system, built from shadcn components. A change of look goes into the design system, and every screen gets it.
+
+| Layer | Where |
+|---|---|
+| Tokens: colours for light and dark, type, radius, shadow | `frontend/src/index.css` |
+| shadcn components, tuned to this project | `frontend/src/components/ui/` |
+| Patterns the product repeats, made from those components | `frontend/src/components/patterns/` |
+
+Screens in `frontend/src/features/` and `frontend/src/routes/` only arrange these, with flex, grid, gap, padding and width. A lint rule stops anything else, and says which layer to change.
+
+The design guide at `/design` shows every component and pattern in each state. Nothing links to it. A check fails when something is missing from it, and the browser tests scan it in light and dark.
+
+```bash
+make component name="select pagination"   # add shadcn components, keeping the ones you tuned
+make design-approved                      # record that you approved the design system
+make design-approved stock=1              # keep the plain shadcn look on purpose
+```
+
+`app.json` holds the result in `"design"`. Claude Code asks you before it records an approval, and the pull request summary lists the change.
 
 ## How the checks work
 
@@ -47,7 +71,7 @@ A failed browser test prints what the backend logged during that test. In produc
 
 The project's rules are not written in a document. Each one is a check, and the failure message says what to do.
 
-Claude Code and Codex share {% if proofs %}four{% else %}three{% endif %} skills. Use `add-check` to prevent a repeated mistake, `build-feature` to implement a feature,{% if proofs %} `prove` to prove a business rule for every input,{% endif %} and `review-ui` to inspect a rendered screen. In Codex, type `$` to pick a skill. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
+Claude Code and Codex share {% if proofs %}five{% else %}four{% endif %} skills. Use `add-check` to prevent a repeated mistake, `build-feature` to implement a feature, `design-system` to build or change the look,{% if proofs %} `prove` to prove a business rule for every input,{% endif %} and `review-ui` to inspect a rendered screen. In Codex, type `$` to pick a skill. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
 
 {% if proofs -%}
 ## Proofs
@@ -65,24 +89,25 @@ What this means: the claims are proved for Hax's translation of the Rust rules. 
 
 ```
 {% if backend == 'rust' -%}
-backend/crates/api/              the program: start-up, routes of every feature, API description
-backend/crates/shared/           shared code: settings, database, logging, pages
-backend/crates/rules/            pure business rules: no database, web or async
-backend/crates/features/<name>/  routes, schemas, service, tests
-backend/migrations/              SQL migrations, one up and one down file each
-backend/.sqlx/                   saved query details, written by `make queries`
-scripts/                         the checks, a Rust program of its own
+backend/crates/api/                the program: start-up, routes of every feature, API description
+backend/crates/shared/             shared code: settings, database, logging, pages
+backend/crates/rules/              pure business rules: no database, web or async
+backend/crates/features/<name>/    routes, schemas, service, tests
+backend/migrations/                SQL migrations, one up and one down file each
+backend/.sqlx/                     saved query details, written by `make queries`
+scripts/                           the checks, a Rust program of its own
 {%- else -%}
-backend/app/core/                shared code: settings, database, logging, pages
-backend/app/features/<name>/     router, schemas, models, service, tests
-backend/migrations/              Alembic migrations, one shared folder
+backend/app/core/                  shared code: settings, database, logging, pages
+backend/app/features/<name>/       router, schemas, models, service, tests
+backend/migrations/                Alembic migrations, one shared folder
 {%- endif %}
-frontend/src/routes/             one file per address; `__root.tsx` is the header
-frontend/src/features/<name>/    api, hooks, schema, components, tests
-frontend/src/components/         the loading, error and not-found screens every route uses
-frontend/src/components/ui/      shadcn/ui components
-frontend/src/lib/                shared helpers and the generated API client
-frontend/e2e/<name>.spec.ts      browser tests
+frontend/src/routes/               one file per address; `__root.tsx` is the header
+frontend/src/features/<name>/      api, hooks, schema, components, tests
+frontend/src/components/           the loading, error and not-found screens every route uses, and the design guide
+frontend/src/components/ui/        shadcn/ui components, tuned to this project
+frontend/src/components/patterns/  what the product repeats, made from those components
+frontend/src/lib/                  shared helpers and the generated API client
+frontend/e2e/<name>.spec.ts        browser tests
 ```
 
 `make feature name=invoices` creates a feature on both sides from the sample `notes` feature.
