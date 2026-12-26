@@ -21,6 +21,7 @@
     "vite.config.ts",
     "playwright.config.ts",
     "design-scan.ts",
+    "detector.ts",
     "browser-test.ts",
     "design-system.ts",
     "add-component.ts",

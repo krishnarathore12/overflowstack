@@ -136,6 +136,7 @@ pub const CHECKER_CONFIG: &[&str] = &[
     "frontend/vitest.config.*",
     "frontend/playwright.config.*",
     "frontend/design-scan.ts",
+    "frontend/detector.ts",
     "frontend/design-system.ts",
     "frontend/add-component.ts",
     "frontend/browser-test.ts",

@@ -20,7 +20,7 @@ The guide, `frontend/src/components/design-guide.tsx`, shows every component and
 Do this when `app.json` has `"design": "none"`, or `"stock"` and the user now wants a whole look of their own. Write no screen until the user approves.
 
 1. **Agree the direction.** Ask what the product is and who uses it, for a brand, or for a site or app whose look they like. Ask three questions at most. If they have nothing, offer two or three concrete directions, one line each: colours, type, corners, density. If they want the plain shadcn look, ask them to confirm, run `make design-approved stock=1`, and stop.
-2. **Tokens.** In `index.css`, set the colours for light (`:root`) and dark (`.dark`), then the font, `--radius` and the shadows.
+2. **Tokens.** In `index.css`, set the colours for light (`:root`) and dark (`.dark`), then the font, `--radius` and the shadows. No check judges the palette or the font, because the user does. Do not reach for cream, purple gradients or Inter unless they fit what the user asked for.
 3. **Components.** If you know what the first screens need, add the missing components now, as in "Add a missing component" below. Tune each file in `components/ui` so they agree with each other: heights, radius, padding, shadow, and the hover, focus, disabled and invalid states.
 4. **Patterns.** Add one now only for something the product will repeat on several screens, such as a status badge or a stat. Build it from the components in `ui`. A screen that combines components without a look of its own needs no pattern.
 5. **Guide.** Show every component and pattern on `/design`: each variant, each size, and the disabled and invalid states.

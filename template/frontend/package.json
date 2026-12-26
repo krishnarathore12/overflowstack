@@ -25,7 +25,7 @@
     "no-comments": "./node_modules/@ast-grep/cli/ast-grep scan --config sgconfig.yml",
     "design-system": "node design-system.ts",
     "design-rules": "./node_modules/@ast-grep/cli/ast-grep scan --config sgconfig.design.yml",
-    "design-scan": "impeccable detect --no-config --no-advisory",
+    "design-scan": "node detector.ts",
     "component": "node add-component.ts"
   },
   "dependencies": {
