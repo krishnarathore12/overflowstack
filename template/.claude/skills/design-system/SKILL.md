@@ -9,20 +9,20 @@ Screens only arrange things. How anything looks lives in three layers:
 
 | Layer | Where |
 |---|---|
-| Tokens: colours, type, radius, shadow | `frontend/src/index.css` |
+| Tokens: colours, type, radius, shadow, and styles for plain elements such as `h1` | `frontend/src/index.css` |
 | shadcn components, tuned to this project | `frontend/src/components/ui/` |
-| Patterns made from those components | `frontend/src/components/patterns/` |
+| Patterns: pieces the product repeats, such as `PageHeader` and `Hint` | `frontend/src/components/patterns/` |
 
-The guide, `frontend/src/components/design-guide.tsx`, shows every component and pattern at `/design`. `"design"` in `app.json` says whether the user has approved the system.
+The guide, `frontend/src/components/design-guide.tsx`, shows every component and pattern at `/design`. `index.css` styles no class of its own but `.dark`, and a file in `ui` exports only the parts of its component, named after the file. `"design"` in `app.json` says whether the user has approved the system.
 
 ## Build it
 
 Do this when `app.json` has `"design": "none"`, or `"stock"` and the user now wants a whole look of their own. Write no screen until the user approves.
 
-1. **Agree the direction.** Ask what the product is and who uses it, for a brand, or for a site or app whose look they like. Ask three questions at most. If they have nothing, offer two or three concrete directions, one line each: colours, type, corners, density. If they want the plain shadcn look, ask them to confirm, run `make design-approved stock=1`, and stop.
+1. **Agree the direction.** Ask what the product is and who uses it, for a brand, or for a site or app whose look they like. Ask three questions at most. If they have nothing, offer two or three concrete directions, one line each: colours, type, corners, density. If they want the plain shadcn look, ask them to confirm, then still do steps 5 and 6: even the stock select must match the button's text size on a phone, which the browser test measures. Then run `make design-approved stock=1` and stop.
 2. **Tokens.** In `index.css`, set the colours for light (`:root`) and dark (`.dark`), then the font, `--radius` and the shadows. No check judges the palette or the font, because the user does. Do not reach for cream, purple gradients or Inter unless they fit what the user asked for.
 3. **Components.** If you know what the first screens need, add the missing components now, as in "Add a missing component" below. Tune each file in `components/ui` so they agree with each other: heights, radius, padding, shadow, and the hover, focus, disabled and invalid states.
-4. **Patterns.** Add one now only for something the product will repeat on several screens, such as a status badge or a stat. Build it from the components in `ui`. A screen that combines components without a look of its own needs no pattern.
+4. **Patterns.** Add one now only for something the product will repeat on several screens, such as a stat, a description list or a danger zone. It may use components from `ui` or plain elements with token classes, but no raw control such as `<button>` and no UI library. A screen that combines components without a look of its own needs no pattern.
 5. **Guide.** Show every component and pattern on `/design`: each variant, each size, and the disabled and invalid states.
 6. **Look.** Run `make check name=browser-tests`. Open the guide's pictures in `frontend/test-results/`, light and dark, wide and narrow. Fix what looks wrong and look again. Do not judge it from the code.
 7. **Ask for approval.** Show the user the pictures, and say they can open `/design` after `make dev`. Wait until they say yes. Then run `make design-approved`. Never run it on your own judgment.
@@ -37,7 +37,7 @@ Change the system, not the screen. Use the first level that does what was asked,
 | A shared component in `ui` | "rounder buttons" |
 | A new variant of that component | "a quieter button for the toolbar" |
 | A shadcn component the project lacks | a select or pagination: see below |
-| A pattern in `patterns` | a plan picker made from cards and a radio group, whose chosen card is outlined |
+| A pattern in `patterns` | a plan picker made from cards and a radio group, whose chosen card is outlined; a stat; a danger zone |
 
 If none works, as for a map or a signature box, stop and ask the user.
 
@@ -47,7 +47,7 @@ Then update the guide, run the browser tests, and look at the pictures of the gu
 
 ## Add a missing component
 
-1. **Get it.** If shadcn has it, run `make component name="radio-group pagination"`, with shadcn's names. It keeps the files you already have and lists what it added. If shadcn has no such component but it can be made from shadcn components and needs a look of its own, make it a pattern in `patterns`, after adding the components it is made of. Otherwise stop and ask the user.
+1. **Get it.** If shadcn has it, run `make component name="radio-group pagination"`, with shadcn's names. It keeps the files you already have, lists what it added, and runs the type check. If it says the types fail, tune the new file as it says, or update the package it names, until `make check name=frontend-types` passes. If shadcn has no such component but it can be made from shadcn components and needs a look of its own, make it a pattern in `patterns`, after adding the components it is made of. Icons come from lucide-react, and a chart from `make component name=chart`. Otherwise stop and ask the user.
 2. **Match its neighbours.** Tune every file it added, including those that came along with the ones you asked for. Colours, fonts and radius come from the tokens by themselves. Height, padding, shadow, and the hover, focus, disabled and invalid states do not: copy them from the nearest component you have tuned. A select matches the input; pagination's links match the button.
 3. **Show it.** Add it to the guide, in each of its states, next to the components it resembles.
 4. **Look.** Run the browser tests and open the guide's pictures. The new component must look as if it was always there.

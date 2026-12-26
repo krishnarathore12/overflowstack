@@ -95,6 +95,7 @@ DESIGN_SYSTEM = (
     "frontend/src/index.css",
     "frontend/src/components/ui/*",
     "frontend/src/components/patterns/*",
+    "frontend/src/components/design-guide.tsx",
 )
 ADVICE = (
     "What to do: remove the weakening and fix the cause in the code. "
@@ -275,6 +276,18 @@ def design_value(text: str) -> str:
     return "not set" if value is None else json.dumps(value)
 
 
+def design_findings(base: str, changes: dict[str, str]) -> list[str]:
+    if "app.json" not in changes:
+        return []
+    old, new = design_value(before(base, "app.json")), design_value(after("app.json"))
+    if old in ("not set", "unreadable") or new != "not set":
+        return []
+    return [
+        f'app.json no longer has "design" (it was {old} on the base branch), which turns the design gate off. '
+        "Put it back. Only the user changes it, with `make design-approved`"
+    ]
+
+
 def notes(base: str, changes: dict[str, str]) -> list[str]:
     listed = []
     config = sorted(p for p in changes if matches(p, CHECKER_CONFIG))
@@ -317,6 +330,7 @@ def main() -> int:
         *config_findings(base, changes),
         *path_findings(changes),
         *data_loss_findings(changes),
+        *design_findings(base, changes),
     ]
     listed = notes(base, changes)
     short = git("rev-parse", "--short", base).stdout.strip() or base

@@ -38,7 +38,7 @@ Screens use only the project's own design system, built from shadcn components. 
 |---|---|
 | Tokens: colours for light and dark, type, radius, shadow | `frontend/src/index.css` |
 | shadcn components, tuned to this project | `frontend/src/components/ui/` |
-| Patterns the product repeats, made from those components | `frontend/src/components/patterns/` |
+| Patterns the product repeats, such as a page header | `frontend/src/components/patterns/` |
 
 Screens in `frontend/src/features/` and `frontend/src/routes/` only arrange these, with flex, grid, gap, padding and width. A lint rule stops anything else, and says which layer to change.
 
@@ -105,7 +105,7 @@ frontend/src/routes/               one file per address; `__root.tsx` is the hea
 frontend/src/features/<name>/      api, hooks, schema, components, tests
 frontend/src/components/           the loading, error and not-found screens every route uses, and the design guide
 frontend/src/components/ui/        shadcn/ui components, tuned to this project
-frontend/src/components/patterns/  what the product repeats, made from those components
+frontend/src/components/patterns/  what the product repeats, such as the page header
 frontend/src/lib/                  shared helpers and the generated API client
 frontend/e2e/<name>.spec.ts        browser tests
 ```

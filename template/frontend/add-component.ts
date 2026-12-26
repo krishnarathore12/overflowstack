@@ -20,6 +20,16 @@ const KEPT_OUTSIDE_SOURCE = [
   'pnpm-lock.yaml',
 ]
 const SHADCN = join(frontend, 'node_modules', '.bin', 'shadcn')
+const TSC = join(frontend, 'node_modules', '.bin', 'tsc')
+const TYPE_ERROR = /^\S.*\(\d+,\d+\): error (TS\d+): (.*)$/
+const MISSING_EXPORT =
+  /(?:Module|Namespace) '"([^"]+)"' has no exported member|typeof import\("([^"]+)"\)/
+const PACKAGE_PATH =
+  /["']?\/[^"']*node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?((?:@[^/]+\/)?[^/"']+)[^"']*["']?/g
+const UNDEFINED_REFUSED = new Set(['TS2375', 'TS2379', 'TS2412'])
+const MOST_SHOWN_ERRORS = 6
+const LINES_PER_ERROR = 3
+const INSTEAD: Record<string, string> = { form: 'field' }
 const NETWORK_TROUBLE =
   /ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|network|Request to \S+ failed/i
 const NOISE =
@@ -228,8 +238,7 @@ function add(names: string[]): number {
     say(shortReason(done.error?.message ?? output))
     return 1
   }
-  report(names, added, kept, before, output)
-  return 0
+  return report(names, added, kept, before, output)
 }
 
 function list(paths: string[]): void {
@@ -243,18 +252,136 @@ function readText(path: string): string | undefined {
   return existsSync(full) ? readFileSync(full, 'utf8') : undefined
 }
 
+type TypeError = { code: string; message: string; lines: string[] }
+
+function typeErrors(): TypeError[] {
+  const done = spawnSync(TSC, ['-b', '--pretty', 'false'], {
+    cwd: frontend,
+    encoding: 'utf8',
+  })
+  const output = `${done.stdout ?? ''}\n${done.stderr ?? ''}`
+  const errors: TypeError[] = []
+  for (const line of output.split('\n')) {
+    const shown = line.replaceAll(PACKAGE_PATH, '"$1"')
+    const start = TYPE_ERROR.exec(shown)
+    const last = errors.at(-1)
+    if (start !== null) {
+      errors.push({
+        code: start[1] ?? '',
+        message: start[2] ?? '',
+        lines: [shown],
+      })
+    } else if (last !== undefined && shown.startsWith(' ')) {
+      last.lines.push(shown)
+    }
+  }
+  if (errors.length === 0 && (done.error !== undefined || done.status !== 0)) {
+    const reason = shortReason(done.error?.message ?? output)
+    return [{ code: '', message: reason, lines: reason.split('\n') }]
+  }
+  return errors
+}
+
+function packageOf(module: string): string {
+  const parts = module.split('/')
+  return (module.startsWith('@') ? parts.slice(0, 2) : parts.slice(0, 1)).join(
+    '/',
+  )
+}
+
+function installedVersion(name: string): string {
+  const manifest = readText(join('node_modules', name, 'package.json'))
+  const parsed: unknown =
+    manifest === undefined ? undefined : JSON.parse(manifest)
+  const version: unknown =
+    typeof parsed === 'object' && parsed !== null
+      ? Reflect.get(parsed, 'version')
+      : undefined
+  return typeof version === 'string' ? `${name}@${version}` : name
+}
+
+function typesPass(names: string[], oldPackages: Set<string>): boolean {
+  const errors = typeErrors()
+  if (errors.length === 0) {
+    say('Types: the type check passes.')
+    return true
+  }
+  say(
+    `Types: the type check FAILS with ${errors.length} error${errors.length === 1 ? '' : 's'}. The new files are kept, but do not use them until the types pass:`,
+  )
+  for (const error of errors.slice(0, MOST_SHOWN_ERRORS)) {
+    const [first, ...more] = error.lines.slice(0, LINES_PER_ERROR)
+    say(`  ${first?.trim() ?? ''}`)
+    more.forEach((line) => say(`      ${line.trim()}`))
+  }
+  if (errors.length > MOST_SHOWN_ERRORS) {
+    say(
+      `  and ${errors.length - MOST_SHOWN_ERRORS} more. \`make check name=frontend-types\` shows them all.`,
+    )
+  }
+  const stale = new Set(
+    errors
+      .map(({ message }) => {
+        const found = MISSING_EXPORT.exec(message)
+        return found?.[1] ?? found?.[2]
+      })
+      .filter((module) => module !== undefined)
+      .map(packageOf)
+      .filter((name) => oldPackages.has(name)),
+  )
+  say('What to do:')
+  for (const name of stale) {
+    say(
+      `  ${installedVersion(name)} was already in the project and is older than ${names.join(', ')} needs. Update it with \`pnpm --dir frontend add ${name}@latest\`, then check the screens that use it.`,
+    )
+  }
+  if (errors.some(({ code }) => UNDEFINED_REFUSED.has(code))) {
+    say(
+      '  The project turns on exactOptionalPropertyTypes, so the new file cannot pass on a prop that may be undefined. Pass it only when it is set, such as {...(theme === undefined ? {} : { theme })}.',
+    )
+  }
+  say(
+    `  ${stale.size > 0 ? 'If errors remain, tune' : 'Tune'} the new files in src/components/ui until \`make check name=frontend-types\` passes. Do not loosen tsconfig and do not add @ts- comments.`,
+  )
+  return false
+}
+
+function importedAnywhere(name: string): boolean {
+  const quoted = ["'", '"'].flatMap((quote) => [
+    `${quote}${name}${quote}`,
+    `${quote}${name}/`,
+  ])
+  return filesUnder(SOURCE).some((path) => {
+    const text = readText(path) ?? ''
+    return quoted.some((form) => text.includes(form))
+  })
+}
+
 function report(
   names: string[],
   added: string[],
   kept: string[],
   before: Map<string, Buffer>,
   output: string,
-): void {
+): number {
+  const missing = names.filter(
+    (name) => !existsSync(join(frontend, `src/components/ui/${name}.tsx`)),
+  )
+  const present = names.filter((name) => !missing.includes(name))
   if (added.length > 0) {
     say('Added:')
     list(added)
-  } else {
-    say(`Nothing new: the project already has ${names.join(', ')}.`)
+  } else if (present.length > 0) {
+    say(`Nothing new: the project already has ${present.join(', ')}.`)
+  }
+  const style =
+    /"style"\s*:\s*"([^"]+)"/.exec(readText('components.json') ?? '')?.[1] ??
+    'chosen'
+  for (const name of missing) {
+    const other = INSTEAD[name]
+    say(
+      `shadcn wrote no file for '${name}': it has no ${name} in the ${style} style.${other === undefined ? ' Pick another component, or stop and ask the user.' : ` Use ${other} instead: \`make component name=${other}\`.`}`,
+    )
   }
   if (kept.length > 0) {
     say(
@@ -271,14 +398,25 @@ function report(
       `package.json changed. New packages: ${newPackages.join(', ')}. The pull request lists them for review.`,
     )
   }
+  const unused = newPackages.filter((name) => !importedAnywhere(name))
+  if (unused.length > 0) {
+    say(
+      `  No file imports ${unused.join(', ')}, so \`make check name=frontend-unused\` will fail. Remove ${unused.length === 1 ? 'it' : 'them'} with \`pnpm --dir frontend remove ${unused.join(' ')}\` unless you import ${unused.length === 1 ? 'it' : 'them'}.`,
+    )
+  }
   const oldCss = before.get(STYLES)?.toString('utf8') ?? ''
   const newCss = readText(STYLES) ?? ''
   if (oldCss !== newCss) {
     cssReport(oldCss, newCss).forEach((line) => say(line))
   }
-  for (const [note] of output.matchAll(SHADCN_NOTE)) {
+  for (const note of new Set(output.match(SHADCN_NOTE))) {
     say(`shadcn says: ${note}`)
   }
+  if (added.length === 0 && newPackages.length === 0) {
+    return missing.length === 0 ? 0 : 1
+  }
+  say()
+  const typed = typesPass(names, oldPackages)
   const inUi = added.filter(
     (path) => path.startsWith('src/components/ui/') && path.endsWith('.tsx'),
   )
@@ -286,7 +424,7 @@ function report(
   say()
   say('Next:')
   say(
-    '  1. Style each new component to match the design system. Compare it with its neighbours, such as select with input, and change it in src/components/ui, not in a screen.',
+    `  1. ${typed ? 'Style' : 'Make the types pass, as above. Then style'} each new component to match the design system. Compare it with its neighbours, such as select with input, and change it in src/components/ui, not in a screen.`,
   )
   say(
     `  2. Show ${inUi.length > 0 ? inUi.map((path) => relative('src/components/ui', path).replace(/\.tsx$/, '')).join(', ') : 'each new component'} in src/components/design-guide.tsx in every variant, size and state. \`make check name=frontend-design\` fails until you do.`,
@@ -299,6 +437,7 @@ function report(
       `  4. shadcn also wrote ${outside.join(', ')}. The usual checks apply to it.`,
     )
   }
+  return typed && missing.length === 0 ? 0 : 1
 }
 
 try {

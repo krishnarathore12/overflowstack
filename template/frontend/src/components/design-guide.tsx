@@ -3,6 +3,7 @@ import { useId } from 'react'
 
 import { AppHeader, AppHeaderLink } from '@/components/patterns/app-header'
 import { Hint } from '@/components/patterns/hint'
+import { PageHeader } from '@/components/patterns/page-header'
 import { Row, RowList } from '@/components/patterns/row-list'
 import { Button } from '@/components/ui/button'
 import {
@@ -119,7 +120,7 @@ function Colours() {
             <div className="overflow-hidden rounded-lg border">
               <div className={colour.swatch} />
             </div>
-            <p className="text-sm">{colour.name}</p>
+            <Hint>{colour.name}</Hint>
           </li>
         ))}
       </ul>
@@ -408,6 +409,35 @@ function RowLists() {
   )
 }
 
+function PageHeaders() {
+  return (
+    <Section title="Page header">
+      <Example label="Title only">
+        <PageHeader title="Invoices" />
+      </Example>
+      <Example label="With a description and actions">
+        <PageHeader
+          title="Invoices"
+          description="Sent in the last 30 days."
+          actions={
+            <>
+              <Button variant="outline">Export</Button>
+              <Button>New invoice</Button>
+            </>
+          }
+        />
+      </Example>
+      <Example label="Long title">
+        <PageHeader
+          title={'a'.repeat(80)}
+          description="The title wraps and the actions move below it."
+          actions={<Button>New invoice</Button>}
+        />
+      </Example>
+    </Section>
+  )
+}
+
 function Hints() {
   return (
     <Section title="Hint">
@@ -422,13 +452,10 @@ function Hints() {
 export function DesignGuide() {
   return (
     <div className="flex flex-col gap-12">
-      <div className="flex flex-col gap-2">
-        <h1>Design system</h1>
-        <p>
-          Every screen is made from these colours, components and patterns.
-          Change the look here, not in a screen.
-        </p>
-      </div>
+      <PageHeader
+        title="Design system"
+        description="Every screen is made from these colours, components and patterns. Change the look here, not in a screen."
+      />
       <Colours />
       <Type />
       <SpacingAndRadius />
@@ -442,6 +469,7 @@ export function DesignGuide() {
       <Skeletons />
       <Empties />
       <AppHeaders />
+      <PageHeaders />
       <RowLists />
       <Hints />
     </div>

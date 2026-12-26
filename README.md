@@ -85,12 +85,12 @@ Each project builds its own design system from shadcn components before it build
 |---|---|---|
 | Tokens | `frontend/src/index.css` | Colours for light and dark, type, radius and shadow. Tailwind's own colours are switched off |
 | Components | `frontend/src/components/ui/` | shadcn components, tuned to the project, and nothing shadcn does not have |
-| Patterns | `frontend/src/components/patterns/` | What the product repeats, made from those components, such as a page header |
+| Patterns | `frontend/src/components/patterns/` | What the product repeats, such as a page header |
 | Screens | `frontend/src/features/`, `frontend/src/routes/` | Arrangement only: flex, grid, gap, padding and width. No colour, font, border, radius or shadow |
 
 The design guide, at `/design` in the running app, shows every component and pattern in each state. Nothing links to it. A check fails when a component or pattern is missing from it, and the browser tests scan it at both widths, in light and dark.
 
-- `make component name="select pagination"` adds components from shadcn. A new component often brings stock copies of ones you already tuned, such as `button`. The command puts yours back and lists what is new.
+- `make component name="select pagination"` adds components from shadcn. A new component often brings stock copies of ones you already tuned, such as `button`. The command puts yours back, lists what is new, and fails until the type check passes.
 - `make design-approved` records in `app.json` that you approved the design system. Until then, `make feature` refuses. `make design-approved stock=1` keeps the plain shadcn look on purpose. Claude Code asks you before running it, and the pull request summary lists the change.
 - Lint rules stop hand-made controls, UI libraries, inline styles and look classes in screens. Their messages say which layer to change instead.
 - A project made before this has no `"design"` value in `app.json`, and is never blocked.

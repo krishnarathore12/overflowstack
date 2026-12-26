@@ -148,4 +148,5 @@ pub const DESIGN_SYSTEM: &[&str] = &[
     "frontend/src/index.css",
     "frontend/src/components/ui/*",
     "frontend/src/components/patterns/*",
+    "frontend/src/components/design-guide.tsx",
 ];

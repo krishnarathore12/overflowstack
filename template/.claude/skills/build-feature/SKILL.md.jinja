@@ -29,7 +29,7 @@ If it refuses because the project has no design system yet, use the `design-syst
 3. **Schemas, service, router.** A route for one item answers 404 when it is missing, and declares that response. Lists go through `paginate` in `app/core/pages.py`.
 {%- endif %}
 4. **API types.** Run `make api-types`.
-5. **Screen.** Before writing it, list the components it needs and compare them with `frontend/src/components/ui/` and `frontend/src/components/patterns/`. Add the missing ones with the `design-system` skill first. `make feature` made its route in `frontend/src/routes/`. Link to it in the header, in `__root.tsx`. Keep filters and page numbers in the address, through the route's search schema.
+5. **Screen.** Before writing it, list the components it needs and compare them with `frontend/src/components/ui/` and `frontend/src/components/patterns/`. Prefer a shadcn component to building one, such as tabs to toggled buttons. Add the missing ones with the `design-system` skill first. `make feature` made its route in `frontend/src/routes/`. Link to it in the header, in `__root.tsx`. Keep filters and page numbers in the address, through the route's search schema.
 6. **Tests.** Turn the names from step 1 into real tests. Keep the design scans.
 
 ## What the sample does not show
