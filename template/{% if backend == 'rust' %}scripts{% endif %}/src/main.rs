@@ -1,5 +1,6 @@
 mod contract;
 mod db;
+mod design;
 mod dev;
 mod doctor;
 mod e2e;
@@ -20,7 +21,7 @@ mod verify;
 use std::env;
 use std::process::ExitCode;
 
-const USAGE: &str = "Commands: contract, db, dev, doctor, e2e, environment, feature, fuzz, imports, logs, \
+const USAGE: &str = "Commands: contract, db, design-approved, dev, doctor, e2e, environment, feature, fuzz, imports, logs, \
     migration-report, proofs, queries, ratchet, routes, structure, verify. `make help` lists the ones to use.";
 
 fn main() -> ExitCode {
@@ -29,6 +30,7 @@ fn main() -> ExitCode {
     let outcome = match words.as_slice() {
         ["contract"] => contract::check(),
         ["db", rest @ ..] => db::manage(rest),
+        ["design-approved", rest @ ..] => design::approve(rest),
         ["dev"] => dev::serve(),
         ["doctor"] => doctor::check(),
         ["e2e", rest @ ..] => e2e::run(rest),

@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from design import BUILD_IT_FIRST, NOT_APPROVED, DesignSettingError, design_state
+
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_PLURAL = "notes"
 SAMPLE_SINGULAR = "note"
@@ -78,6 +80,14 @@ def main() -> int:
     parser.add_argument("name", help="Plural, lowercase, letters only: invoices")
     parser.add_argument("--singular", default="", help="Singular form when it is not the name minus 's'.")
     args = parser.parse_args()
+    try:
+        design = design_state()
+    except DesignSettingError as problem:
+        print(problem)
+        return 1
+    if design == NOT_APPROVED:
+        print(f'No new features yet: the design system is not approved (app.json has "design": "none"). {BUILD_IT_FIRST}')
+        return 1
     plural = args.name.strip()
     singular = args.singular.strip() or plural.removesuffix("s")
     if not re.fullmatch(r"[a-z]{3,40}", plural) or not re.fullmatch(r"[a-z]{2,40}", singular):

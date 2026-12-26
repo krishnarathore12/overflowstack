@@ -136,7 +136,15 @@ pub const CHECKER_CONFIG: &[&str] = &[
     "frontend/vitest.config.*",
     "frontend/playwright.config.*",
     "frontend/design-scan.ts",
+    "frontend/design-system.ts",
+    "frontend/add-component.ts",
     "frontend/browser-test.ts",
     "frontend/sgconfig.design.yml",
     "frontend/pnpm-workspace.yaml",
+];
+
+pub const DESIGN_SYSTEM: &[&str] = &[
+    "frontend/src/index.css",
+    "frontend/src/components/ui/*",
+    "frontend/src/components/patterns/*",
 ];

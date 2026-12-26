@@ -1,0 +1,43 @@
+id: no-built-class-names
+language: Tsx
+severity: error
+message: "Class names are glued together from pieces here, which hides them from the design checks. Write each class name out in full and choose between whole names, such as cn(isOpen && 'hidden'). If the pieces pick a look, use a variant of a component in @/components/ui instead."
+utils:
+  class-scope:
+    any:
+      - inside:
+          stopBy: end
+          kind: jsx_attribute
+          has:
+            kind: property_identifier
+            regex: '[cC]lass'
+      - inside:
+          stopBy: end
+          kind: call_expression
+          has:
+            field: function
+            regex: '^(cn|clsx|cx|classnames|twMerge|twJoin)$'
+rule:
+  any:
+    - all:
+        - kind: template_substitution
+        - matches: class-scope
+    - all:
+        - kind: binary_expression
+        - has:
+            field: operator
+            regex: '^\+$'
+        - has:
+            any:
+              - kind: string
+              - kind: template_string
+        - matches: class-scope
+    - all:
+        - kind: string_fragment
+        - regex: '(^|[\s:!])-?(bg|text|border|ring|shadow|inset-shadow|drop-shadow|rounded|font|fill|stroke|outline|divide|decoration|leading|tracking|opacity|from|via|to|accent|caret|blur|backdrop|animate|transition|duration|ease|delay)-$'
+files:
+  - src/**/*.tsx
+ignores:
+  - src/components/ui/**
+  - src/**/*.test.tsx
+  - src/test/**
