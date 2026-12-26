@@ -1,7 +1,7 @@
 id: no-arbitrary-sizes
 language: Tsx
 severity: error
-message: 'One-off size. Use the spacing, radius and type scale, such as mt-3, rounded-lg or text-sm.'
+message: 'One-off size. Use the spacing scale, such as mt-3 or gap-4. In src/components/ui or patterns, use the radius and type scale too, such as rounded-lg or text-sm.'
 rule:
   kind: string_fragment
   regex: '(^|[\s:!-])(text|p[xytrblse]?|m[xytrblse]?|gap|gap-[xy]|space-[xy]|rounded|leading|tracking)-\[-?[\d.]'

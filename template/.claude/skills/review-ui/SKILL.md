@@ -25,6 +25,7 @@ Open the design guide's pictures too, from the test of `/design`, and compare. T
 6. Does the empty state say what to do next? Does the error say what happened and offer a way on?
 7. Does each button name its action, such as "Send invoice" and not "Submit"?
 8. Does it hold up with a very long name, a hundred rows and a missing value?
+9. For each hand-built piece, is there a shadcn component it replaces? Tabs instead of toggled buttons, a table instead of a grid of divs.
 
 ## 3. Fix
 

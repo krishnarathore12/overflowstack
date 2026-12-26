@@ -362,7 +362,7 @@ fn builtin() -> Vec<Check> {
             root(),
             own(&["structure"]),
             ALWAYS,
-            "Move the file where the message says, or create the missing file.",
+            "Do what each message says: move or create the file it names, or build the design system first.",
         ),
         check(
             "ratchet",

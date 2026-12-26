@@ -1,5 +1,6 @@
 import { type ErrorComponentProps, useRouter } from '@tanstack/react-router'
 
+import { PageHeader } from '@/components/patterns/page-header'
 import { RequestId } from '@/components/request-id'
 import { Button } from '@/components/ui/button'
 
@@ -8,8 +9,10 @@ export function ErrorScreen({ error, reset }: ErrorComponentProps) {
 
   return (
     <div role="alert" className="flex flex-col items-start gap-3">
-      <h1>This page did not load</h1>
-      <p>Something went wrong. Try again in a moment.</p>
+      <PageHeader
+        title="This page did not load"
+        description="Something went wrong. Try again in a moment."
+      />
       <RequestId error={error} />
       <Button
         variant="outline"

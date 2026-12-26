@@ -83,7 +83,7 @@ def builtin_checks() -> list[Check]:
             fast,
             ROOT,
             [*PY, "scripts/structure.py"],
-            "Move the file where the message says, or create the missing file.",
+            "Do what each message says: move or create the file it names, or build the design system first.",
         ),
         Check(
             "no-comments-python",

@@ -1,3 +1,5 @@
+import { PageHeader } from '@/components/patterns/page-header'
+
 import { NoteFilter } from './note-filter'
 import { NoteForm } from './note-form'
 import { NoteList } from './note-list'
@@ -5,7 +7,7 @@ import { NoteList } from './note-list'
 export function NotesPage() {
   return (
     <div className="flex flex-col gap-6">
-      <h1>Notes</h1>
+      <PageHeader title="Notes" />
       <NoteForm />
       <NoteFilter />
       <NoteList />

@@ -282,6 +282,21 @@ fn design_value(text: &str) -> String {
     }
 }
 
+fn design_findings(files: &[Versions]) -> Vec<String> {
+    files
+        .iter()
+        .filter(|file| file.path == "app.json")
+        .map(|file| (design_value(&file.old), design_value(&file.new)))
+        .filter(|(old, new)| old != "not set" && old != "unreadable" && new == "not set")
+        .map(|(old, _)| {
+            format!(
+                "app.json no longer has \"design\" (it was {old} on the base branch), which turns the design gate off. \
+                Put it back. Only the user changes it, with `make design-approved`"
+            )
+        })
+        .collect()
+}
+
 fn paths_matching<'a>(files: &'a [Versions], patterns: &[&str]) -> Vec<&'a str> {
     files
         .iter()
@@ -354,6 +369,7 @@ pub fn check(words: &[&str]) -> Outcome {
         config_findings(&files)?,
         path_findings(&changes),
         migrations::data_loss_findings(&changes)?,
+        design_findings(&files),
     ]
     .concat();
     let short = git_text(&["rev-parse", "--short", &base]).trim().to_owned();

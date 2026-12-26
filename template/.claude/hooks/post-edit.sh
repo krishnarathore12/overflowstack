@@ -20,7 +20,7 @@ check_design_system() {
   PATH="$PWD/node_modules/.bin:$PATH"
   SCRIPT=$(jq -r '.scripts["design-system"] // empty' package.json)
   [ -n "$SCRIPT" ] || return 0
-  OUT=$(sh -c "$SCRIPT" 2>&1) || report "Design system problems" "$OUT"
+  OUT=$(sh -c "$SCRIPT \"\$1\"" design-system "$FILE" 2>&1) || report "Design system problems" "$OUT"
 }
 
 case "$REL" in
