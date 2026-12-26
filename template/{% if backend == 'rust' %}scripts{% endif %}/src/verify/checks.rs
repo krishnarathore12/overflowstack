@@ -117,12 +117,14 @@ impl PackageScripts {
 
 fn backend_checks() -> Vec<Check> {
     let tests = if env::var("CI").is_ok_and(|value| !value.is_empty()) {
-        cargo("cargo llvm-cov nextest --workspace --locked --lcov --output-path coverage.lcov")
+        cargo(
+            "cargo llvm-cov nextest --workspace --locked --no-fail-fast --lcov --output-path coverage.lcov",
+        )
     } else {
-        cargo("cargo nextest run --workspace --locked")
+        cargo("cargo nextest run --workspace --locked --no-fail-fast")
     };
     let fast_tests = [
-        cargo("cargo nextest run --workspace --locked -E"),
+        cargo("cargo nextest run --workspace --locked --no-fail-fast -E"),
         owned(&[NO_DATABASE]),
     ]
     .concat();
