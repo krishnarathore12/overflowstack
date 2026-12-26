@@ -1,3 +1,4 @@
+import { Hint } from '@/components/patterns/hint'
 import { ApiError } from '@/lib/api/client'
 
 export function RequestId({ error }: { error: unknown }) {
@@ -5,8 +6,8 @@ export function RequestId({ error }: { error: unknown }) {
     return null
   }
   return (
-    <p className="text-sm wrap-anywhere text-muted-foreground">
+    <Hint className="wrap-anywhere">
       Request ID: <code>{error.requestId}</code>
-    </p>
+    </Hint>
   )
 }

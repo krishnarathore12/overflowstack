@@ -4,8 +4,8 @@ import { useForm } from 'react-hook-form'
 
 import { RequestId } from '@/components/request-id'
 import { Button } from '@/components/ui/button'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 
 import { useCreateNote } from '../hooks'
 import { noteCreateSchema, type NoteCreate } from '../schema'
@@ -18,6 +18,9 @@ export function NoteForm() {
     defaultValues: { title: '' },
   })
   const titleError = form.formState.errors.title?.message
+  const invalid = titleError !== undefined
+  const message =
+    titleError ?? (createNote.isError ? 'Could not save the note.' : undefined)
 
   const submit = form.handleSubmit((values) => {
     createNote.mutate(values, {
@@ -31,31 +34,28 @@ export function NoteForm() {
   return (
     <form
       noValidate
-      className="flex flex-col gap-2"
       onSubmit={(event) => {
         void submit(event)
       }}
     >
-      <Label htmlFor="note-title">Title</Label>
-      <div className="flex gap-2">
-        <Input
-          id="note-title"
-          aria-invalid={titleError !== undefined}
-          aria-describedby="note-title-error"
-          {...form.register('title')}
-        />
-        <Button type="submit" disabled={createNote.isPending}>
-          Add note
-        </Button>
-      </div>
-      <p
-        id="note-title-error"
-        role="alert"
-        className="text-sm text-destructive"
-      >
-        {titleError ?? (createNote.isError ? 'Could not save the note.' : '')}
-      </p>
-      <RequestId error={createNote.error} />
+      <Field data-invalid={invalid}>
+        <FieldLabel htmlFor="note-title">Title</FieldLabel>
+        <div className="flex gap-2">
+          <Input
+            id="note-title"
+            aria-invalid={invalid}
+            aria-describedby={
+              message === undefined ? undefined : 'note-title-error'
+            }
+            {...form.register('title')}
+          />
+          <Button type="submit" disabled={createNote.isPending}>
+            Add note
+          </Button>
+        </div>
+        <FieldError id="note-title-error">{message}</FieldError>
+        <RequestId error={createNote.error} />
+      </Field>
     </form>
   )
 }
