@@ -1,0 +1,118 @@
+name: verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: "true"
+      RATCHET_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
+      RATCHET_OVERRIDE: ${{ contains(github.event.pull_request.labels.*.name, 'ratchet-override') && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Rust, at the version in rust-toolchain.toml
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            backend
+            scripts
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: sqlx-cli@0.9.1,cargo-nextest@0.9.154,cargo-shear@1.14.1,cargo-deny@0.22.3,cargo-llvm-cov@0.9.4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: frontend/.node-version
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install with the lockfiles, exactly
+        run: |
+          (cd backend && cargo fetch --locked)
+          (cd frontend && pnpm install --frozen-lockfile)
+          (cd frontend && pnpm exec playwright install --with-deps chromium)
+
+      - name: Scan for credentials
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lean libraries from an earlier run
+        if: hashFiles('backend/hax.toml') != ''
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.elan
+            ~/.cache/overflowstack
+          key: lean-${{ runner.os }}-${{ hashFiles('backend/crates/rules/proofs/lake-manifest.json', 'backend/crates/rules/proofs/lean-toolchain') }}
+
+      - name: Lean and Hax, for the proofs
+        if: hashFiles('backend/hax.toml') != ''
+        run: |
+          [ -x "$HOME/.elan/bin/elan" ] || curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+          command -v cargo-hax >/dev/null || cargo install --locked cargo-hax@0.5.1
+          cargo run --quiet --manifest-path scripts/Cargo.toml -- proofs prepare
+
+      - name: Start Postgres
+        run: make environment && docker compose up -d --wait db
+
+      - name: Verify
+        run: make verify
+
+      - name: Changed lines must be covered by tests
+        if: github.event_name == 'pull_request'
+        run: |
+          (cd frontend && pnpm --silent test:coverage)
+          uvx diff-cover backend/coverage.lcov frontend/coverage/lcov.info \
+            --compare-branch "origin/${{ github.base_ref }}" --fail-under 80
+
+      - name: Migration safety report
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: cargo run --quiet --manifest-path scripts/Cargo.toml -- migration-report "origin/${{ github.base_ref }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: What a human should read before merging
+        if: always()
+        run: |
+          {
+            echo "## Diff check"
+            echo '```'
+            cat .verify/ratchet.txt 2>/dev/null || echo "The diff check did not run."
+            echo '```'
+            echo "## Checks"
+            echo '```json'
+            cat .verify/last.json 2>/dev/null || echo "{}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: browser-test-traces
+          path: frontend/test-results
+          if-no-files-found: ignore

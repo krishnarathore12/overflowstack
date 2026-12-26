@@ -26,6 +26,12 @@ case "$REL" in
     OUT=$(uv run --no-sync --quiet ruff check --output-format=concise "$FILE" 2>&1) || report "Lint errors" "$OUT"
     OUT=$(uv run --no-sync --quiet python ../scripts/no_comments.py "$FILE" 2>&1) || report "Comments" "$OUT"
     ;;
+  backend/crates/*.rs | scripts/src/*.rs)
+    PATH="$HOME/.cargo/bin:$PATH"
+    cd "$ROOT/backend" || exit 0
+    OUT=$(rustfmt --edition 2024 "$FILE" 2>&1) || report "Syntax errors" "$OUT"
+    OUT=$(../frontend/node_modules/@ast-grep/cli/ast-grep scan --config sgconfig.yml "$FILE" 2>&1) || report "Comments" "$OUT"
+    ;;
   frontend/src/components/ui/* | frontend/src/lib/api/schema.d.ts)
     exit 0
     ;;

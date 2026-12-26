@@ -1,0 +1,20 @@
+id: no-comments-rust
+language: rust
+severity: error
+message: Comment found. Delete it. If it states a constraint, encode it as a type, an assertion or a test. If it explains a workaround, stop and tell the user. Only `///` directly above a route or a `ToSchema` type is allowed, because it becomes API documentation.
+rule:
+  any:
+    - kind: block_comment
+    - all:
+        - kind: line_comment
+        - not:
+            all:
+              - regex: ^///
+              - precedes:
+                  kind: attribute_item
+                  regex: utoipa::path|ToSchema
+                  stopBy:
+                    not:
+                      any:
+                        - kind: attribute_item
+                        - kind: line_comment

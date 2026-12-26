@@ -11,7 +11,11 @@ permissions:
 jobs:
   self-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [python, rust]
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -21,8 +25,15 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version-file: template/frontend/.node-version
+      - name: Rust and its tools
+        if: matrix.backend == 'rust'
+        run: rustup toolchain install 1.100.0 --profile minimal --component clippy --component rustfmt --component llvm-tools
+      - uses: taiki-e/install-action@v2
+        if: matrix.backend == 'rust'
+        with:
+          tool: sqlx-cli@0.9.1,cargo-nextest@0.9.154,cargo-shear@1.14.1,cargo-deny@0.22.3,cargo-llvm-cov@0.9.4
       - name: Generate a project
-        run: uv run --no-project --python 3.13 python tests/run.py generate "$RUNNER_TEMP/project"
+        run: uv run --no-project --python 3.13 python tests/run.py generate "$RUNNER_TEMP/project" --backend ${{ matrix.backend }}
       - name: Browser for the browser tests
         run: cd "$RUNNER_TEMP/project/frontend" && pnpm exec playwright install --with-deps chromium
       - name: A fresh project passes every check
@@ -32,6 +43,6 @@ jobs:
       - name: Hook scripts behave
         run: uv run --no-project --python 3.13 python tests/run.py hooks "$RUNNER_TEMP/project"
       - name: Two projects never share a database or a port
-        run: uv run --no-project --python 3.13 python tests/run.py isolation
+        run: uv run --no-project --python 3.13 python tests/run.py isolation --backend ${{ matrix.backend }}
       - name: Updating a project leaves no conflicts
-        run: uv run --no-project --python 3.13 python tests/run.py update
+        run: uv run --no-project --python 3.13 python tests/run.py update --backend ${{ matrix.backend }}

@@ -16,10 +16,22 @@ GIT_IDENTITY = {
     "GIT_COMMITTER_NAME": "template-test",
     "GIT_COMMITTER_EMAIL": "template-test@example.invalid",
 }
+CARGO_BIN = Path.home() / ".cargo" / "bin"
 
 
 def environment(extra: dict[str, str] | None = None) -> dict[str, str]:
-    return {**os.environ, **GIT_IDENTITY, **(extra or {})}
+    path = f"{CARGO_BIN}{os.pathsep}{os.environ['PATH']}"
+    return {**os.environ, "PATH": path, **GIT_IDENTITY, **(extra or {})}
+
+
+def is_rust(project: Path) -> bool:
+    return (project / "backend" / "Cargo.toml").is_file()
+
+
+def script(project: Path, name: str) -> list[str]:
+    if is_rust(project):
+        return ["cargo", "run", "--quiet", "--locked", "--manifest-path", "scripts/Cargo.toml", "--", name]
+    return [sys.executable, f"scripts/{name}.py"]
 
 
 def run(
@@ -49,23 +61,30 @@ def must(command: list[str], cwd: Path, env: dict[str, str] | None = None) -> st
     return done.stdout
 
 
-def copier_copy(source: Path, destination: Path, name: str = "Canary App", ref: str | None = None) -> None:
-    command = ["uvx", "copier", "copy", "--defaults", "--data", f"project_name={name}"]
+def copier_copy(
+    source: Path, destination: Path, name: str = "Canary App", ref: str | None = None, backend: str = "python", proofs: bool = False
+) -> None:
+    command = ["uvx", "copier", "copy", "--defaults", "--data", f"project_name={name}", "--data", f"backend={backend}"]
+    if proofs:
+        command += ["--data", "proofs=true"]
     if ref:
         command += ["--vcs-ref", ref]
     must([*command, str(source), str(destination)], REPO)
 
 
-def generate(destination: Path, install: bool = True) -> Path:
+def generate(destination: Path, install: bool = True, backend: str = "python", proofs: bool = False) -> Path:
     if destination.exists():
         shutil.rmtree(destination)
-    copier_copy(TEMPLATE.parent, destination)
+    copier_copy(TEMPLATE.parent, destination, backend=backend, proofs=proofs)
     must(["git", "init", "-q", "-b", "main"], destination)
     must(["git", "config", "core.hooksPath", ".githooks"], destination)
     if install:
-        must(["uv", "sync", "--locked", "--quiet"], destination / "backend")
+        if is_rust(destination):
+            must(["cargo", "fetch", "--locked", "--quiet"], destination / "backend")
+        else:
+            must(["uv", "sync", "--locked", "--quiet"], destination / "backend")
         must(["pnpm", "install", "--frozen-lockfile", "--silent"], destination / "frontend")
-    must([sys.executable, "scripts/environment.py"], destination)
+    must(script(destination, "environment"), destination)
     must(["git", "add", "-A"], destination)
     must(["git", "commit", "-q", "--no-verify", "-m", "generated"], destination)
     return destination
@@ -96,5 +115,5 @@ def make_stub(folder: Path, verify_exit: int) -> Path:
 def hook(project: Path, name: str, payload: dict[str, object], path_prefix: Path | None = None) -> subprocess.CompletedProcess[str]:
     env = {"CLAUDE_PROJECT_DIR": str(project)}
     if path_prefix:
-        env["PATH"] = f"{path_prefix}{os.pathsep}{os.environ['PATH']}"
+        env["PATH"] = f"{path_prefix}{os.pathsep}{CARGO_BIN}{os.pathsep}{os.environ['PATH']}"
     return run([str(project / ".claude" / "hooks" / name)], project, env, stdin=json.dumps(payload), timeout=300)

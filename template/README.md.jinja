@@ -1,6 +1,6 @@
 # {{ project_name }}
 
-Started from the [overflowstack](https://github.com/{{ template_repository }}) template: a React and TypeScript frontend, a FastAPI backend and Postgres, with checks a coding agent has to pass before its work counts as done.
+Started from the [overflowstack](https://github.com/{{ template_repository }}) template: a React and TypeScript frontend, {% if backend == 'rust' %}a Rust backend (Axum, SQLx){% else %}a FastAPI backend{% endif %} and Postgres, with checks a coding agent has to pass before its work counts as done.
 
 ## Start
 
@@ -39,7 +39,7 @@ A failed browser test prints what the backend logged during that test. In produc
 | Pull request | `make verify`, changed-line coverage, the diff check summary |
 
 - `make verify-fast` needs no database: structure, no-comments, the diff check against `main`, lint, design, types, unit tests, the API contract and the route tree.
-- `make verify` adds database tests, migration tests, API fuzzing, unused-code checks, the production build and browser tests, which also scan the rendered design.
+- `make verify` adds database tests, migration tests, {% if backend == 'rust' %}a check of every SQL query against the schema, {% endif %}API fuzzing, unused-code checks, the production build and browser tests, which also scan the rendered design.
 - `make check name=<check>` runs one check. `make check` lists them.
 - Each run records its result in `.verify/last.json`.
 - Checks run side by side. `VERIFY_JOBS=1 make verify` runs them one at a time, which is easier to read when debugging.
@@ -47,14 +47,36 @@ A failed browser test prints what the backend logged during that test. In produc
 
 The project's rules are not written in a document. Each one is a check, and the failure message says what to do.
 
-Claude Code and Codex share three skills. Use `add-check` to prevent a repeated mistake, `build-feature` to implement a feature, and `review-ui` to inspect a rendered screen. In Codex, type `$` to pick a skill. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
+Claude Code and Codex share {% if proofs %}four{% else %}three{% endif %} skills. Use `add-check` to prevent a repeated mistake, `build-feature` to implement a feature,{% if proofs %} `prove` to prove a business rule for every input,{% endif %} and `review-ui` to inspect a rendered screen. In Codex, type `$` to pick a skill. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
 
+{% if proofs -%}
+## Proofs
+
+The rules in `backend/crates/rules/` are translated to Lean by Hax, and three claims about them are proved for every possible input.
+
+- `backend/crates/rules/proofs/Rules/acceptance/` holds the claims. A person writes and changes them; the diff check refuses any other change.
+- `backend/crates/rules/proofs/Rules/Verification/` holds the proofs. An agent may write these.
+- `backend/crates/rules/proofs/Rules/Extraction/` is the translation. `make proofs` writes it and then checks every claim.
+
+What this means: the claims are proved for Hax's translation of the Rust rules. The translation itself is trusted, and the rest of the app is tested, not proved.
+
+{% endif -%}
 ## Layout
 
 ```
+{% if backend == 'rust' -%}
+backend/crates/api/              the program: start-up, routes of every feature, API description
+backend/crates/shared/           shared code: settings, database, logging, pages
+backend/crates/rules/            pure business rules: no database, web or async
+backend/crates/features/<name>/  routes, schemas, service, tests
+backend/migrations/              SQL migrations, one up and one down file each
+backend/.sqlx/                   saved query details, written by `make queries`
+scripts/                         the checks, a Rust program of its own
+{%- else -%}
 backend/app/core/                shared code: settings, database, logging, pages
 backend/app/features/<name>/     router, schemas, models, service, tests
 backend/migrations/              Alembic migrations, one shared folder
+{%- endif %}
 frontend/src/routes/             one file per address; `__root.tsx` is the header
 frontend/src/features/<name>/    api, hooks, schema, components, tests
 frontend/src/components/         the loading, error and not-found screens every route uses
@@ -69,4 +91,4 @@ frontend/e2e/<name>.spec.ts      browser tests
 
 - Read the "Diff check" section in each pull request summary: it lists new suppressions, skipped or deleted tests, changed checker configuration and new packages. You merge; the agent does not.
 - After adding a GitHub remote, run `bash scripts/github_ruleset.sh` so that `main` requires a pull request and a passing `verify` job. `make doctor` reports whether the rule exists.
-- `copier update` pulls template improvements. Files the template owns (`verify.mk`, `scripts/`, `.claude/`, `.githooks/`, the workflows, `backend/ruff-base.toml`, `frontend/.oxlintrc.base.json`) are replaced; your application code, `Makefile`, `app.json` and lockfiles are left alone. Run `make relock` and `make verify` afterwards.
+- `copier update` pulls template improvements. Files the template owns (`verify.mk`, `scripts/`, `.claude/`, `.githooks/`, the workflows, {% if backend == 'rust' %}`backend/clippy.toml`, `backend/deny.toml`{% else %}`backend/ruff-base.toml`{% endif %}, `frontend/.oxlintrc.base.json`) are replaced; your application code, `Makefile`, `app.json` and lockfiles are left alone. Run `make relock` and `make verify` afterwards.
