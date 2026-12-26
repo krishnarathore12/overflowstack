@@ -18,6 +18,8 @@ make doctor     # confirms the setup is complete
 make verify     # every check
 ```
 
+Then ask the agent for a design system and approve it, before the first feature. `make feature` refuses until you do. See [The design system](#the-design-system).
+
 Copier asks which backend you want: Python (the default) or Rust. For Rust it also asks whether to prove the business rules in Lean. See [The Rust backend](#the-rust-backend).
 
 You need `git`, `make`, [`uv`](https://docs.astral.sh/uv/), Node 26 with `pnpm`, `jq`, `gitleaks`, and Postgres (Docker Compose, or any server at `DATABASE_URL`).
@@ -32,7 +34,7 @@ Later, `uvx copier update` pulls new checks into the project. It needs this repo
 | Backend | Python 3.13, FastAPI, Pydantic 2, SQLAlchemy 2 (typed), psycopg 3, Alembic, structlog, uv |
 | Database | Postgres 17 |
 | Frontend checks | oxlint (type-aware, with accessibility rules), `tsc -b`, Prettier, Vitest, Testing Library, Playwright, knip, ast-grep |
-| Design checks | five ast-grep rules, [impeccable](https://github.com/pbakaus/impeccable)'s detector on the source and on the rendered page |
+| Design checks | twelve ast-grep rules, a check of the design system itself, [impeccable](https://github.com/pbakaus/impeccable)'s detector on the source and on the rendered page |
 | Backend checks | Ruff, mypy strict, import-linter, pytest, pytest-alembic, Schemathesis, deptry |
 | Across both | generated API types (openapi-typescript), a route tree check, a layout check, a no-comments check, a diff check |
 
@@ -75,6 +77,26 @@ With Python, `make verify-fast` runs 16 checks and needs no database. `make veri
 - **Folders are named by feature.** `backend/app/features/notes/` and `frontend/src/features/notes/` hold everything about notes. `make feature name=invoices` creates both sides from the sample.
 - **The agent cannot lower the bar unnoticed.** The diff check compares a change with `main` and fails on new suppressions, skipped or deleted tests, looser limits, edited old migrations and new migrations that delete data. Only a human can accept an exception, with a pull request label.
 
+## The design system
+
+Each project builds its own design system from shadcn components before it builds screens. Screens then use only that, so a change of look happens in one place, and an agent cannot add custom UI to the screen it is editing.
+
+| Layer | Where | What it holds |
+|---|---|---|
+| Tokens | `frontend/src/index.css` | Colours for light and dark, type, radius and shadow. Tailwind's own colours are switched off |
+| Components | `frontend/src/components/ui/` | shadcn components, tuned to the project, and nothing shadcn does not have |
+| Patterns | `frontend/src/components/patterns/` | What the product repeats, made from those components, such as a page header |
+| Screens | `frontend/src/features/`, `frontend/src/routes/` | Arrangement only: flex, grid, gap, padding and width. No colour, font, border, radius or shadow |
+
+The design guide, at `/design` in the running app, shows every component and pattern in each state. Nothing links to it. A check fails when a component or pattern is missing from it, and the browser tests scan it at both widths, in light and dark.
+
+- `make component name="select pagination"` adds components from shadcn. A new component often brings stock copies of ones you already tuned, such as `button`. The command puts yours back and lists what is new.
+- `make design-approved` records in `app.json` that you approved the design system. Until then, `make feature` refuses. `make design-approved stock=1` keeps the plain shadcn look on purpose. Claude Code asks you before running it, and the pull request summary lists the change.
+- Lint rules stop hand-made controls, UI libraries, inline styles and look classes in screens. Their messages say which layer to change instead.
+- A project made before this has no `"design"` value in `app.json`, and is never blocked.
+
+The `design-system` skill covers the judgment: agreeing a direction with you, tuning the components, and showing you pictures before the first screen.
+
 ## When something breaks
 
 Every response carries a request ID. The error screens show it, and the backend logs one line per request under it: route, status, time and number of database queries. `make logs errors=1` or `make logs request=<id>` shows what happened, with library frames cut from the traceback. A failed browser test prints the backend's side of that test, so an agent sees the line that crashed and not only the button that did nothing.
@@ -93,10 +115,11 @@ Claude Code and Codex share these skills in every generated project. Each folder
 |---|---|
 | `add-check` | Turns a correction into a check, and proves it by planting the mistake |
 | `build-feature` | Takes a request from `make feature` to a working screen, including what the sample lacks |
+| `design-system` | Builds the design system with you before the first screen, and puts every later change of look, and every missing component, into it |
 | `review-ui` | Opens pictures of the rendered screens and fixes what no detector sees |
 | `prove` | Only with `proofs=true`: takes a business rule from one sentence to a proof in Lean, and stops with the numbers if the rule is false |
 
-Both agents can select a skill from the request. In Codex, you can also name one directly with `$add-check`, `$build-feature`, or `$review-ui`. A check keeps the skills short and confirms that the commands they mention exist. The edit and end-of-turn hooks are specific to Claude Code. `make setup` also links the skill that ships inside FastAPI for Claude Code.
+Both agents can select a skill from the request. In Codex, you can also name one directly with `$add-check`, `$build-feature`, `$design-system`, or `$review-ui`. A check keeps the skills short and confirms that the commands they mention exist. The edit and end-of-turn hooks are specific to Claude Code. `make setup` also links the skill that ships inside FastAPI for Claude Code.
 
 Two more are worth installing for yourself, in `~/.claude/skills`: [shadcn/ui](https://ui.shadcn.com/docs/skills) and [Supabase's Postgres practices](https://github.com/supabase/agent-skills).
 
@@ -154,6 +177,7 @@ Results for the Rust backend on 26 December 2026, on an Apple M5 against a local
 ## Not tested yet
 
 - The Rust backend on Linux, and its GitHub Actions workflows. Everything above ran on a Mac.
+- The `design-system` skill in a real session.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
 - Dark mode. Nothing in the sample turns it on, so no scan covers it.
 - The GitHub Actions workflows inside a generated project, and `scripts/github_ruleset.sh`. They have never run.
