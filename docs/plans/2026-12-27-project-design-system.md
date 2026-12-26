@@ -1,6 +1,19 @@
 # Plan: a design system for every project
 
-Status: not started, 27 December 2026. The reasons and test results are in [How the frontend will enforce the design system](../reports/2026-12-27-enforcing-the-design-system.md).
+Status: phases 1 to 6 are built on the `design-system` branch, 27 December 2026. Not released. Phase 7 was tried on one new Python project. The reasons are in [How the frontend will enforce the design system](../reports/2026-12-27-enforcing-the-design-system.md).
+
+What changed from the plan:
+
+- **Class names in a screen are written in place.** A review got a look past the first rules by keeping it in a constant. `no-built-class-names` now refuses that, and `no-own-look` looks only at class names, so ordinary words no longer set it off.
+- **A pattern does not have to import a shadcn component.** The rule forced fake imports. Patterns still use no raw control and no UI library, and must be in the guide.
+- **The approved design decides the palette and the font.** The scanner refused a cream background the user had asked for. `detector.ts` leaves out those three rules and keeps the rest.
+- Added after the review: `no-inline-svg`, no class selectors in `index.css`, components named after their file, and a failure when the `design` value is removed from `app.json`.
+- `make component` also runs the type check. shadcn's `calendar` and `sonner` do not pass ours as they come.
+- All parts of `frontend-design` report, even when the first one fails, so no self-test had to move.
+
+The trial used fresh Claude Code sessions. Asked for a look and a page, the first built the design system and stopped for approval. Asked for a page with a status picker and page numbers, it added `select`, `pagination` and `badge` from shadcn, tuned them and used them. A new session, asked for rounder buttons on one page, added a `pill` size to the shared button.
+
+Still open: the self-tests on the Rust backend, an existing project, a trial with Codex, and a release.
 
 ## Goal
 

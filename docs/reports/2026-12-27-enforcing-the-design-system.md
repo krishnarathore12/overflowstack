@@ -2,6 +2,8 @@
 
 27 December 2026
 
+> **Built since.** This is the proposal. [The plan](../plans/2026-12-27-project-design-system.md) lists what changed when it was built.
+
 **The goal.** Each project builds its own design system first, from shadcn components. Every screen then uses only that. When you change the design, the design system changes, and no custom UI appears.
 
 **The answer.** An instruction to the agent is not enough, so checks enforce it. Screens lose the ability to set a look. The only place left to change the design is the design system.
