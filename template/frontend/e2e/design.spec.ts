@@ -20,6 +20,7 @@ async function openGuide(page: Page, theme: string): Promise<void> {
     page.getByRole('heading', { name: 'Design system', level: 1 }),
   ).toBeVisible()
   if (theme === 'dark') {
+    await page.addStyleTag({ content: '* { transition: none !important }' })
     await page.evaluate(() => {
       document.documentElement.classList.add('dark')
     })
