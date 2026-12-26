@@ -84,9 +84,18 @@ CHECKER_CONFIG = (
     "frontend/vitest.config.*",
     "frontend/playwright.config.*",
     "frontend/design-scan.ts",
+    "frontend/detector.ts",
+    "frontend/design-system.ts",
+    "frontend/add-component.ts",
     "frontend/browser-test.ts",
     "frontend/sgconfig.design.yml",
     "frontend/pnpm-workspace.yaml",
+)
+DESIGN_SYSTEM = (
+    "frontend/src/index.css",
+    "frontend/src/components/ui/*",
+    "frontend/src/components/patterns/*",
+    "frontend/src/components/design-guide.tsx",
 )
 ADVICE = (
     "What to do: remove the weakening and fix the cause in the code. "
@@ -258,11 +267,42 @@ def node_packages(text: str) -> set[str]:
     return {*data.get("dependencies", {}), *data.get("devDependencies", {})}
 
 
+def design_value(text: str) -> str:
+    try:
+        settings = json.loads(text) if text.strip() else {}
+    except ValueError:
+        return "unreadable"
+    value = settings.get("design") if isinstance(settings, dict) else None
+    return "not set" if value is None else json.dumps(value)
+
+
+def design_findings(base: str, changes: dict[str, str]) -> list[str]:
+    if "app.json" not in changes:
+        return []
+    old, new = design_value(before(base, "app.json")), design_value(after("app.json"))
+    if old in ("not set", "unreadable") or new != "not set":
+        return []
+    return [
+        f'app.json no longer has "design" (it was {old} on the base branch), which turns the design gate off. '
+        "Put it back. Only the user changes it, with `make design-approved`"
+    ]
+
+
 def notes(base: str, changes: dict[str, str]) -> list[str]:
     listed = []
     config = sorted(p for p in changes if matches(p, CHECKER_CONFIG))
     if config:
         listed.append("checker configuration changed, read these before merging: " + ", ".join(config))
+    design = sorted(p for p in changes if matches(p, DESIGN_SYSTEM))
+    if design:
+        listed.append("design system changed, look at /design in light and dark before merging: " + ", ".join(design))
+    if "app.json" in changes:
+        old, new = design_value(before(base, "app.json")), design_value(after("app.json"))
+        if old != new:
+            listed.append(
+                f"the design approval in app.json changed from {old} to {new}. "
+                "Only the user approves the design system: confirm they did"
+            )
     for path, parse in (("backend/pyproject.toml", python_packages), ("frontend/package.json", node_packages)):
         if path not in changes:
             continue
@@ -290,6 +330,7 @@ def main() -> int:
         *config_findings(base, changes),
         *path_findings(changes),
         *data_loss_findings(changes),
+        *design_findings(base, changes),
     ]
     listed = notes(base, changes)
     short = git("rev-parse", "--short", base).stdout.strip() or base

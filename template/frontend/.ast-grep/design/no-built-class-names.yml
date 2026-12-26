@@ -1,0 +1,123 @@
+id: no-built-class-names
+language: Tsx
+severity: error
+message: "Write the classes here: as text, in cn(), or in a condition that picks between written classes, such as cn('p-2', isOpen && 'hidden'). Classes from a variable, a lookup or another function hide the look from the design checks. For a look that depends on a value, use a variant of a component or a pattern."
+utils:
+  class-value:
+    any:
+      - inside:
+          {
+            kind: jsx_expression,
+            inside:
+              {
+                kind: jsx_attribute,
+                has: { kind: property_identifier, regex: '[cC]lass' },
+              },
+          }
+      - inside:
+          { kind: pair, field: value, has: { field: key, regex: '[cC]lass' } }
+      - inside:
+          {
+            kind: arguments,
+            inside:
+              {
+                kind: call_expression,
+                has: { field: function, regex: '^(cn|clsx)$' },
+              },
+          }
+      - inside: { kind: parenthesized_expression, matches: class-value }
+      - inside: { kind: array, matches: class-value }
+      - inside:
+          { kind: ternary_expression, field: consequence, matches: class-value }
+      - inside:
+          { kind: ternary_expression, field: alternative, matches: class-value }
+      - inside:
+          {
+            kind: binary_expression,
+            field: right,
+            has: { field: operator, regex: '^(&&|\|\||\?\?)$' },
+            matches: class-value,
+          }
+      - inside:
+          {
+            kind: binary_expression,
+            field: left,
+            has: { field: operator, regex: '^(\|\||\?\?)$' },
+            matches: class-value,
+          }
+  written:
+    any:
+      - kind: string
+      - { kind: template_string, not: { has: { kind: template_substitution } } }
+      - {
+          kind: binary_expression,
+          has: { field: operator, regex: '^(&&|\|\||\?\?)$' },
+        }
+      - {
+          kind: call_expression,
+          has: { field: function, regex: '^(cn|clsx)$' },
+        }
+      - { kind: identifier, regex: '^(className|undefined)$' }
+      - kind: parenthesized_expression
+      - kind: ternary_expression
+      - kind: array
+      - kind: object
+      - kind: 'null'
+      - kind: 'false'
+rule:
+  any:
+    - all:
+        - matches: class-value
+        - not: { matches: written }
+        - any:
+            [
+              kind: identifier,
+              kind: member_expression,
+              kind: subscript_expression,
+              kind: call_expression,
+              kind: template_string,
+              kind: binary_expression,
+              kind: await_expression,
+              kind: as_expression,
+              kind: satisfies_expression,
+              kind: non_null_expression,
+              kind: spread_element,
+            ]
+    - any: [kind: spread_element, kind: computed_property_name]
+      inside: { kind: object, stopBy: { kind: object }, matches: class-value }
+    - regex: '^(className|cn|clsx)$'
+      all:
+        - any: [kind: identifier, kind: shorthand_property_identifier_pattern]
+        - any:
+            - inside: { kind: variable_declarator, field: name }
+            - inside:
+                {
+                  kind: object_pattern,
+                  inside: { kind: variable_declarator, field: name },
+                }
+            - inside: { kind: pair_pattern, field: value }
+            - inside: { kind: required_parameter, field: pattern }
+            - inside: { kind: optional_parameter, field: pattern }
+            - inside: { kind: assignment_expression, field: left }
+            - inside: { kind: function_declaration, field: name }
+    - kind: import_specifier
+      regex: '(^|\sas\s)(cn|clsx)$'
+      inside:
+        {
+          kind: import_statement,
+          stopBy: end,
+          not:
+            {
+              has:
+                { field: source, regex: '^[''"](@/lib/utils|cn|clsx)[''"]$' },
+            },
+        }
+files:
+  - src/**/*.tsx
+ignores:
+  - src/lib/highlighter.tsx
+  - src/components/ui/**
+  - src/components/patterns/**
+  - src/components/design-guide.tsx
+  - src/**/*.test.tsx
+  - src/test/**

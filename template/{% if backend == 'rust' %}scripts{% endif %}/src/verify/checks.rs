@@ -120,13 +120,23 @@ impl PackageScripts {
         let mut lines = Vec::new();
         for name in names {
             match self.0["scripts"][name].as_str() {
-                Some(line) => lines.push(line),
+                Some(line) => lines.push(line.to_owned()),
                 None => return owned(&["pnpm", "--silent", name]),
             }
         }
+        if let Some(last) = lines.last_mut() {
+            *last = format!("{last} {paths}");
+        }
+        if lines.len() > 1 {
+            lines = ["status=0".to_owned()]
+                .into_iter()
+                .chain(lines.iter().map(|line| format!("{line} || status=1")))
+                .chain(["exit $status".to_owned()])
+                .collect();
+        }
         shell(&format!(
-            "PATH=\"$PWD/node_modules/.bin:$PATH\"; {} {paths}",
-            lines.join(" && ")
+            "PATH=\"$PWD/node_modules/.bin:$PATH\"; {}",
+            lines.join("; ")
         ))
     }
 }
@@ -319,7 +329,10 @@ fn frontend_checks() -> Vec<Check> {
         frontend_check(
             "frontend-design",
             FAST,
-            scripts.command(&["design-rules", "design-scan"], "src index.html"),
+            scripts.command(
+                &["design-system", "design-rules", "design-scan"],
+                "src index.html",
+            ),
             "Change the design as the message says. Do not hide the finding.",
         ),
         frontend_check(
@@ -367,7 +380,7 @@ fn builtin() -> Vec<Check> {
             root(),
             own(&["structure"]),
             ALWAYS,
-            "Move the file where the message says, or create the missing file.",
+            "Do what each message says: move or create the file it names, or build the design system first.",
         ),
         check(
             "ratchet",

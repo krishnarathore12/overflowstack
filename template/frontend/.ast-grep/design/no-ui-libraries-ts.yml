@@ -1,0 +1,40 @@
+id: no-ui-libraries-ts
+language: TypeScript
+severity: error
+message: "Only the design system may use this. UI libraries and primitives are imported only in src/components/ui, and styles and fonts are loaded only in src/index.css. Use a component from @/components/ui, or add the shadcn one with `make component name=<component>`. Icons come from lucide-react. For a toast, import only `toast` from 'sonner'."
+rule:
+  any:
+    - all:
+        - any:
+            - kind: import_statement
+            - kind: export_statement
+        - has:
+            field: source
+            regex: '^[''"](radix-ui|@radix-ui/.+|class-variance-authority|tailwind-variants|@base-ui/.+|@base-ui-components/.+|@headlessui/.+|@mui/.+|@material-ui/.+|@chakra-ui/.+|@mantine/.+|@ark-ui/.+|@nextui-org/.+|@heroui/.+|react-aria|react-aria-components|@react-aria/.+|antd|react-bootstrap|primereact|@tremor/.+|styled-components|@emotion/.+|@stitches/.+|@vanilla-extract/.+|goober|cmdk|vaul|motion|motion/.+|framer-motion|react-day-picker|embla-carousel-react|react-resizable-panels|@shadcn/.+|react-select|react-icons|react-icons/.+|@heroicons/.+|@tabler/icons-react|@phosphor-icons/.+|@fortawesome/.+|@fontsource.*|.*\.(css|scss|sass|less|styl)(\?\w+)?)[''"]$'
+        - not:
+            has:
+              field: source
+              regex: '(^[''"]|/)index\.css[''"]$'
+    - all:
+        - kind: import_statement
+        - has:
+            field: source
+            regex: '^[''"]sonner[''"]$'
+        - not:
+            regex: '^import\s*\{\s*toast\s*,?\s*\}'
+    - all:
+        - kind: call_expression
+        - has:
+            field: function
+            kind: import
+        - has:
+            field: arguments
+            has:
+              kind: string
+              regex: '^[''"](radix-ui|@radix-ui/.+|class-variance-authority|tailwind-variants|@base-ui/.+|@base-ui-components/.+|@headlessui/.+|@mui/.+|@material-ui/.+|@chakra-ui/.+|@mantine/.+|@ark-ui/.+|@nextui-org/.+|@heroui/.+|react-aria|react-aria-components|@react-aria/.+|antd|react-bootstrap|primereact|@tremor/.+|styled-components|@emotion/.+|@stitches/.+|@vanilla-extract/.+|goober|cmdk|vaul|motion|motion/.+|framer-motion|react-day-picker|embla-carousel-react|react-resizable-panels|@shadcn/.+|react-select|react-icons|react-icons/.+|@heroicons/.+|@tabler/icons-react|@phosphor-icons/.+|@fortawesome/.+|@fontsource.*|.*\.(css|scss|sass|less|styl)(\?\w+)?)[''"]$'
+files:
+  - src/**/*.ts
+ignores:
+  - src/components/ui/**
+  - src/**/*.test.ts
+  - src/test/**

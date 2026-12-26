@@ -10,7 +10,13 @@
       "Edit(**/acceptance/**)",
       "Write(**/acceptance/**)"
     ],
-    "ask": ["Bash(gh pr merge *)"]
+    "ask": [
+      "Bash(gh pr merge *)",
+      "Bash(*design-approved*)",
+      "Bash(*scripts/design.py*)",
+      "Edit(/app.json)",
+      "Write(/app.json)"
+    ]
   },
   "hooks": {
     "SessionStart": [

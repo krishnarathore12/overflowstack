@@ -10,10 +10,10 @@ FRONTEND := cd frontend && pnpm --silent
 
 export API_PORT WEB_PORT
 
-.PHONY: help setup doctor verify-fast verify check fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature format relock secrets
+.PHONY: help setup doctor verify-fast verify check fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature component design-approved format relock secrets
 
 help: ## List the commands
-	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 setup: ## First-time setup: git, dependencies, git hooks, database, API types
 	@bash scripts/setup.sh
@@ -67,6 +67,12 @@ dev: migrate ## Run the API and the frontend dev server together
 
 feature: ## Create a feature on both sides from the sample: make feature name=invoices
 	@$(PY) scripts/new_feature.py "$(name)" $(if $(singular),--singular "$(singular)")
+
+component: ## Add shadcn components to the design system, keeping your changed files: make component name="select pagination"
+	@$(FRONTEND) component $(name)
+
+design-approved: ## The user approves the design system, so screens can be built. stock=1 keeps the plain shadcn look
+	@$(PY) scripts/design.py $(if $(stock),--stock)
 
 format: ## Format every file
 	@$(BACKEND) ruff format .

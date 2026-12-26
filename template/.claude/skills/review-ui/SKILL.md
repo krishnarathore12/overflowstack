@@ -13,6 +13,8 @@ Run `make check name=browser-tests`. Every design scan saves a picture at `front
 
 You need to see it with data, empty, on an error, and at 390 pixels wide. If a state has no picture, add a test that reaches it and calls `expectCleanDesign(page)`. Do not review from the code.
 
+Open the design guide's pictures too, from the test of `/design`, and compare. The screen should look like the same product: the same components, used as the guide shows them.
+
 ## 2. Ask
 
 1. What did the user come here to do? Is that the first thing you notice?
@@ -23,10 +25,16 @@ You need to see it with data, empty, on an error, and at 390 pixels wide. If a s
 6. Does the empty state say what to do next? Does the error say what happened and offer a way on?
 7. Does each button name its action, such as "Send invoice" and not "Submit"?
 8. Does it hold up with a very long name, a hundred rows and a missing value?
+9. For each hand-built piece, is there a shadcn component it replaces? Tabs instead of toggled buttons, a table instead of a grid of divs.
 
 ## 3. Fix
 
-Change the fewest things that answer the questions you failed. Keep the look the project already has, unless the user asked for a new one. Adding a gradient, an icon, an animation or a badge is not a fix for a plain screen. Better order, spacing and wording is.
+Change the fewest things that answer the questions you failed. Keep the look the project already has, unless the user asked for a new one.
+
+- **How something looks**, such as a colour, a corner, a shadow or a size of text: fix it in the design system with the `design-system` skill. Every screen gets the fix.
+- **How things are arranged**: order, grouping, spacing, width and wording. Fix it in the screen.
+
+Adding a gradient, an icon, an animation or a badge is not a fix for a plain screen. Better order, spacing and wording is.
 
 Run the browser tests again and look at the new pictures once.
 

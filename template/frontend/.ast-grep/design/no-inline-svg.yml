@@ -1,0 +1,18 @@
+id: no-inline-svg
+language: Tsx
+severity: error
+message: 'Hand-drawn SVG in a screen. Icons come from lucide-react. For a chart, add the shadcn chart with `make component name=chart`. Anything else is an image file in src/assets, or a pattern in src/components/patterns.'
+rule:
+  any:
+    - kind: jsx_opening_element
+    - kind: jsx_self_closing_element
+  has:
+    field: name
+    regex: '^svg$'
+files:
+  - src/**/*.tsx
+ignores:
+  - src/components/ui/**
+  - src/components/patterns/**
+  - src/**/*.test.tsx
+  - src/test/**

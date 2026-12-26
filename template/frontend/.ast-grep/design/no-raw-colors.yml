@@ -1,7 +1,7 @@
 id: no-raw-colors
 language: Tsx
 severity: error
-message: 'Raw colour. Use a token from src/index.css, such as text-muted-foreground, bg-muted, border-border or text-destructive. If no token fits, add one there for both light and dark.'
+message: 'Raw colour. Colours are tokens in src/index.css. In a screen, take the colour from a component, a variant or a pattern, such as Hint for small muted text. In src/components/ui or patterns, use the token class, such as text-muted-foreground or bg-muted. If no token fits, add one in src/index.css for both light and dark.'
 rule:
   kind: string_fragment
   regex: '(^|[\s:!])(bg|text|border|ring|from|via|to|fill|stroke|outline|shadow|decoration|divide|accent|caret|placeholder)(-[xytrblse])?-((slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}|white|black|\[(#|rgb|hsl|oklch))'

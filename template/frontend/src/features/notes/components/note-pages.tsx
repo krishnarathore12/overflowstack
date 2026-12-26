@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 
+import { Hint } from '@/components/patterns/hint'
 import { Button } from '@/components/ui/button'
 
 type NotePagesProps = {
@@ -24,9 +25,9 @@ export function NotePages({ page, pages }: NotePagesProps) {
           </Link>
         </Button>
       )}
-      <p className="text-muted-foreground">
+      <Hint>
         Page {page} of {pages}
-      </p>
+      </Hint>
       {page < pages && (
         <Button asChild variant="outline">
           <Link

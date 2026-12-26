@@ -12,8 +12,8 @@ use serde_json::Value;
 
 use crate::project::{Outcome, git_text, option, read, root};
 use rules::{
-    CHECKER_CONFIG, CODE_SUFFIXES, HIGHER_IS_WEAKER, HUMAN_OWNED, LOWER_IS_WEAKER, MARKERS,
-    MIGRATIONS, NOT_COUNTED, SNAPSHOT_FLAGS, TEST_DEFINITIONS, TEST_FILES, TURNED_OFF,
+    CHECKER_CONFIG, CODE_SUFFIXES, DESIGN_SYSTEM, HIGHER_IS_WEAKER, HUMAN_OWNED, LOWER_IS_WEAKER,
+    MARKERS, MIGRATIONS, NOT_COUNTED, SNAPSHOT_FLAGS, TEST_DEFINITIONS, TEST_FILES, TURNED_OFF,
 };
 
 const ADVICE: &str = "What to do: remove the weakening and fix the cause in the code. \
@@ -270,18 +270,65 @@ fn node_packages(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn notes(files: &[Versions]) -> Vec<String> {
-    let mut listed = Vec::new();
-    let config: Vec<&str> = files
+fn design_value(text: &str) -> String {
+    if text.trim().is_empty() {
+        return "not set".to_owned();
+    }
+    match serde_json::from_str::<Value>(text) {
+        Ok(settings) => settings
+            .get("design")
+            .map_or_else(|| "not set".to_owned(), Value::to_string),
+        Err(_) => "unreadable".to_owned(),
+    }
+}
+
+fn design_findings(files: &[Versions]) -> Vec<String> {
+    files
+        .iter()
+        .filter(|file| file.path == "app.json")
+        .map(|file| (design_value(&file.old), design_value(&file.new)))
+        .filter(|(old, new)| old != "not set" && old != "unreadable" && new == "not set")
+        .map(|(old, _)| {
+            format!(
+                "app.json no longer has \"design\" (it was {old} on the base branch), which turns the design gate off. \
+                Put it back. Only the user changes it, with `make design-approved`"
+            )
+        })
+        .collect()
+}
+
+fn paths_matching<'a>(files: &'a [Versions], patterns: &[&str]) -> Vec<&'a str> {
+    files
         .iter()
         .map(|file| file.path.as_str())
-        .filter(|path| matches(path, CHECKER_CONFIG))
-        .collect();
+        .filter(|path| matches(path, patterns))
+        .collect()
+}
+
+fn notes(files: &[Versions]) -> Vec<String> {
+    let mut listed = Vec::new();
+    let config = paths_matching(files, CHECKER_CONFIG);
     if !config.is_empty() {
         listed.push(format!(
             "checker configuration changed, read these before merging: {}",
             config.join(", ")
         ));
+    }
+    let design = paths_matching(files, DESIGN_SYSTEM);
+    if !design.is_empty() {
+        listed.push(format!(
+            "design system changed, look at /design in light and dark before merging: {}",
+            design.join(", ")
+        ));
+    }
+    for file in files.iter().filter(|file| file.path == "app.json") {
+        let (old, new) = (design_value(&file.old), design_value(&file.new));
+        if old != new {
+            listed.push(format!(
+                "the design approval in app.json changed from {old} to {new}. \
+                Only the user approves the design system: confirm they did"
+            ));
+        }
     }
     for file in files {
         let packages = match Path::new(&file.path)
@@ -322,6 +369,7 @@ pub fn check(words: &[&str]) -> Outcome {
         config_findings(&files)?,
         path_findings(&changes),
         migrations::data_loss_findings(&changes)?,
+        design_findings(&files),
     ]
     .concat();
     let short = git_text(&["rev-parse", "--short", &base]).trim().to_owned();

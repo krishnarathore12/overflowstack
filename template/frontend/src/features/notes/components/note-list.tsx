@@ -1,7 +1,14 @@
 import { getRouteApi } from '@tanstack/react-router'
 
+import { Row, RowList } from '@/components/patterns/row-list'
 import { RequestId } from '@/components/request-id'
 import { Button } from '@/components/ui/button'
+import {
+  Empty,
+  EmptyContent,
+  EmptyHeader,
+  EmptyTitle,
+} from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 
 import { useNotes } from '../hooks'
@@ -26,19 +33,23 @@ export function NoteList() {
   }
   if (notes.isError) {
     return (
-      <div className="flex flex-col items-start gap-3 border-t py-6">
-        <p role="alert">Could not load notes.</p>
-        <RequestId error={notes.error} />
-        <Button
-          variant="outline"
-          disabled={notes.isFetching}
-          onClick={() => {
-            void notes.refetch()
-          }}
-        >
-          Try again
-        </Button>
-      </div>
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle role="alert">Could not load notes.</EmptyTitle>
+          <RequestId error={notes.error} />
+        </EmptyHeader>
+        <EmptyContent>
+          <Button
+            variant="outline"
+            disabled={notes.isFetching}
+            onClick={() => {
+              void notes.refetch()
+            }}
+          >
+            Try again
+          </Button>
+        </EmptyContent>
+      </Empty>
     )
   }
   if (notes.data.items.length === 0) {
@@ -46,13 +57,11 @@ export function NoteList() {
   }
   return (
     <div className="flex flex-col gap-4" aria-busy={notes.isPlaceholderData}>
-      <ul className="divide-y border-y">
+      <RowList>
         {notes.data.items.map((note) => (
-          <li key={note.id} className="py-3 wrap-anywhere">
-            {note.title}
-          </li>
+          <Row key={note.id}>{note.title}</Row>
         ))}
-      </ul>
+      </RowList>
       <NotePages page={search.page} pages={notes.data.pages} />
     </div>
   )

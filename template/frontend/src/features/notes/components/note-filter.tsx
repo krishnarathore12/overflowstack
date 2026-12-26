@@ -1,8 +1,8 @@
 import { getRouteApi } from '@tanstack/react-router'
 
 import { Button } from '@/components/ui/button'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 
 const route = getRouteApi('/notes')
 
@@ -13,7 +13,6 @@ export function NoteFilter() {
   return (
     <search>
       <form
-        className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault()
           const typed = new FormData(event.currentTarget).get('q')
@@ -22,20 +21,22 @@ export function NoteFilter() {
           })
         }}
       >
-        <Label htmlFor="note-filter">Find notes</Label>
-        <div className="flex gap-2">
-          <Input
-            key={q}
-            id="note-filter"
-            name="q"
-            type="search"
-            maxLength={200}
-            defaultValue={q}
-          />
-          <Button type="submit" variant="outline">
-            Find
-          </Button>
-        </div>
+        <Field>
+          <FieldLabel htmlFor="note-filter">Find notes</FieldLabel>
+          <div className="flex gap-2">
+            <Input
+              key={q}
+              id="note-filter"
+              name="q"
+              type="search"
+              maxLength={200}
+              defaultValue={q}
+            />
+            <Button type="submit" variant="outline">
+              Find
+            </Button>
+          </div>
+        </Field>
       </form>
     </search>
   )

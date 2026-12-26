@@ -1,0 +1,18 @@
+id: no-raw-controls
+language: Tsx
+severity: error
+message: 'Hand-made <$TAG>. Use the shadcn component from @/components/ui instead, such as Button, Input, Select, Textarea, Table, Dialog, Progress, Label, Separator, Collapsible or Field. If the project does not have it yet, add it with `make component name=<component>`, for example `make component name=select`, then style it to match and show it in the design guide.'
+rule:
+  any:
+    - kind: jsx_opening_element
+    - kind: jsx_self_closing_element
+  has:
+    field: name
+    pattern: $TAG
+    regex: '^(button|input|select|option|optgroup|datalist|textarea|table|thead|tbody|tfoot|tr|th|td|caption|dialog|progress|meter|label|hr|details|summary|fieldset|legend)$'
+files:
+  - src/**/*.tsx
+ignores:
+  - src/components/ui/**
+  - src/**/*.test.tsx
+  - src/test/**

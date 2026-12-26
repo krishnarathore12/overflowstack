@@ -1,0 +1,477 @@
+import { Inbox, Plus } from 'lucide-react'
+import { useId } from 'react'
+
+import { AppHeader, AppHeaderLink } from '@/components/patterns/app-header'
+import { Hint } from '@/components/patterns/hint'
+import { PageHeader } from '@/components/patterns/page-header'
+import { Row, RowList } from '@/components/patterns/row-list'
+import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
+
+const colours = [
+  { name: 'Background', swatch: 'h-12 bg-background' },
+  { name: 'Foreground', swatch: 'h-12 bg-foreground' },
+  { name: 'Card', swatch: 'h-12 bg-card' },
+  { name: 'Popover', swatch: 'h-12 bg-popover' },
+  { name: 'Primary', swatch: 'h-12 bg-primary' },
+  { name: 'Primary foreground', swatch: 'h-12 bg-primary-foreground' },
+  { name: 'Secondary', swatch: 'h-12 bg-secondary' },
+  { name: 'Muted', swatch: 'h-12 bg-muted' },
+  { name: 'Muted foreground', swatch: 'h-12 bg-muted-foreground' },
+  { name: 'Accent', swatch: 'h-12 bg-accent' },
+  { name: 'Destructive', swatch: 'h-12 bg-destructive' },
+  { name: 'Border', swatch: 'h-12 bg-border' },
+  { name: 'Input', swatch: 'h-12 bg-input' },
+  { name: 'Ring', swatch: 'h-12 bg-ring' },
+]
+
+const radii = [
+  { name: 'Small', shape: 'size-12 rounded-sm border bg-muted' },
+  { name: 'Medium', shape: 'size-12 rounded-md border bg-muted' },
+  { name: 'Large', shape: 'size-12 rounded-lg border bg-muted' },
+  { name: 'Extra large', shape: 'size-12 rounded-xl border bg-muted' },
+]
+
+const spaces = [
+  { step: '1', bar: 'h-3 w-1 bg-primary' },
+  { step: '2', bar: 'h-3 w-2 bg-primary' },
+  { step: '3', bar: 'h-3 w-3 bg-primary' },
+  { step: '4', bar: 'h-3 w-4 bg-primary' },
+  { step: '6', bar: 'h-3 w-6 bg-primary' },
+  { step: '8', bar: 'h-3 w-8 bg-primary' },
+  { step: '10', bar: 'h-3 w-10 bg-primary' },
+]
+
+const buttonVariants = [
+  { variant: 'default', name: 'Default' },
+  { variant: 'secondary', name: 'Secondary' },
+  { variant: 'outline', name: 'Outline' },
+  { variant: 'ghost', name: 'Ghost' },
+  { variant: 'destructive', name: 'Destructive' },
+  { variant: 'link', name: 'Link' },
+] as const
+
+function Section({
+  title,
+  children,
+}: {
+  title: string
+  children: React.ReactNode
+}) {
+  const id = useId()
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-4">
+      <h2 id={id}>{title}</h2>
+      {children}
+    </section>
+  )
+}
+
+function Example({
+  label,
+  children,
+}: {
+  label: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Hint>{label}</Hint>
+      <div className="flex flex-wrap items-center gap-3">{children}</div>
+    </div>
+  )
+}
+
+function Colours() {
+  return (
+    <Section title="Colours">
+      <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        {colours.map((colour) => (
+          <li key={colour.name} className="flex flex-col gap-2">
+            <div className="overflow-hidden rounded-lg border">
+              <div className={colour.swatch} />
+            </div>
+            <Hint>{colour.name}</Hint>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
+function Type() {
+  return (
+    <Section title="Type">
+      <Hint>
+        The page title uses the level one heading and each section title uses
+        level two.
+      </Hint>
+      <h3>Level three heading</h3>
+      <p>
+        Body text is the default size. It is used for sentences, list rows and
+        messages.
+      </p>
+      <Hint>A hint is small and muted, for a page count or a request ID.</Hint>
+      <p>
+        Code such as <code>make verify</code> uses the monospace font.
+      </p>
+    </Section>
+  )
+}
+
+function SpacingAndRadius() {
+  return (
+    <Section title="Spacing and radius">
+      <Example label="Spacing steps, 4 px each">
+        {spaces.map((space) => (
+          <div key={space.step} className="flex flex-col items-center gap-1">
+            <div className={space.bar} />
+            <Hint>{space.step}</Hint>
+          </div>
+        ))}
+      </Example>
+      <Example label="Corner radius">
+        {radii.map((radius) => (
+          <div key={radius.name} className="flex flex-col items-center gap-1">
+            <div className={radius.shape} />
+            <Hint>{radius.name}</Hint>
+          </div>
+        ))}
+      </Example>
+    </Section>
+  )
+}
+
+function Controls() {
+  return (
+    <Section title="Controls side by side">
+      <Hint>
+        A button, an input and a select of the default size share their height,
+        corners and text size. A browser test measures them.
+      </Hint>
+      <div className="flex gap-2">
+        <Input aria-label="Side by side input" placeholder="Search" />
+        <Button>Save</Button>
+        <Button variant="outline">Cancel</Button>
+      </div>
+    </Section>
+  )
+}
+
+function Buttons() {
+  return (
+    <Section title="Button">
+      <Example label="Variants">
+        {buttonVariants.map(({ variant, name }) => (
+          <Button key={variant} variant={variant}>
+            {name}
+          </Button>
+        ))}
+      </Example>
+      <Example label="Disabled">
+        {buttonVariants.map(({ variant, name }) => (
+          <Button key={variant} variant={variant} disabled>
+            {name}
+          </Button>
+        ))}
+      </Example>
+      <Example label="Invalid">
+        <Button variant="outline" aria-invalid>
+          Pick a file
+        </Button>
+      </Example>
+      <Example label="Sizes">
+        <Button size="xs">Extra small</Button>
+        <Button size="sm">Small</Button>
+        <Button>Default</Button>
+        <Button size="lg">Large</Button>
+        <Button size="icon" aria-label="Add">
+          <Plus />
+        </Button>
+        <Button>
+          <Plus data-icon="inline-start" />
+          With icon
+        </Button>
+      </Example>
+    </Section>
+  )
+}
+
+function Inputs() {
+  return (
+    <Section title="Input">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="guide-input">Default</Label>
+          <Input id="guide-input" placeholder="Placeholder" />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="guide-input-filled">Filled</Label>
+          <Input id="guide-input-filled" defaultValue="Buy milk" />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="guide-input-disabled">Disabled</Label>
+          <Input id="guide-input-disabled" defaultValue="Buy milk" disabled />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="guide-input-invalid">Invalid</Label>
+          <Input id="guide-input-invalid" defaultValue="   " aria-invalid />
+        </div>
+      </div>
+    </Section>
+  )
+}
+
+function Labels() {
+  return (
+    <Section title="Label">
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="guide-label">A label names a control</Label>
+        <Input id="guide-label" />
+      </div>
+    </Section>
+  )
+}
+
+function Fields() {
+  return (
+    <Section title="Field">
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="guide-field">Title</FieldLabel>
+          <Input id="guide-field" />
+          <FieldDescription>Up to 200 characters.</FieldDescription>
+        </Field>
+        <Field data-invalid>
+          <FieldLabel htmlFor="guide-field-invalid">Title</FieldLabel>
+          <Input
+            id="guide-field-invalid"
+            aria-invalid
+            aria-describedby="guide-field-error"
+          />
+          <FieldError id="guide-field-error">Title is required</FieldError>
+        </Field>
+        <Field data-disabled>
+          <FieldLabel htmlFor="guide-field-disabled">Title</FieldLabel>
+          <Input id="guide-field-disabled" disabled />
+          <FieldDescription>Saving is turned off.</FieldDescription>
+        </Field>
+        <FieldSet>
+          <FieldLegend>Address</FieldLegend>
+          <FieldDescription>Where the order goes.</FieldDescription>
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="guide-street">Street</FieldLabel>
+              <Input id="guide-street" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="guide-city">City</FieldLabel>
+              <Input id="guide-city" />
+            </Field>
+          </FieldGroup>
+        </FieldSet>
+      </FieldGroup>
+    </Section>
+  )
+}
+
+function Cards() {
+  return (
+    <Section title="Card">
+      <Card>
+        <CardHeader>
+          <CardTitle>Monthly plan</CardTitle>
+          <CardDescription>Billed on the first of each month.</CardDescription>
+          <CardAction>
+            <Button variant="outline" size="sm">
+              Change
+            </Button>
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          <p>Three people can use this plan.</p>
+        </CardContent>
+        <CardFooter>
+          <Button>Upgrade</Button>
+        </CardFooter>
+      </Card>
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>Small card</CardTitle>
+          <CardDescription>Less space inside.</CardDescription>
+        </CardHeader>
+      </Card>
+    </Section>
+  )
+}
+
+function Separators() {
+  return (
+    <Section title="Separator">
+      <Example label="Horizontal">
+        <Separator />
+      </Example>
+      <Example label="Vertical">
+        <div className="flex h-5 items-center gap-3">
+          <p>Profile</p>
+          <Separator orientation="vertical" />
+          <p>Settings</p>
+        </div>
+      </Example>
+    </Section>
+  )
+}
+
+function Skeletons() {
+  return (
+    <Section title="Skeleton">
+      <Example label="Loading">
+        <div className="flex w-full flex-col gap-3">
+          <Skeleton className="h-4 w-2/3" />
+          <Skeleton className="h-4 w-1/2" />
+          <Skeleton className="h-4 w-3/5" />
+        </div>
+      </Example>
+    </Section>
+  )
+}
+
+function Empties() {
+  return (
+    <Section title="Empty">
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Inbox />
+          </EmptyMedia>
+          <EmptyTitle>Nothing here yet</EmptyTitle>
+          <EmptyDescription>
+            Add the first item to get started.
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline">Add an item</Button>
+        </EmptyContent>
+      </Empty>
+    </Section>
+  )
+}
+
+function AppHeaders() {
+  return (
+    <Section title="App header">
+      <AppHeader name="App name">
+        <AppHeaderLink to="/design">Current page</AppHeaderLink>
+        <AppHeaderLink to="/">Other page</AppHeaderLink>
+      </AppHeader>
+    </Section>
+  )
+}
+
+function RowLists() {
+  return (
+    <Section title="Row list">
+      <RowList>
+        <Row>Buy milk</Row>
+        <Row>Call the plumber about the kitchen sink</Row>
+        <Row>{'a'.repeat(120)}</Row>
+      </RowList>
+    </Section>
+  )
+}
+
+function PageHeaders() {
+  return (
+    <Section title="Page header">
+      <Example label="Title only">
+        <PageHeader title="Invoices" />
+      </Example>
+      <Example label="With a description and actions">
+        <PageHeader
+          title="Invoices"
+          description="Sent in the last 30 days."
+          actions={
+            <>
+              <Button variant="outline">Export</Button>
+              <Button>New invoice</Button>
+            </>
+          }
+        />
+      </Example>
+      <Example label="Long title">
+        <PageHeader
+          title={'a'.repeat(80)}
+          description="The title wraps and the actions move below it."
+          actions={<Button>New invoice</Button>}
+        />
+      </Example>
+    </Section>
+  )
+}
+
+function Hints() {
+  return (
+    <Section title="Hint">
+      <Hint>Page 2 of 3</Hint>
+      <Hint className="wrap-anywhere">
+        Request ID: <code>4b8f0c2e9d6a4f7e8c1b2a3d4e5f6a7b</code>
+      </Hint>
+    </Section>
+  )
+}
+
+export function DesignGuide() {
+  return (
+    <div className="flex flex-col gap-12">
+      <PageHeader
+        title="Design system"
+        description="Every screen is made from these colours, components and patterns. Change the look here, not in a screen."
+      />
+      <Colours />
+      <Type />
+      <SpacingAndRadius />
+      <Controls />
+      <Buttons />
+      <Inputs />
+      <Labels />
+      <Fields />
+      <Cards />
+      <Separators />
+      <Skeletons />
+      <Empties />
+      <AppHeaders />
+      <PageHeaders />
+      <RowLists />
+      <Hints />
+    </div>
+  )
+}
