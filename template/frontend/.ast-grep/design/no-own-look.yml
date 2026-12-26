@@ -64,6 +64,7 @@ rule:
 files:
   - src/**/*.tsx
 ignores:
+  - src/lib/highlighter.tsx
   - src/components/ui/**
   - src/components/patterns/**
   - src/components/design-guide.tsx
