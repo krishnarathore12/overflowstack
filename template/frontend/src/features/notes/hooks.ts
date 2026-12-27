@@ -22,6 +22,9 @@ export function useCreateNote() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: createNote,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: notesKey }),
+    onSuccess: async () => {
+      await queryClient.cancelQueries({ queryKey: notesKey })
+      await queryClient.invalidateQueries({ queryKey: notesKey })
+    },
   })
 }

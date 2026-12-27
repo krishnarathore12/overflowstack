@@ -34,7 +34,7 @@ If it refuses because the project has no design system yet, use the `design-syst
 
 ## What the sample does not show
 
-- **Edit and delete.** Confirm a delete, or offer undo. After each change, invalidate the same query key the list uses.
+- **Edit and delete.** Confirm a delete, or offer undo. After each change, cancel and then invalidate the query key the list uses, as `useCreateNote` does. Without the cancel, a list that is still loading keeps its old answer.
 - **A page for one item.** Add `frontend/src/routes/<plural>_.$id.tsx`, then run `make routes`. When the error is an `ApiError` with status 404, return `<NotFoundScreen />`.
 - **Links between features.** Backend features cannot {% if backend == 'rust' %}use each other. Point at the other table in the migration with `REFERENCES`, and pass ids between services. If two features need the same code, move it to `backend/crates/shared`{% else %}import each other. Point at the other table by name, `ForeignKey("customers.id")`, and pass ids between services. If two features need the same code, move it to `app/core`{% endif %}.
 - **On the frontend**, import another feature only from `@/features/<name>`.
