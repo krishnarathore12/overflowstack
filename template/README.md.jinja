@@ -45,12 +45,25 @@ Screens in `frontend/src/features/` and `frontend/src/routes/` only arrange thes
 The design guide at `/design` shows every component and pattern in each state. Nothing links to it. A check fails when something is missing from it, and the browser tests scan it in light and dark.
 
 ```bash
+make looks fonts="geist mona-sans"        # try fonts, colours and corners in the running app
+make looks pick="Cobalt, Mona Sans, Square"   # keep one mix
 make component name="select pagination"   # add shadcn components, keeping the ones you tuned
 make design-approved                      # record that you approved the design system
 make design-approved stock=1              # keep the plain shadcn look on purpose
 ```
 
 `app.json` holds the result in `"design"`. Claude Code asks you before it records an approval, and the pull request summary lists the change.
+
+## New screens
+
+A new page starts with its purpose, then the real screen with made-up data. You approve that before the agent builds the database and API.
+
+```bash
+make screen name=refunds            # pictures of the screen with data, empty and failed, on a desktop and a phone
+make screen-approved name=refunds   # you approved it: keep those pictures in design/refunds/, beside the brief
+```
+
+The made-up data is in the feature's `sample.ts`. `make verify` fails until the screen uses the real API and that file is gone. When the page is finished, the `review-ui` skill compares it with the pictures you approved.
 
 ## How the checks work
 
@@ -72,7 +85,7 @@ make design-approved stock=1              # keep the plain shadcn look on purpos
 
 The project's rules are not written in a document. Each one is a check, and the failure message says what to do.
 
-Claude Code and Codex share {% if proofs %}five{% else %}four{% endif %} skills. Use `add-check` to prevent a repeated mistake, `build-feature` to implement a feature, `design-system` to build or change the look,{% if proofs %} `prove` to prove a business rule for every input,{% endif %} and `review-ui` to inspect a rendered screen. In Codex, type `$` to pick a skill. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
+Claude Code and Codex share {% if proofs %}six{% else %}five{% endif %} skills. Use `add-check` to prevent a repeated mistake, `build-feature` to implement a feature, `design-system` to build or change the look, `product-ux` to decide what a page is for,{% if proofs %} `prove` to prove a business rule for every input,{% endif %} and `review-ui` to inspect a rendered screen. In Codex, type `$` to pick a skill. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
 
 {% if proofs -%}
 ## Proofs
@@ -109,6 +122,7 @@ frontend/src/components/ui/        shadcn/ui components, tuned to this project
 frontend/src/components/patterns/  what the product repeats, such as the page header
 frontend/src/lib/                  shared helpers and the generated API client
 frontend/e2e/<name>.spec.ts        browser tests
+design/<name>/                     what a page is for, and pictures of the screen you approved
 ```
 
 `make feature name=invoices` creates a feature on both sides from the sample `notes` feature.

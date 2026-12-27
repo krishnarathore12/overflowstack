@@ -325,6 +325,13 @@ DESIGN_SYSTEM_CANARIES = [
 ]
 
 SHARED_CANARIES = [
+    Canary("made-up data left behind a screen", "no-sample-data", create(NOTES_FRONTEND / "sample.ts", "export const notes = []\n"), "still feeds made-up data"),
+    Canary(
+        "button in the guide that says it opens something and does not",
+        "browser-tests",
+        replace(COMPONENTS / "design-guide.tsx", "        <Button>Save</Button>\n", '        <Button aria-haspopup="dialog">Save</Button>\n'),
+        "but nothing opened",
+    ),
     Canary(
         "form accepts a title the API refuses",
         "frontend-tests",
@@ -861,7 +868,7 @@ def project_path(args: argparse.Namespace) -> Path:
 
 def command_generate(args: argparse.Namespace) -> int:
     project = generate(project_path(args), backend=args.backend, proofs=args.proofs)
-    for name in ("add-check", "build-feature", "design-system", "review-ui", *(["prove"] if args.proofs else [])):
+    for name in ("add-check", "build-feature", "design-system", "product-ux", "review-ui", *(["prove"] if args.proofs else [])):
         codex = project / ".agents" / "skills" / name / "SKILL.md"
         claude = project / ".claude" / "skills" / name / "SKILL.md"
         if not codex.is_file() or not codex.samefile(claude):
@@ -1299,6 +1306,180 @@ def command_design(args: argparse.Namespace) -> int:
     return 0 if all(results) else 1
 
 
+OFFLINE = {"npm_config_registry": "http://127.0.0.1:9", "pnpm_config_registry": "http://127.0.0.1:9"}
+LOOKS = Path("frontend/.looks")
+COLOUR = re.compile(r"--([\w-]+):\s*([^;]+);")
+GREY = re.compile(r"oklch\((\S+) 0 0\)")
+
+
+def tinted(project: Path, hue: int) -> dict[str, dict[str, str]]:
+    css = (project / STYLES).read_text()
+    light, dark = (dict(COLOUR.findall(css.split(f"\n{opener} {{", 1)[1].split("}", 1)[0])) for opener in (":root", ".dark"))
+    return {
+        mode: {name: GREY.sub(rf"oklch(\1 0.01 {hue})", value) for name, value in colours.items() if name in dark}
+        for mode, colours in (("light", light), ("dark", dark))
+    }
+
+
+def offer(project: Path, palettes: dict[str, dict[str, dict[str, str]]]) -> None:
+    create(LOOKS / "palettes.json", json.dumps(palettes))(project)
+
+
+def command_looks(args: argparse.Namespace) -> int:
+    project = project_path(args)
+    reset(project)
+    shutil.rmtree(project / LOOKS, ignore_errors=True)
+    results = []
+    bar = project / LOOKS / "bar"
+
+    def refused(label: str, words: list[str], reason: str, env: dict[str, str] | None = None) -> None:
+        had = sorted(path.name for path in bar.glob("*"))
+        done = run(["make", "looks", *words], project, env=env)
+        same = had == sorted(path.name for path in bar.glob("*")) and not changed_files(project)
+        results.append(expect(done.returncode != 0 and reason in done.stdout and same, label, done.stdout + done.stderr))
+
+    cobalt, forest = tinted(project, 262), tinted(project, 160)
+    refused("make looks with nothing to choose explains itself", [], "Nothing to choose from yet")
+    offer(project, {"Pale": {**cobalt, "light": {**cobalt["light"], "muted-foreground": "oklch(0.7 0.01 262)"}}})
+    refused("a palette with text that is hard to read is refused", [], "Pale, light: muted-foreground on background is hard to read")
+    offer(project, {"Gap": {**cobalt, "dark": {name: value for name, value in cobalt["dark"].items() if name != "secondary"}}})
+    refused("a palette that leaves out a colour is refused", [], "Gap has no dark value for secondary")
+    offer(project, {"Cobalt": cobalt, "Forest": forest})
+    refused("a font without the rupee sign is refused", ["fonts=golos-text", "chars=₹"], "Golos Text cannot write ₹")
+    refused("a font whose numbers do not line up is refused", ["fonts=albert-sans"], "Albert Sans has numbers of different widths")
+    refused("a font that does not exist is refused", ["fonts=nosuchfontx"], "no variable font called 'nosuchfontx'")
+
+    done = run(["make", "looks", "fonts=geist mona-sans", "chars=₹"], project)
+    results.append(expect(done.returncode == 0 and (bar / "bar.js").is_file() and not changed_files(project), "two palettes and two fonts are offered in the bar, and git sees no change", done.stdout + done.stderr))
+    refused("offline, new fonts give a clear message and the old options stay", ["fonts=inter"], "Could not reach the package registry", OFFLINE)
+    refused("a pick that was not offered is refused", ["pick=Cobalt, Arial"], "'Arial' is not one of the choices")
+    built = run(["pnpm", "build"], project / "frontend")
+    leaked = [path.name for path in (project / "frontend/dist").rglob("*") if path.is_file() and b"/@looks/" in path.read_bytes()]
+    results.append(expect(built.returncode == 0 and not leaked, "nothing of the bar reaches the finished build", ", ".join(leaked) or built.stdout))
+
+    refused("a pick that leaves out the font is refused", ["pick=Cobalt, Square"], "Also name the font")
+    done = run(["make", "screen", "name=notes"], project)
+    results.append(expect(done.returncode != 0 and "A look is still being chosen" in done.stdout, "no picture of a screen is taken while the bar is up", done.stdout + done.stderr))
+    kept_bar = project / "frontend/.looks-kept"
+    shutil.copytree(project / LOOKS, kept_bar)
+    done = run(["make", "looks", "pick=none"], project)
+    results.append(expect(done.returncode == 0 and not (project / LOOKS).exists() and not [path for path in changed_files(project) if ".looks-kept" not in path], "make looks pick=none keeps the old look and removes the bar", done.stdout + done.stderr))
+    kept_bar.rename(project / LOOKS)
+
+    webfont = '@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap");\n'
+    customised = (project / STYLES).read_text().replace("\n@custom-variant", webfont + "\n@custom-variant", 1)
+    customised = customised.replace("    --primary: oklch(0.205 0 0);\n", "    /* --primary: #111; */\n    --primary: oklch(0.205 0 0);\n", 1)
+    (project / STYLES).write_text(customised)
+    done = run(["make", "looks", "pick=Cobalt, Mona Sans, Square"], project)
+    css = (project / STYLES).read_text()
+    manifest = (project / "frontend/package.json").read_text()
+    written = all(text in css for text in ("'Mona Sans Variable'", "--radius: 0.125rem;", f"--foreground: {cobalt['light']['foreground']};", f"--foreground: {cobalt['dark']['foreground']};"))
+    results.append(expect(done.returncode == 0 and written and "mona-sans" in manifest and "geist" not in css + manifest, "make looks pick= writes the colours, font and corners and swaps the font package", done.stdout + done.stderr))
+    untouched = webfont in css and "/* --primary: #111; */" in css and f"\n    --primary: {cobalt['light']['primary']};" in css
+    results.append(expect(untouched, "a web font address and a commented-out colour in index.css stay whole", css[:900]))
+    (project / STYLES).write_text(css.replace(webfont, "").replace("    /* --primary: #111; */\n", ""))
+    results.append(expect(not (project / LOOKS).exists(), "the bar and the other options are gone"))
+    done = run(["make", "check", "name=frontend-design,frontend-format,frontend-types,frontend-unused"], project)
+    results.append(expect(done.returncode == 0, "the project passes its design, format, type and unused-package checks with the new look", done.stdout + done.stderr))
+    done = guide_scan(project)
+    results.append(expect(done.returncode == 0, "the design guide passes the rendered scan with the new look", done.stdout + done.stderr))
+    reset(project)
+    must(["pnpm", "install", "--frozen-lockfile", "--silent"], project / "frontend")
+    print(f"\n{sum(results)} of {len(results)} behaviours of make looks confirmed")
+    return 0 if all(results) else 1
+
+
+INVOICES = NOTES_FRONTEND.parent / "invoices"
+INVOICE_SAMPLE = """import type { Invoice, InvoicePage } from './schema'
+
+const invoices: Invoice[] = [
+  { id: 1, title: 'Lamp', created_at: '2026-12-01T09:00:00Z' },
+  {
+    id: 2,
+    title: `Table for ${'a very long name '.repeat(8)}`.trim(),
+    created_at: '2026-12-02T09:00:00Z',
+  },
+]
+
+globalThis.addEventListener('hashchange', () => {
+  globalThis.location.reload()
+})
+
+export function listInvoices(): Promise<InvoicePage> {
+  const state = globalThis.location.hash
+  if (state === '#error') {
+    return Promise.reject(new Error('Made up'))
+  }
+  const items = state === '#empty' ? [] : invoices
+  return Promise.resolve({ items, pages: items.length > 0 ? 1 : 0 })
+}
+"""
+
+
+def command_screens(args: argparse.Namespace) -> int:
+    project = project_path(args)
+    reset(project)
+    results = []
+    kept = project / "design/invoices"
+    names = sorted(f"{state}-{size}.png" for state in ("data", "empty", "error") for size in ("desktop", "phone"))
+
+    def saved(folder: Path) -> list[str]:
+        return sorted(path.name for path in folder.glob("*.png") if path.read_bytes().startswith(b"\x89PNG"))
+
+    must(["make", "design-approved", "stock=1"], project)
+    must(["make", "feature", "name=invoices"], project)
+    replace("frontend/src/routes/__root.tsx", "      </AppHeader>\n", '        <AppHeaderLink to="/invoices">Invoices</AppHeaderLink>\n      </AppHeader>\n')(project)
+    if is_rust(project):
+        must(["make", "queries"], project)
+    must(["make", "api-types"], project)
+    done = run(["make", "screen-approved", "name=invoices"], project)
+    results.append(expect(done.returncode != 0 and "sample.ts is missing" in done.stdout and not kept.exists(), "make screen-approved refuses a screen without made-up data", done.stdout + done.stderr))
+
+    hooks = project / INVOICES / "hooks.ts"
+    real = hooks.read_text()
+    faked = replace_once(real, "import { createInvoice, listInvoices } from './api'\n", "import { createInvoice } from './api'\nimport { listInvoices } from './sample'\n", hooks)
+    hooks.write_text(replace_once(faked, "() => listInvoices(search)", "listInvoices", hooks))
+    sample = project / INVOICES / "sample.ts"
+    sample.write_text(INVOICE_SAMPLE)
+    tests = project / INVOICES / "invoices.test.tsx"
+    copied = tests.read_text()
+    tests.write_text(
+        "import { screen } from '@testing-library/react'\nimport { expect, test } from 'vitest'\n\nimport { renderPage } from '@/test/render'\n\n"
+        "test('lists the invoices', async () => {\n  renderPage('/invoices')\n\n  expect(await screen.findByText('Lamp')).toBeVisible()\n})\n"
+    )
+    create("design/invoices.design/one.html", "<p>A layout</p>\n")(project)
+    create("design/invoices/brief.md", "# Invoices\n")(project)
+    done = run(["make", "verify-fast"], project)
+    results.append(expect(done.returncode == 0, "the quick checks pass with made-up data, so an agent can stop and ask", done.stdout + done.stderr))
+    done = run(["make", "check", "name=no-sample-data"], project)
+    results.append(expect(done.returncode != 0 and "still feeds made-up data" in done.stdout, "make verify fails while made-up data is left", done.stdout + done.stderr))
+    done = run(["make", "screen", "name=invoices"], project)
+    results.append(expect(done.returncode == 0 and saved(project / "frontend/test-results/screens/invoices") == names and not saved(kept), "make screen takes six pictures and approves nothing", done.stdout + done.stderr))
+    done = run(["make", "screen-approved", "name=invoices"], project)
+    results.append(expect(done.returncode == 0 and saved(kept) == names, "make screen-approved keeps six pictures beside the brief", done.stdout + done.stderr))
+    listed = changed_files(project)
+    results.append(expect("design/invoices/brief.md" in listed and "design/invoices/data-phone.png" in listed and not [path for path in listed if ".design/" in path], "git keeps the brief and the pictures and ignores the canvas", "\n".join(listed)))
+    done = run(["make", "check", "name=ratchet"], project)
+    report = (project / ".verify/ratchet.txt").read_text()
+    results.append(expect(done.returncode == 0 and "pictures of approved screens changed" in report and "design/invoices/data-phone.png" in report, "the pull request summary lists the approved pictures", report))
+    before = {name: (kept / name).read_bytes() for name in names}
+    sample.write_text(INVOICE_SAMPLE.replace("state === '#empty' ? [] : invoices", "invoices"))
+    done = run(["make", "screen-approved", "name=invoices"], project)
+    results.append(expect(done.returncode != 0 and "says the same as the data one" in done.stdout and before == {name: (kept / name).read_bytes() for name in names}, "made-up data that ignores #empty is refused and the kept pictures stay", done.stdout + done.stderr))
+
+    sample.unlink()
+    hooks.write_text(real)
+    tests.write_text(copied)
+    if not is_rust(project):
+        must(["make", "migration", "m=add invoices"], project)
+    done = run(["make", "verify"], project)
+    results.append(expect(done.returncode == 0, "every check passes once the screen uses the real API", done.stdout[-5000:] + done.stderr))
+    reset(project)
+    shutil.rmtree(project / "design", ignore_errors=True)
+    print(f"\n{sum(results)} of {len(results)} screen-first behaviours confirmed")
+    return 0 if all(results) else 1
+
+
 def fast_run(project: Path) -> tuple[int, float, str]:
     started = time.monotonic()
     done = run(["make", "verify-fast"], project)
@@ -1498,7 +1679,7 @@ def command_isolation(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Self-tests for the overflowstack template.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design), ("gates", command_gates), ("features", command_features)):
+    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design), ("looks", command_looks), ("screens", command_screens), ("gates", command_gates), ("features", command_features)):
         sub = commands.add_parser(name)
         sub.add_argument("project")
         sub.set_defaults(handler=handler)

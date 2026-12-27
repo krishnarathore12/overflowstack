@@ -383,6 +383,14 @@ fn builtin() -> Vec<Check> {
             "Do what each message says: move or create the file it names, or build the design system first.",
         ),
         check(
+            "no-sample-data",
+            FULL,
+            root(),
+            own(&["sample-data"]),
+            ALWAYS,
+            "Finish the feature: real data in place of the made-up data. If the user has not approved the screen yet, say so.",
+        ),
+        check(
             "ratchet",
             FAST,
             root(),

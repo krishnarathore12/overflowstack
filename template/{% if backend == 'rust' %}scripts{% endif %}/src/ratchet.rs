@@ -13,8 +13,8 @@ use serde_json::Value;
 
 use crate::project::{Outcome, git_text, home, option, read};
 use rules::{
-    CHECKER_CONFIG, CODE_SUFFIXES, DESIGN_SYSTEM, HIGHER_IS_WEAKER, HUMAN_OWNED, LINT_OFF,
-    LOWER_IS_WEAKER, MARKERS, MIGRATIONS, NOT_COUNTED, SNAPSHOT_FLAGS, TEST_DEFINITIONS,
+    APPROVED_SCREENS, CHECKER_CONFIG, CODE_SUFFIXES, DESIGN_SYSTEM, HIGHER_IS_WEAKER, HUMAN_OWNED,
+    LINT_OFF, LOWER_IS_WEAKER, MARKERS, MIGRATIONS, NOT_COUNTED, SNAPSHOT_FLAGS, TEST_DEFINITIONS,
     TEST_FILES, TURNED_OFF,
 };
 
@@ -399,6 +399,13 @@ fn notes(files: &[Versions]) -> Vec<String> {
         listed.push(format!(
             "design system changed, look at /design in light and dark before merging: {}",
             design.join(", ")
+        ));
+    }
+    let approved = paths_matching(files, APPROVED_SCREENS);
+    if !approved.is_empty() {
+        listed.push(format!(
+            "pictures of approved screens changed. Only the user approves a screen: confirm they did: {}",
+            approved.join(", ")
         ));
     }
     for file in files.iter().filter(|file| file.path == "app.json") {

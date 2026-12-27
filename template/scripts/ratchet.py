@@ -98,6 +98,8 @@ CHECKER_CONFIG = (
     "frontend/detector.ts",
     "frontend/design-system.ts",
     "frontend/add-component.ts",
+    "frontend/looks.ts",
+    "frontend/screen-approved.ts",
     "frontend/browser-test.ts",
     "frontend/sgconfig.design.yml",
     "frontend/pnpm-workspace.yaml",
@@ -108,6 +110,7 @@ DESIGN_SYSTEM = (
     "frontend/src/components/patterns/*",
     "frontend/src/components/design-guide.tsx",
 )
+APPROVED_SCREENS = ("design/*/*.png",)
 ADVICE = (
     "What to do: remove the weakening and fix the cause in the code. "
     "If a test or a check is itself wrong, stop and tell the user. "
@@ -390,6 +393,11 @@ def notes(base: str, changes: dict[str, str]) -> list[str]:
     design = sorted(p for p in changes if matches(p, DESIGN_SYSTEM))
     if design:
         listed.append("design system changed, look at /design in light and dark before merging: " + ", ".join(design))
+    approved = sorted(p for p in changes if matches(p, APPROVED_SCREENS))
+    if approved:
+        listed.append(
+            "pictures of approved screens changed. Only the user approves a screen: confirm they did: " + ", ".join(approved)
+        )
     if "app.json" in changes:
         old, new = design_value(before(base, "app.json")), design_value(after("app.json"))
         if old != new:

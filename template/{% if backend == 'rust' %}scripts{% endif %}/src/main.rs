@@ -15,6 +15,7 @@ mod proofs;
 mod queries;
 mod ratchet;
 mod routes;
+mod sample_data;
 mod structure;
 mod verify;
 
@@ -22,7 +23,7 @@ use std::env;
 use std::process::ExitCode;
 
 const USAGE: &str = "Commands: contract, db, design-approved, dev, doctor, e2e, environment, feature, fuzz, imports, logs, \
-    migration-report, proofs, queries, ratchet, routes, structure, verify. `make help` lists the ones to use.";
+    migration-report, proofs, queries, ratchet, routes, sample-data, structure, verify. `make help` lists the ones to use.";
 
 fn main() -> ExitCode {
     let given: Vec<String> = env::args().skip(1).collect();
@@ -44,6 +45,7 @@ fn main() -> ExitCode {
         ["queries", rest @ ..] => queries::run(rest),
         ["ratchet", rest @ ..] => ratchet::check(rest),
         ["routes"] => routes::check(),
+        ["sample-data"] => sample_data::check(),
         ["structure"] => structure::check(),
         ["verify", rest @ ..] => verify::command(rest),
         _ => {

@@ -7,17 +7,43 @@ description: Build a new feature end to end, from the request to a working scree
 
 `make feature` copies the notes sample. The sample only lists and creates things with a title, so most of the work is making the copy describe the real thing.
 
-## 1. Say what it must do
+## 1. Say what it is for
 
-Before any code, write the names of the browser tests, one per thing the user must be able to do, plus one for what must be refused. Show them in your first message. If the request leaves open something that changes the stored data, ask now. Otherwise choose and say what you chose.
+If `app.json` has `"design": "none"`, use the `design-system` skill first, wait for the user's approval, and come back.
+
+Use the `product-ux` skill. It saves a brief in `design/<plural>/brief.md`, with the names of the browser tests, and stops for the user's approval. If the user says to skip the brief, show only the names of the tests, one per thing the user must be able to do, plus one for what must be refused.
 
 ## 2. Create it
 
 Run `make feature name=<plural>`, with `_` between words, such as `line_items`. It prints the singular it worked out; if that is wrong, undo and run it again with `singular=<one>`. Words the code already uses, such as `returns`, are refused: pick a more exact name.
 
-If it refuses because the project has no design system yet, use the `design-system` skill, wait for the user's approval, and come back.
+Then run {% if backend == 'rust' %}`make queries` and {% endif %}`make api-types`, and link to the page in the header, in `frontend/src/routes/__root.tsx`. Leave the rest of the backend as it was copied until the user has approved the screen.
 
-## 3. Make it real, in this order
+## 3. Show the screen first, with made-up data
+
+1. **Layouts, only in Sutra.** You are in Sutra when `SUTRA_PANEL_HANDLE` is set or you have its tools. Draw two or three layouts as screens of one design, `design/<plural>.design`, which git ignores, and let the user pick. Run `pnpm --dir frontend build`, then copy `dist/assets/*.css` and the fonts into the design, with `/assets/` removed from the addresses in the CSS. Copy the markup of buttons and other parts from the rendered `/design` page. Use inline styles for layout only. Anywhere else, draw nothing: if there is a real choice, describe the layouts in a few lines and ask.
+2. **Made-up data.** Put the types, the data and the functions of `api.ts` in one file, `frontend/src/features/<plural>/sample.ts`, and import them from there in `hooks.ts` and the components. Include one very long name.
+
+   ```ts
+   export type Refund = { id: number; customer: string; amount: string }
+
+   globalThis.addEventListener('hashchange', () => globalThis.location.reload())
+
+   export function listRefunds(): Promise<{ items: Refund[]; pages: number }> {
+     const state = globalThis.location.hash
+     if (state === '#error') return Promise.reject(new Error('Made up'))
+     const items = state === '#empty' ? [] : refunds
+     return Promise.resolve({ items, pages: items.length > 0 ? 1 : 0 })
+   }
+   ```
+
+3. **Screen.** Before writing it, list the components it needs and compare them with `frontend/src/components/ui/` and `frontend/src/components/patterns/`. Prefer a shadcn component to building one, such as tabs to toggled buttons. Add the missing ones with the `design-system` skill first. Keep filters and page numbers in the address, through the route's search schema. Change the copied unit tests to match. The copied browser test can wait. Until the real data is in, `make check name=browser-tests` fails on that one test, but it still saves the pictures of the design guide.
+4. **Look.** Run `make screen name=<plural>`, open its six pictures, and fix what is wrong. Then walk through the page as section 4 of the `product-ux` skill says.
+5. **Ask.** Run `make verify-fast`, start `make dev-web`, and ask the user to open `/<plural>`, `/<plural>#empty` and `/<plural>#error`. Do not use `make dev` yet, because it would apply the copied migration. Stop until they approve. Then run `make screen-approved name=<plural>`, never on your own judgment.
+
+`make verify` fails while a `sample.ts` is left, so say "not verified" until the real data is in.
+
+## 4. Make it real, in this order
 
 {% if backend == 'rust' -%}
 1. **Migration.** `make feature` copied the sample's into `backend/migrations/`. Replace `title` with the real columns, and put each limit in the database too, as the sample does with `CHECK`. Index the columns you filter or sort by, and foreign keys. Write the `.down.sql` that undoes it. For later changes run `make migration m="add <column>"` and write the SQL; rename with `ALTER TABLE ... RENAME`, never with a drop and an add.
@@ -29,8 +55,8 @@ If it refuses because the project has no design system yet, use the `design-syst
 3. **Schemas, service, router.** A route for one item answers 404 when it is missing, and declares that response. Lists go through `paginate` in `app/core/pages.py`.
 {%- endif %}
 4. **API types.** Run `make api-types`.
-5. **Screen.** Before writing it, list the components it needs and compare them with `frontend/src/components/ui/` and `frontend/src/components/patterns/`. Prefer a shadcn component to building one, such as tabs to toggled buttons. Add the missing ones with the `design-system` skill first. `make feature` made its route in `frontend/src/routes/`. Link to it in the header, in `__root.tsx`. Keep filters and page numbers in the address, through the route's search schema.
-6. **Tests.** Turn the names from step 1 into real tests. Keep the design scans.
+5. **Real data.** Make `schema.ts` and `api.ts` describe the real API, import from them in `hooks.ts` and the components, and delete `sample.ts`. Do not change the layout the user approved.
+6. **Tests.** Turn the names from step 1 into real tests. Keep the design scans, with data, when empty and on an error.
 
 ## What the sample does not show
 
@@ -44,8 +70,8 @@ If it refuses because the project has no design system yet, use the `design-syst
 
 Run `make logs errors=1` for what the backend did, or `make logs request=<id>` with the request ID from the screen or the response header. Failed browser tests print it for you. Log what a step decided with {% if backend == 'rust' %}`tracing::info!`{% else %}`structlog.stdlib.get_logger(__name__)`{% endif %}; the request ID is added by itself. Never log what a user typed.
 
-## 4. Finish
+## 5. Finish
 
 1. Delete what is left of the sample: fields, messages and tests that make no sense for this feature.
-2. Use the `review-ui` skill.
+2. Use the `review-ui` skill, which also compares the screen with the pictures the user approved.
 3. Run `make verify`. Verified means it passed. If the database or browser tests could not run, say "not verified" and why.

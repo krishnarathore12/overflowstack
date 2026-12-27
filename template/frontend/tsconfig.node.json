@@ -25,6 +25,8 @@
     "browser-test.ts",
     "design-system.ts",
     "add-component.ts",
+    "looks.ts",
+    "screen-approved.ts",
     "e2e"
   ]
 }

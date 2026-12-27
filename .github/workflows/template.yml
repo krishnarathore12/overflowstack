@@ -44,6 +44,10 @@ jobs:
         run: uv run --no-project --python 3.13 python tests/run.py hooks "$RUNNER_TEMP/project"
       - name: The design system comes first and make component keeps your files
         run: uv run --no-project --python 3.13 python tests/run.py design "$RUNNER_TEMP/project"
+      - name: make looks offers readable choices and writes the one you pick
+        run: uv run --no-project --python 3.13 python tests/run.py looks "$RUNNER_TEMP/project"
+      - name: A screen comes first with made-up data and keeps what you approved
+        run: uv run --no-project --python 3.13 python tests/run.py screens "$RUNNER_TEMP/project"
       - name: The commit, push, stop and pull request gates cannot be walked around
         run: uv run --no-project --python 3.13 python tests/run.py gates "$RUNNER_TEMP/project"
       - name: Features with ordinary names work

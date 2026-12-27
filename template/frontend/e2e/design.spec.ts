@@ -7,11 +7,23 @@ const sizes = [
   { name: 'a desktop', width: 1280, height: 800 },
   { name: 'a phone', width: 390, height: 844 },
 ]
+const pageTimeoutMs = 30_000
+const openTimeoutMs = 10_000
 const themes = ['light', 'dark']
 const defaultControls = [
   '[data-slot="button"][data-size="default"]',
   '[data-slot="input"]',
   '[data-slot="select-trigger"]:not([data-size="sm"])',
+].join(', ')
+const openers = [
+  'main [aria-haspopup]:not([aria-haspopup="false"]):enabled',
+  'main [role="combobox"]:enabled',
+].join(', ')
+const opened = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
 ].join(', ')
 
 async function openGuide(page: Page, theme: string): Promise<void> {
@@ -27,6 +39,37 @@ async function openGuide(page: Page, theme: string): Promise<void> {
   }
 }
 
+function visiblyOpen(page: Page): Promise<number> {
+  return page.locator(opened).filter({ visible: true }).count()
+}
+
+async function scanOpened(
+  page: Page,
+  theme: string,
+  index: number,
+): Promise<void> {
+  await openGuide(page, theme)
+  const opener = page.locator(openers).nth(index)
+  const name = (await opener.innerText()).trim() || `number ${index + 1}`
+  const alreadyThere = await visiblyOpen(page)
+  await opener.click()
+  await expect
+    .poll(
+      () => visiblyOpen(page),
+      `"${name}" in the design guide says it opens something, but nothing opened`,
+    )
+    .toBeGreaterThan(alreadyThere)
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter(({ effect }) => effect?.getTiming().iterations !== Infinity)
+        .map((animation) => animation.finished.catch(() => animation)),
+    ),
+  )
+  await expectCleanDesign(page, `open-${index + 1}`)
+}
+
 for (const size of sizes) {
   for (const theme of themes) {
     test(`the design guide looks right on ${size.name} in ${theme}`, async ({
@@ -35,6 +78,19 @@ for (const size of sizes) {
       await page.setViewportSize(size)
       await openGuide(page, theme)
       await expectCleanDesign(page)
+    })
+
+    test(`what opens in the design guide looks right on ${size.name} in ${theme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(size)
+      await openGuide(page, theme)
+      const count = await page.locator(openers).count()
+      test.setTimeout(pageTimeoutMs + count * openTimeoutMs)
+      await Array.from({ length: count }, (_, index) => index).reduce(
+        (before, index) => before.then(() => scanOpened(page, theme, index)),
+        Promise.resolve(),
+      )
     })
   }
 

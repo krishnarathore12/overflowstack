@@ -14,7 +14,7 @@ export API_PORT WEB_PORT
 
 space := $(subst ,, )
 
-.PHONY: help setup doctor verify-fast verify check environment fingerprint api-types routes logs db-up db-down migrate migration queries proofs dev dev-api dev-web feature component design-approved format relock secrets
+.PHONY: help setup doctor verify-fast verify check environment fingerprint api-types routes logs db-up db-down migrate migration queries proofs dev dev-api dev-web feature component looks design-approved screen screen-approved format relock secrets
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -85,8 +85,17 @@ feature: ## Create a feature on both sides from the sample: make feature name=in
 component: ## Add shadcn components to the design system, keeping your changed files: make component name="select pagination"
 	@$(FRONTEND) component $(name)
 
+looks: ## Try colours, fonts and corners in the running app, then keep one mix: make looks fonts="geist mona-sans" chars="₹", then pick="Cobalt, Mona Sans, Square"
+	@$(FRONTEND) looks --fonts "$(fonts)" --chars "$(chars)" --pick "$(pick)"
+
 design-approved: ## The user approves the design system, so screens can be built. stock=1 keeps the plain shadcn look
 	@$(SCRIPTS) design-approved $(if $(stock),--stock)
+
+screen: ## Pictures of a screen that still uses made-up data: with data, empty and failed: make screen name=refunds
+	@$(FRONTEND) screen "$(name)"
+
+screen-approved: ## The user approves that screen: keep its pictures in design/: make screen-approved name=refunds
+	@$(FRONTEND) screen-approved "$(name)"
 
 format: ## Format every file
 	@$(BACKEND) cargo fmt
