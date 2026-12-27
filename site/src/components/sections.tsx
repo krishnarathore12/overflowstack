@@ -1,10 +1,11 @@
-import { ArrowUp, ArrowUpRight, Braces, ChevronDown, Palette, PanelsTopLeft, Play, ShieldCheck, Sigma, Terminal } from 'lucide-react'
+import { ArrowUp, ArrowUpRight, Braces, ChevronDown, Compass, Palette, PanelsTopLeft, Play, ShieldCheck, Sigma, Terminal } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
 import { HeroWave } from '@/components/hero-wave'
 import { Wordmark } from '@/components/site-header'
 import { CopyButton } from '@/components/copy-button'
+import { Facts } from '@/components/facts'
 import { backends, claim, failure, moments, repoUrl, startCommands, talkEmbed, talkUrl } from '@/data/site'
 
 export function Moments() {
@@ -136,19 +137,6 @@ export function Proofs() {
   )
 }
 
-function Facts({ facts }: { facts: { title: string; detail: string }[] }) {
-  return (
-    <ul className="mt-10 grid gap-8 md:grid-cols-3 md:gap-10">
-      {facts.map(({ title, detail }) => (
-        <li key={title}>
-          <h3 className="font-semibold tracking-[-0.01em]">{title}</h3>
-          <p className="mt-2 max-w-sm text-sm text-muted-foreground">{detail}</p>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 const answers = [
   { title: 'Every request has an ID.', detail: 'The error screen shows it, and the backend logs its route, status, time and query count.' },
   { title: 'One command finds it.', detail: 'make logs request=<id> shows that request alone, without the library noise.' },
@@ -176,17 +164,18 @@ export function Failures() {
 }
 
 const skills = [
+  { name: 'product-ux', Icon: Compass, description: 'Find out who opens a page and what they decide there. Write it on one page before anything is built.' },
   { name: 'design-system', Icon: Palette, description: 'Agree on a look with you before the first screen. Screens then use only that, so a change happens in one place.' },
   { name: 'add-check', Icon: ShieldCheck, description: 'Turn a repeated mistake into a check. Plant the mistake to prove the check catches it.' },
-  { name: 'build-feature', Icon: Braces, description: 'Take a feature from a generated folder to a working screen backed by real data and tests.' },
-  { name: 'review-ui', Icon: PanelsTopLeft, description: 'Inspect screenshots at phone and desktop widths to catch visual issues that automated rules miss.' },
+  { name: 'build-feature', Icon: Braces, description: 'Build the screen with made-up data, wait for your approval, then add the database, API and tests.' },
+  { name: 'review-ui', Icon: PanelsTopLeft, description: 'Compare the finished screen with the one you approved, and catch visual issues that automated rules miss.' },
   { name: 'prove', folder: '{% if proofs %}prove{% endif %}', Icon: Sigma, description: 'Rust and Lean only. Take a business rule from one plain sentence to a proof.' },
 ]
 
 export function Skills() {
   return (
     <section id="skills" className="shell block-section">
-      <h2>Five skills for Claude Code and Codex.</h2>
+      <h2>Six skills for Claude Code and Codex.</h2>
       <ul className="mt-12 grid gap-10 md:grid-cols-3">
         {skills.map(({ name, folder = name, Icon, description }) => (
           <li key={name}>
