@@ -15,6 +15,8 @@ You need to see it with data, empty, on an error, and at 390 pixels wide. If a s
 
 Open the design guide's pictures too, from the test of `/design`, and compare. The screen should look like the same product: the same components, used as the guide shows them.
 
+If `design/<plural>/` has pictures the user approved, open each one beside the new picture of the same state and width. List every difference in order, grouping, spacing, wording and colour, apart from the data itself. If the feature is new, put back what changed, or ask the user about it. If the user has asked for a different look or layout since then, the pictures are out of date: do not undo the change. To replace them, feed the screen from a `sample.ts` again, as the `build-feature` skill says, ask the user to approve it, run `make screen-approved name=<plural>`, and go back to the real data. If a `brief.md` is there, check that the screen shows what it lists and leaves out what it leaves out.
+
 ## 2. Ask
 
 1. What did the user come here to do? Is that the first thing you notice?
@@ -44,4 +46,4 @@ If you fixed the same thing on an earlier screen, use the `add-check` skill.
 
 ## Reply with
 
-The questions that failed, what you changed for each, and the paths of the pictures.
+The differences from the approved pictures, the questions that failed, what you changed for each, and the paths of the pictures.

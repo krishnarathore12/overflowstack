@@ -57,7 +57,7 @@ You also need [Rust](https://rustup.rs). `make setup` installs the other tools. 
 
 With `proofs=true`, Hax translates `backend/crates/rules/` to Lean, and three claims about paging are proved for every possible input. A person owns the claims; an agent may write the proofs. The claims are proved for Hax's translation of the Rust code. The translation itself is trusted, and the rest of the app is tested, not proved. The Lean libraries take about 8 GB, once for all projects on a machine.
 
-`make verify-fast` runs 15 checks and `make verify` runs 23, or 25 with proofs. On your machine, `make verify` does not prove unchanged rules again; CI always does.
+`make verify-fast` runs 15 checks and `make verify` runs 24, or 26 with proofs. On your machine, `make verify` does not prove unchanged rules again; CI always does.
 
 ## When the checks run
 
@@ -69,7 +69,7 @@ With `proofs=true`, Hax translates `backend/crates/rules/` to Lean, and three cl
 | `git push` | `make verify`. Refused if the folder differs from the commit being pushed |
 | Pull request | `make verify`, changed-line coverage, the diff check from `main`, and a summary for the human who merges |
 
-With Python, `make verify-fast` runs 16 checks and needs no database. `make verify` runs 21, including database tests, migration tests, API fuzzing and browser tests.
+With Python, `make verify-fast` runs 16 checks and needs no database. `make verify` runs 22, including database tests, migration tests, API fuzzing and browser tests.
 
 ## Three ideas that shape it
 
@@ -88,7 +88,16 @@ Each project builds its own design system from shadcn components before it build
 | Patterns | `frontend/src/components/patterns/` | What the product repeats, such as a page header |
 | Screens | `frontend/src/features/`, `frontend/src/routes/` | Arrangement only: flex, grid, gap, padding and width. No colour, font, border, radius or shadow |
 
-The design guide, at `/design` in the running app, shows every component and pattern in each state. Nothing links to it. A check fails when a component or pattern is missing from it, and the browser tests scan it at both widths, in light and dark.
+The design guide, at `/design` in the running app, shows every component and pattern in each state. Nothing links to it. A check fails when a component or pattern is missing from it. The browser tests scan it at both widths, in light and dark, and also open each dialog, menu and select in it.
+
+Building it starts with a choice you make by looking, not by reading names of colours:
+
+```bash
+make looks fonts="geist mona-sans host-grotesk" chars="₹"   # the agent has written three palettes; you try every mix
+make looks pick="Cobalt, Mona Sans, Square"                 # keep one mix
+```
+
+The first command puts a small bar at the bottom of the running app. It switches colours, font, corners, and light or dark on every page. It refuses a palette with text that is hard to read or a colour left out, and a font that lacks a character you need or whose numbers do not line up in a table. The second command writes your choice to `index.css`, installs that one font, and removes the bar. `make looks pick=none` keeps the look you had. The bar never reaches the finished build.
 
 - `make component name="select pagination"` adds components from shadcn. A new component often brings stock copies of ones you already tuned, such as `button`. The command puts yours back, lists what is new, and fails until the type check passes.
 - `make design-approved` records in `app.json` that you approved the design system. Until then, `make feature` refuses. `make design-approved stock=1` keeps the plain shadcn look on purpose. Claude Code asks you before running it, and the pull request summary lists the change.
@@ -96,6 +105,22 @@ The design guide, at `/design` in the running app, shows every component and pat
 - A project made before this has no `"design"` value in `app.json`, and is never blocked.
 
 The `design-system` skill covers the judgment: agreeing a direction with you, tuning the components, and showing you pictures before the first screen.
+
+## The screen comes first
+
+A new page starts with what it is for, then the real screen with made-up data. The database and API come after you have approved it, so a change of mind costs no backend work.
+
+| Step | The agent | You |
+|---|---|---|
+| 1. Purpose | Writes who opens the page, what they decide and what to leave out, in `design/refunds/brief.md` | Approve |
+| 2. Screen | Builds the real screen from your design system, fed by one file, `sample.ts` | Open `/refunds`, `/refunds#empty` and `/refunds#error`, then approve |
+| 3. Keep it | `make screen-approved name=refunds` saves six pictures beside the brief: with data, empty and failed, on a desktop and a phone | Claude Code asks you first |
+| 4. The rest | Builds the database and API, and deletes `sample.ts` | |
+| 5. Compare | Puts the finished screen beside those pictures and lists what differs | See any difference |
+
+`make verify` fails while a `sample.ts` is left, so made-up data cannot ship. The quick checks allow it, so the agent can stop and wait for you. The brief and the pictures are ordinary files in git, and the pull request summary lists new pictures. Small changes skip all of this, and you can say "skip the brief".
+
+If the agent runs inside Sutra, a terminal app with a design canvas, it draws two or three layouts there first. Anywhere else it skips that step.
 
 ## When something breaks
 
@@ -114,12 +139,14 @@ Claude Code and Codex share these skills in every generated project. Each folder
 | Skill | What it does |
 |---|---|
 | `add-check` | Turns a correction into a check, and proves it by planting the mistake |
-| `build-feature` | Takes a request from `make feature` to a working screen, including what the sample lacks |
-| `design-system` | Builds the design system with you before the first screen, and puts every later change of look, and every missing component, into it |
-| `review-ui` | Opens pictures of the rendered screens and fixes what no detector sees |
+| `build-feature` | Takes a request to a screen you approve, with made-up data, and then to the database and API behind it |
+| `design-system` | Lets you choose colours, font and corners in the running app, builds the design system before the first screen, and puts every later change of look, and every missing component, into it |
+| `design-taste` | Applies the rules in `design/taste.md` to every look and screen, and adds to them when you say "learn from this". Fifteen rules come with it; they are yours to change |
+| `product-ux` | Finds out who opens a page and what they decide there, writes it on one page, and waits for your approval |
+| `review-ui` | Opens pictures of the rendered screens, compares them with the ones you approved, and fixes what no detector sees |
 | `prove` | Only with `proofs=true`: takes a business rule from one sentence to a proof in Lean, and stops with the numbers if the rule is false |
 
-Both agents can select a skill from the request. In Codex, you can also name one directly with `$add-check`, `$build-feature`, `$design-system`, or `$review-ui`. A check keeps the skills short and confirms that the commands they mention exist. The edit and end-of-turn hooks are specific to Claude Code. `make setup` also links the skill that ships inside FastAPI for Claude Code.
+Both agents can select a skill from the request. In Codex, you can also name one directly with `$add-check`, `$build-feature`, `$design-system`, `$design-taste`, `$product-ux`, or `$review-ui`. A check keeps the skills short and confirms that the commands they mention exist. The edit and end-of-turn hooks are specific to Claude Code. `make setup` also links the skill that ships inside FastAPI for Claude Code.
 
 Two more are worth installing for yourself, in `~/.claude/skills`: [shadcn/ui](https://ui.shadcn.com/docs/skills) and [Supabase's Postgres practices](https://github.com/supabase/agent-skills).
 
@@ -143,24 +170,28 @@ uv run --no-project --python 3.13 python tests/run.py canaries /tmp/probe   # ev
 uv run --no-project --python 3.13 python tests/run.py hooks /tmp/probe      # hook scripts behave
 uv run --no-project --python 3.13 python tests/run.py cache /tmp/probe      # skipping unchanged checks never hides a change
 uv run --no-project --python 3.13 python tests/run.py design /tmp/probe     # the design gate and `make component`; needs the network for shadcn
+uv run --no-project --python 3.13 python tests/run.py looks /tmp/probe      # `make looks`: what it refuses, and what a pick writes; needs the network for fonts
+uv run --no-project --python 3.13 python tests/run.py screens /tmp/probe    # a screen with made-up data, its approval, and the switch to real data
 uv run --no-project --python 3.13 python tests/run.py gates /tmp/probe      # the commit, push, stop and pull request gates cannot be walked around
 uv run --no-project --python 3.13 python tests/run.py features /tmp/probe   # `make feature` with two-word, irregular and refused names
 uv run --no-project --python 3.13 python tests/run.py isolation             # takes --backend rust too; two projects never share a database or a port
 uv run --no-project --python 3.13 python tests/run.py update                # takes --backend rust too; an update leaves no conflicts
 ```
 
-Results on 27 December 2026, after the design system was added, on an Apple-silicon Mac against a local Postgres 17. Rows marked * are from 23 December and rows marked ** from 15 December; they were not run again:
+Results on 27 December 2026, after `make looks` and screen-first features were added, on an Apple-silicon Mac against a local Postgres 17. The Python and Rust tests ran at the same time, so times are slower than on a quiet machine. Rows marked * are from 23 December and rows marked ** from 15 December, when there were fewer checks; they were not run again:
 
 | Test | Result |
 |---|---|
-| Fresh project, `make verify-fast` | 16 checks pass; 4.4 s with every check run, 1.5 s after a backend edit, 3.2 s after a frontend edit, 0.2 s when nothing changed |
-| Fresh project, `make verify` | 21 checks pass in 72 s while a second project ran its planted mistakes, most of it browser tests, which now include the design guide; it never skips a check |
-| Skipping unchanged checks | 9 of 9 behaviours; 80 of 80 planted mistakes still fail the quick run right after a skipped, passing run |
-| Planted mistakes | 92 of 92 caught, each by the check that owns it, 31 of them aimed at the design system. With Rust, 98 of 98 |
+| Fresh project, `make verify-fast` | 16 checks pass; 14.5 s with every check run, 2 s after a backend edit, 4.8 s after a frontend edit, 0.3 s when nothing changed |
+| Fresh project, `make verify` | 22 checks pass in 55 s, most of it browser tests, which include the design guide; it never skips a check |
+| Skipping unchanged checks | 9 of 9 behaviours: every planted mistake in the quick checks still fails right after a skipped, passing run |
+| Planted mistakes | 94 of 94 caught, each by the check that owns it. With Rust, 100 of 100 |
 | Commit, push, stop and pull request gates (`gates`) | 15 of 15 behaviours, with Python and with Rust: hidden changes are refused, and a change that switches off its own diff check is still caught |
 | Feature names (`features`) | 8 of 8 behaviours, with Python and with Rust: `line_items` and `categories` pass every check once the header links to them, and `returns`, `cases`, `links` and `news` are refused |
 | Hook scripts, fed sample input | 22 of 22 behaviours |
 | The design system (`design`) | 17 of 17 behaviours: layout and plain words pass, `make component` keeps your files and reports the type check, `make feature` waits for approval, a cream background passes the rendered scan |
+| Choosing a look (`looks`) | 18 of 18 behaviours, with Python and with Rust: hard-to-read palettes, missing colours and unsuitable fonts are refused, being offline changes nothing, a pick is written without harming a customised `index.css`, and nothing of the bar reaches the build. One guide scan failed in the first run, while three projects were being tested at once, and passed when run again |
+| Screen first (`screens`) | 9 of 9 behaviours, with Python and with Rust: a screen on made-up data passes the quick checks and fails `make verify`, six pictures are kept, and every check passes after the switch to the real API |
 | `copier update` from v0.1.0 to v0.2.0 | 8 of 8 behaviours, no conflict markers |
 | Two projects side by side | 7 of 7 isolation behaviours |
 | Two projects, each with its own Docker Postgres * | both pass all 21 checks at the same time, and a note saved in one does not appear in the other |
@@ -171,20 +202,24 @@ Results on 27 December 2026, after the design system was added, on an Apple-sili
 | Hooks in a real Claude Code session ** | the session-start hook ran; the stop hook blocked a type error, and the agent fixed it |
 | Credential scan ** | a planted AWS key is refused at commit |
 
-Results for the Rust backend with proofs on 27 December 2026, after the design system was added, on an Apple M5 against a local Postgres 17. The row marked * is from 26 December, before the design system:
+Results for the Rust backend on 27 December 2026, after the same changes, on an Apple M5 against a local Postgres 17. The row marked * is from 26 December, before the design system:
 
 | Test | Result |
 |---|---|
-| Fresh project, `make verify-fast` | 15 checks pass; 2.6 s once built, 5 to 8 s after a backend edit, about 0.4 s when nothing changed |
-| Fresh project, `make verify` | 25 checks pass in 27 to 33 s once warm, with the proofs skipped because the rules had not changed. Checking the proofs alone takes 28 to 50 s. The first run took about 2 minutes |
-| Planted mistakes | 105 of 105 caught, 11 of them in the proofs |
-| Hooks, skipping unchanged checks, the design system, isolation, `copier update` | 22 of 22, 12 of 12, 17 of 17, 7 of 7, 8 of 8 |
-| `make feature name=invoices` * | passes all 25 checks once the header links to it |
+| Fresh project, `make verify-fast` | 15 checks pass; 23.9 s with every check run while Python was tested too, under a second when nothing changed |
+| Fresh project with proofs, `make verify` | 26 checks pass, in about 3.5 minutes the first time and in about half a minute to a minute after that, with the proofs skipped because the rules had not changed |
+| The same run, repeated | Two of the first three full runs failed because Chrome could not take a picture for up to two minutes, also of pages that had not changed. Five runs of the version before this one and five of this one, in turns, then all passed. The cause is not known |
+| Planted mistakes | 111 of 111 caught, 11 of them in the proofs |
+| Hooks, the design system, isolation, `copier update` | 22 of 22, 17 of 17, 7 of 7, 8 of 8 |
+| Skipping unchanged checks | 11 of 11 without proofs. The part about proofs was not run again |
+| `make feature name=invoices` * | passes every check of that day once the header links to it |
 
 ## Not tested yet
 
-- The `design-system` skill beyond one trial project, which used Claude Code and Python, and in Codex.
+- The `product-ux` and `design-taste` skills, and the new steps in `design-system`, `build-feature` and `review-ui`, in a real Claude Code or Codex session. The commands they use are tested; whether an agent picks and follows them is not. The step for Sutra was tried by hand once.
+- The `design-system` skill as it was before that, beyond one trial project, which used Claude Code and Python.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
+- What opens in the design guide, in the self-tests. The sample guide has no dialog, menu or select. It was tried by hand with one of each, and with text too pale to read in a dialog, which failed as it should.
 - Dark mode in the screens. The design guide is scanned in dark at both widths, but nothing in the sample screens turns dark mode on, so no scan covers them in dark.
 - The GitHub Actions workflows inside a generated project, including `diff-check`, and `scripts/github_ruleset.sh`. They have never run.
 - Changed-line coverage, the migration SQL report and the weekly reports. Written, not run.

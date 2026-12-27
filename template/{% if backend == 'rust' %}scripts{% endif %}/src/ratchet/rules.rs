@@ -142,6 +142,8 @@ pub const CHECKER_CONFIG: &[&str] = &[
     "frontend/detector.ts",
     "frontend/design-system.ts",
     "frontend/add-component.ts",
+    "frontend/looks.ts",
+    "frontend/screen-approved.ts",
     "frontend/browser-test.ts",
     "frontend/sgconfig.design.yml",
     "frontend/pnpm-workspace.yaml",
@@ -153,3 +155,5 @@ pub const DESIGN_SYSTEM: &[&str] = &[
     "frontend/src/components/patterns/*",
     "frontend/src/components/design-guide.tsx",
 ];
+
+pub const APPROVED_SCREENS: &[&str] = &["design/*/*.png"];

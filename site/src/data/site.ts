@@ -21,6 +21,7 @@ const pythonChecks: Check[] = [
   { name: 'frontend-design', stops: 'Hard-coded colors, one-off sizes, hand-made controls', seconds: 0.2, quick: true },
   { name: 'frontend-types', stops: 'Type errors in TypeScript', seconds: 0.7, quick: true },
   { name: 'frontend-tests', stops: 'Broken behaviour on screen', seconds: 2.8, quick: true },
+  { name: 'no-sample-data', stops: 'Made-up data left behind a screen', seconds: 0.1, quick: false },
   { name: 'database', stops: 'A database that is not running', seconds: 0.9, quick: false },
   { name: 'backend-tests', stops: 'Broken behaviour, table changes with no migration', seconds: 7.5, quick: false },
   { name: 'backend-unused-packages', stops: 'Packages used but not declared', seconds: 1.9, quick: false },
@@ -44,6 +45,7 @@ const rustChecks: Check[] = [
   { name: 'frontend-design', stops: 'Hard-coded colors, one-off sizes, hand-made controls', seconds: 0.3, quick: true },
   { name: 'frontend-types', stops: 'Type errors in TypeScript', seconds: 0.5, quick: true },
   { name: 'frontend-tests', stops: 'Broken behaviour on screen', seconds: 2.5, quick: true },
+  { name: 'no-sample-data', stops: 'Made-up data left behind a screen', seconds: 0.1, quick: false },
   { name: 'database', stops: 'A database that is not running', seconds: 0.0, quick: false },
   { name: 'backend-tests', stops: 'Broken behaviour, migrations that cannot be undone', seconds: 7.5, quick: false },
   { name: 'backend-queries', stops: 'SQL that does not match the tables', seconds: 3.5, quick: false },
@@ -135,5 +137,5 @@ export const startCommands = ['uvx copier copy gh:krishnarathore12/overflowstack
 export const agentPrompt = {
   ask: 'Start a new project from the overflowstack template. Ask me what to call it, and whether the backend should be Python or Rust.',
   command: 'uvx copier copy --defaults -d project_name="<name>" -d backend=<python or rust> gh:krishnarathore12/overflowstack <folder>',
-  then: 'If I choose Rust, ask whether to prove the business rules in Lean, and add -d proofs=true if I say yes. Then, inside the new folder, run make setup, make doctor and make verify. Fix whatever they report until all three pass. If a tool is missing, tell me before you install anything. Read AGENTS.md before you write any code. Before the first feature, use the design-system skill and show me the result, because make feature waits for my approval. From then on, a task is finished only when make verify passes.',
+  then: 'If I choose Rust, ask whether to prove the business rules in Lean, and add -d proofs=true if I say yes. Then, inside the new folder, run make setup, make doctor and make verify. Fix whatever they report until all three pass. If a tool is missing, tell me before you install anything. Read AGENTS.md before you write any code. Before the first feature, use the design-system skill and let me choose the look in the running app, because make feature waits for my approval. From then on, a task is finished only when make verify passes.',
 }

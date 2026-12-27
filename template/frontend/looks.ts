@@ -1,0 +1,846 @@
+import { spawnSync } from 'node:child_process'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+
+import { type Browser, chromium, type Page } from '@playwright/test'
+import { z } from 'zod'
+
+const frontend = fileURLToPath(new URL('.', import.meta.url))
+const LOOKS = join(frontend, '.looks')
+const PALETTES = join(LOOKS, 'palettes.json')
+const BAR = join(LOOKS, 'bar')
+const NEW_BAR = join(LOOKS, 'new-bar')
+const DOWNLOADS = join(LOOKS, 'downloads')
+const OPTIONS = join(BAR, 'options.json')
+const STYLES = join(frontend, 'src', 'index.css')
+const SCOPE = '@fontsource-variable'
+const KEPT_ON_FAILURE = [
+  STYLES,
+  join(frontend, 'package.json'),
+  join(frontend, 'pnpm-lock.yaml'),
+]
+const LEAST_CONTRAST = 4.5
+const TINTS = { light: 0.1, dark: 0.2 }
+const CORNERS: Record<string, string> = {
+  Soft: '0.625rem',
+  Square: '0.125rem',
+  Round: '1rem',
+}
+const FALLBACK = 'sans-serif'
+const LIGHT = /(?:^|[\s,}]):root\s*\{/g
+const DARK = /(?:^|[\s,}])\.dark\s*\{/g
+const THEME = /@theme\b[^{]*\{/g
+const PLAIN_VALUE = /^(?!.*\bvar\()[\w#%.,/()\s+-]+$/
+const FONT_IMPORT = /@import\s+["'](@fontsource[\w-]*\/[\w-]+)[^"']*["'];\n?/g
+const ANY_IMPORT =
+  /@import\s+(?:url\((?:"[^"]*"|'[^']*'|[^)]*)\)|"[^"]*"|'[^']*')[^;]*;\n?/g
+const KEEP_AS_IT_IS = 'none'
+const NETWORK_TROUBLE =
+  /ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|META_FETCH_FAIL|network/i
+const NO_SUCH_FONT = /ERR_PNPM_FETCH_404|Not Found - 404/
+const MOST_SHOWN_LINES = 8
+const USAGE = `Nothing to choose from yet. Give fonts, palettes, or both:
+  make looks fonts="geist mona-sans host-grotesk" chars="₹"
+Font names are the ones on https://fontsource.org, variable fonts only. For a script the font lacks, add a second one: geist+noto-sans-devanagari.
+Palettes go in frontend/.looks/palettes.json, as {"Cobalt": {"light": {"background": "oklch(1 0 0)", ...}, "dark": {...}}}, with every colour in :root of src/index.css.`
+
+type Mode = 'light' | 'dark'
+
+const coloursSchema = z.record(z.string(), z.string())
+const optionsSchema = z.object({
+  palettes: z.record(
+    z.string(),
+    z.object({ light: coloursSchema, dark: coloursSchema }),
+  ),
+  fonts: z.array(
+    z.object({
+      label: z.string(),
+      packages: z.array(z.object({ name: z.string(), family: z.string() })),
+    }),
+  ),
+  corners: z.record(z.string(), z.string()),
+})
+
+type Options = z.infer<typeof optionsSchema>
+type Palette = Options['palettes'][string]
+type Font = Options['fonts'][number]
+type Reading = { name: string; under: string[]; text: string }
+
+class Refusal extends Error {}
+
+function say(line = ''): void {
+  process.stdout.write(`${line}\n`)
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function commentsBlanked(css: string): string {
+  return css.replaceAll(/\/\*[\s\S]*?\*\//g, (comment) =>
+    ' '.repeat(comment.length),
+  )
+}
+
+function blocks(css: string, opener: RegExp): { start: number; end: number }[] {
+  const code = commentsBlanked(css)
+  return [...code.matchAll(opener)].map((match) => {
+    const start = match.index + match[0].length
+    const end = code.indexOf('}', start)
+    return { start, end: end === -1 ? css.length : end }
+  })
+}
+
+function tokens(css: string, opener: RegExp): Map<string, string> {
+  const found = new Map<string, string>()
+  for (const { start, end } of blocks(css, opener)) {
+    const body = commentsBlanked(css).slice(start, end)
+    for (const [, name, value] of body.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) {
+      found.set(name ?? '', (value ?? '').trim())
+    }
+  }
+  return found
+}
+
+function withToken(
+  css: string,
+  opener: RegExp,
+  name: string,
+  value: string,
+): string {
+  const declared = new RegExp(String.raw`(--${name}\s*:\s*)[^;]+;`)
+  const code = commentsBlanked(css)
+  const places = blocks(css, opener)
+  for (const { start, end } of places) {
+    const found = declared.exec(code.slice(start, end))
+    if (found !== null) {
+      const from = start + found.index
+      const to = from + found[0].length
+      return `${css.slice(0, from)}${found[1]}${value};${css.slice(to)}`
+    }
+  }
+  const [place] = places
+  if (place === undefined) {
+    throw new Refusal(`src/index.css has no block to put --${name} in.`)
+  }
+  return `${css.slice(0, place.end).trimEnd()}\n    --${name}: ${value};\n${css.slice(place.end)}`
+}
+
+function wordsIn(text: string, separator: RegExp): string[] {
+  return [
+    ...new Set(
+      text
+        .split(separator)
+        .map((word) => word.trim())
+        .filter((word) => word !== ''),
+    ),
+  ]
+}
+
+function colourNames(css: string): string[] {
+  const dark = tokens(css, DARK)
+  return [...tokens(css, LIGHT).keys()].filter(
+    (name) => dark.has(name) && PLAIN_VALUE.test(dark.get(name) ?? ''),
+  )
+}
+
+function readPalettes(wanted: string[]): Record<string, Palette> {
+  if (!existsSync(PALETTES)) {
+    return {}
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(PALETTES, 'utf8'))
+  } catch {
+    throw new Refusal('frontend/.looks/palettes.json is not valid JSON.')
+  }
+  if (!isRecord(parsed)) {
+    throw new Refusal(
+      'frontend/.looks/palettes.json must be an object, with one palette under each name.',
+    )
+  }
+  const problems: string[] = []
+  const palettes: Record<string, Palette> = {}
+  for (const [name, given] of Object.entries(parsed)) {
+    const palette: Palette = { light: {}, dark: {} }
+    if (!/^[\w][\w -]*$/.test(name)) {
+      problems.push(`${name}: name a palette with letters, digits and spaces.`)
+      continue
+    }
+    for (const mode of ['light', 'dark'] as const) {
+      const values = isRecord(given) ? given[mode] : undefined
+      const colours = isRecord(values) ? values : {}
+      const missing = wanted.filter((colour) => colours[colour] === undefined)
+      const unknown = Object.keys(colours).filter(
+        (colour) => !wanted.includes(colour),
+      )
+      if (missing.length > 0) {
+        problems.push(
+          `${name} has no ${mode} value for ${missing.join(', ')}. Those would keep the old colour.`,
+        )
+      }
+      if (unknown.length > 0) {
+        problems.push(
+          `${name} sets ${unknown.join(', ')} in ${mode}, which src/index.css does not have in both :root and .dark.`,
+        )
+      }
+      for (const [colour, value] of Object.entries(colours)) {
+        if (typeof value === 'string' && PLAIN_VALUE.test(value)) {
+          palette[mode][colour] = value.trim()
+        } else {
+          problems.push(
+            `${name}: ${mode} ${colour} must be a plain colour, such as "oklch(0.47 0.19 262)".`,
+          )
+        }
+      }
+    }
+    palettes[name] = palette
+  }
+  if (problems.length > 0) {
+    throw new Refusal(problems.join('\n'))
+  }
+  return palettes
+}
+
+function readings(mode: Mode, colours: Record<string, string>): Reading[] {
+  const colour = (name: string) => colours[name] ?? 'transparent'
+  const background = colour('background')
+  const pairs = Object.keys(colours)
+    .filter((name) => name.endsWith('-foreground'))
+    .map((name) => ({ text: name, on: name.replace(/-foreground$/, '') }))
+    .filter(({ on }) => colours[on] !== undefined)
+  const plain = [
+    ...pairs,
+    { text: 'foreground', on: 'background' },
+    { text: 'muted-foreground', on: 'background' },
+    { text: 'muted-foreground', on: 'card' },
+    { text: 'primary', on: 'background' },
+    { text: 'destructive', on: 'background' },
+    { text: 'destructive', on: 'card' },
+    ...(colours['sidebar'] === undefined
+      ? []
+      : [{ text: 'sidebar-foreground', on: 'sidebar' }]),
+  ].map(({ text, on }) => ({
+    name: `${text} on ${on}`,
+    under: [background, colour(on)],
+    text: colour(text),
+  }))
+  const percent = TINTS[mode] * 100
+  return [
+    ...plain,
+    {
+      name: 'destructive on its own tint, as in the destructive button',
+      under: [
+        background,
+        `color-mix(in oklab, ${colour('destructive')} ${percent}%, transparent)`,
+      ],
+      text: colour('destructive'),
+    },
+  ]
+}
+
+function measure(page: Page, wanted: Reading[]): Promise<(number | null)[]> {
+  return page.evaluate((list) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1
+    canvas.height = 1
+    const paint = canvas.getContext('2d', { willReadFrequently: true })
+    const luminance = (layers: string[]): number => {
+      if (paint === null) {
+        return Number.NaN
+      }
+      paint.clearRect(0, 0, 1, 1)
+      for (const layer of layers) {
+        paint.fillStyle = layer
+        paint.fillRect(0, 0, 1, 1)
+      }
+      const [red = 0, green = 0, blue = 0] = [
+        ...paint.getImageData(0, 0, 1, 1).data,
+      ].map((channel) => {
+        const share = channel / 255
+        return share <= 0.04045
+          ? share / 12.92
+          : ((share + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    }
+    return list.map(({ under, text }) => {
+      if (![...under, text].every((value) => CSS.supports('color', value))) {
+        return null
+      }
+      const [low = 0, high = 0] = [
+        luminance(under),
+        luminance([...under, text]),
+      ].toSorted((a, b) => a - b)
+      return (high + 0.05) / (low + 0.05)
+    })
+  }, wanted)
+}
+
+async function paletteProblems(
+  page: Page,
+  palettes: Record<string, Palette>,
+): Promise<string[]> {
+  const wanted = Object.entries(palettes).flatMap(([name, palette]) =>
+    (['light', 'dark'] as const).flatMap((mode) =>
+      readings(mode, palette[mode]).map((reading) => ({
+        under: reading.under,
+        text: reading.text,
+        name: `${name}, ${mode}: ${reading.name}`,
+      })),
+    ),
+  )
+  const ratios = await measure(page, wanted)
+  return wanted.flatMap(({ name }, index) => {
+    const ratio = ratios[index] ?? null
+    if (ratio === null) {
+      return [`${name} uses a colour the browser does not know.`]
+    }
+    return ratio >= LEAST_CONTRAST
+      ? []
+      : [
+          `${name} is hard to read, ${ratio.toFixed(1)} to 1. It needs ${LEAST_CONTRAST} to 1.`,
+        ]
+  })
+}
+
+function pnpm(folder: string, ...words: string[]): string | undefined {
+  const done = spawnSync(
+    'pnpm',
+    ['--dir', folder, '--config.fetch-retries=0', ...words],
+    { encoding: 'utf8', env: { ...process.env, CI: '1' } },
+  )
+  if (done.error === undefined && done.status === 0) {
+    return undefined
+  }
+  return `${done.stdout ?? ''}\n${done.stderr ?? ''}\n${done.error?.message ?? ''}`
+}
+
+function whyNoFonts(output: string): string {
+  if (NO_SUCH_FONT.test(output)) {
+    const missing = new RegExp(String.raw`${SCOPE}(?:/|%2[Ff])([\w-]+)`).exec(
+      output,
+    )?.[1]
+    return `Fontsource has no variable font called '${missing ?? 'that'}'. Look the name up on https://fontsource.org and pick one marked variable.`
+  }
+  if (NETWORK_TROUBLE.test(output)) {
+    return 'Could not reach the package registry to get the fonts. Check the network connection and run the command again.'
+  }
+  return output
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .slice(-MOST_SHOWN_LINES)
+    .join('\n')
+}
+
+function familyOf(folder: string, name: string): string {
+  const css = readFileSync(join(folder, 'node_modules', name, 'index.css'))
+  const family = /font-family:\s*['"]?([^'";]+)/.exec(css.toString())?.[1]
+  if (family === undefined) {
+    throw new Refusal(`${name} has no font in its index.css. Pick another.`)
+  }
+  return family.trim()
+}
+
+function downloadFonts(asked: string): Font[] {
+  const wanted = wordsIn(asked, /[\s,]+/).map((group) => wordsIn(group, /\+/))
+  const names = [...new Set(wanted.flat())]
+  const odd = names.filter((name) => !/^[a-z0-9][a-z0-9-]*$/.test(name))
+  if (odd.length > 0) {
+    throw new Refusal(
+      `Write font names as Fontsource does, such as mona-sans: ${odd.join(', ')}`,
+    )
+  }
+  if (names.length === 0) {
+    return []
+  }
+  mkdirSync(DOWNLOADS, { recursive: true })
+  writeFileSync(join(DOWNLOADS, 'package.json'), '{ "private": true }\n')
+  copyFileSync(
+    join(frontend, 'pnpm-workspace.yaml'),
+    join(DOWNLOADS, 'pnpm-workspace.yaml'),
+  )
+  const packages = names.map((name) => `${SCOPE}/${name}`)
+  const trouble = pnpm(DOWNLOADS, 'add', '--ignore-scripts', ...packages)
+  if (trouble !== undefined) {
+    throw new Refusal(whyNoFonts(trouble))
+  }
+  return wanted.map((group) => {
+    const parts = group.map((name) => ({
+      name: `${SCOPE}/${name}`,
+      family: familyOf(DOWNLOADS, `${SCOPE}/${name}`),
+    }))
+    return {
+      label: parts
+        .map(({ family }) => family.replace(/ Variable$/, ''))
+        .join(' + '),
+      packages: parts,
+    }
+  })
+}
+
+function fontRules(name: string, address: (file: string) => string): string {
+  const folder = join(DOWNLOADS, 'node_modules', name)
+  return readFileSync(join(folder, 'index.css'), 'utf8').replaceAll(
+    /url\(['"]?\.\/files\/([^)'"]+)['"]?\)/g,
+    (_, file: string) => `url(${address(join(folder, 'files', file))})`,
+  )
+}
+
+function asData(path: string): string {
+  return `data:font/woff2;base64,${readFileSync(path).toString('base64')}`
+}
+
+function stack(font: Font): string {
+  return [...font.packages.map(({ family }) => `'${family}'`), FALLBACK].join(
+    ', ',
+  )
+}
+
+async function missingCharacters(
+  page: Page,
+  font: Font,
+  needed: string[],
+): Promise<string[]> {
+  await page.evaluate(
+    ({ family, characters }) => {
+      document.body.replaceChildren(
+        ...characters.map((character) => {
+          const line = document.createElement('p')
+          line.style.fontFamily = family
+          line.textContent = character
+          return line
+        }),
+      )
+      document.body.getBoundingClientRect()
+    },
+    { family: stack(font), characters: needed },
+  )
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise((done) => {
+      requestAnimationFrame(() => requestAnimationFrame(done))
+    })
+  })
+  const browser = await page.context().newCDPSession(page)
+  await browser.send('DOM.enable')
+  await browser.send('CSS.enable')
+  const { root } = await browser.send('DOM.getDocument')
+  const { nodeIds } = await browser.send('DOM.querySelectorAll', {
+    nodeId: root.nodeId,
+    selector: 'p',
+  })
+  const drawn = await Promise.all(
+    nodeIds.map((nodeId) =>
+      browser.send('CSS.getPlatformFontsForNode', { nodeId }),
+    ),
+  )
+  await browser.detach()
+  return needed.filter((_, index) => {
+    const fonts = drawn[index]?.fonts ?? []
+    return fonts.length === 0 || !fonts.every((used) => used.isCustomFont)
+  })
+}
+
+function numbersLineUp(page: Page, font: Font): Promise<boolean> {
+  return page.evaluate(async (family) => {
+    const digits = Array.from({ length: 10 }, (_, digit) => String(digit))
+    await document.fonts.load(`200px ${family}`, digits.join(''))
+    const widths = digits.map((digit) => {
+      const text = document.createElement('span')
+      text.style.cssText = `position:absolute;font:400 200px ${family};font-variant-numeric:tabular-nums`
+      text.textContent = digit.repeat(4)
+      document.body.append(text)
+      const { width } = text.getBoundingClientRect()
+      text.remove()
+      return width
+    })
+    return Math.max(...widths) - Math.min(...widths) < 0.5
+  }, stack(font))
+}
+
+function lettersIn(text: string): string[] {
+  const letters = Array.from(
+    new Intl.Segmenter().segment(text),
+    ({ segment }) => segment,
+  )
+  return [...new Set(letters.filter((letter) => /\S/.test(letter)))]
+}
+
+async function problemsWith(
+  browser: Browser,
+  font: Font,
+  needed: string[],
+): Promise<string[]> {
+  const page = await browser.newPage()
+  const rules = font.packages.map(({ name }) => fontRules(name, asData))
+  await page.setContent(`<style>${rules.join('\n')}</style>`)
+  const missing = await missingCharacters(page, font, needed)
+  const aligned = await numbersLineUp(page, font)
+  await page.close()
+  return [
+    ...(missing.length === 0
+      ? []
+      : [
+          `${font.label} cannot write ${missing.join(' ')}. Pick another font, or add one that can: geist+noto-sans-devanagari.`,
+        ]),
+    ...(aligned
+      ? []
+      : [
+          `${font.label} has numbers of different widths, so columns in a table do not line up. Pick another font.`,
+        ]),
+  ]
+}
+
+async function fontProblems(
+  browser: Browser,
+  fonts: Font[],
+  characters: string,
+): Promise<string[]> {
+  const needed = lettersIn(`Aa0${characters}`)
+  const found = await Promise.all(
+    fonts.map((font) => problemsWith(browser, font, needed)),
+  )
+  return found.flat()
+}
+
+function bar(groups: Record<string, string[]>): void {
+  const page = document.documentElement
+  const host = document.createElement('div')
+  const inside = host.attachShadow({ mode: 'open' })
+  const style = document.createElement('style')
+  style.textContent = `
+    :host { position: fixed; z-index: 2147483647; inset: auto 0 16px; display: flex; justify-content: center; pointer-events: none }
+    div { display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 8px; border-radius: 10px; background: #1d2126; pointer-events: auto }
+    select { appearance: auto; border: 0; border-radius: 6px; padding: 7px 8px; background: #343b45; color: #fff; font: 14px system-ui, sans-serif }
+    select:focus-visible { outline: 2px solid #fff; outline-offset: 1px }`
+  const row = document.createElement('div')
+  row.setAttribute('role', 'group')
+  row.setAttribute('aria-label', 'Choose a look')
+  const show = (group: string, value: string) => {
+    if (group === 'light or dark') {
+      page.classList.toggle('dark', value === 'Dark')
+    } else {
+      page.dataset[group] = value
+    }
+    sessionStorage.setItem(`look ${group}`, value)
+  }
+  for (const [group, values] of Object.entries(groups)) {
+    const choice = document.createElement('select')
+    choice.setAttribute('aria-label', group)
+    choice.append(...values.map((value) => new Option(value)))
+    const kept = sessionStorage.getItem(`look ${group}`)
+    choice.value =
+      kept !== null && values.includes(kept) ? kept : (values[0] ?? '')
+    choice.addEventListener('change', () => show(group, choice.value))
+    show(group, choice.value)
+    row.append(choice)
+  }
+  inside.append(style, row)
+  document.body.append(host)
+}
+
+function declarations(colours: Record<string, string>): string {
+  return Object.entries(colours)
+    .map(([name, value]) => `--${name}:${value}`)
+    .join(';')
+}
+
+function writeBar({ palettes, fonts, corners }: Options): void {
+  rmSync(NEW_BAR, { recursive: true, force: true })
+  mkdirSync(NEW_BAR, { recursive: true })
+  const rules = ['body{padding-bottom:72px}']
+  for (const name of new Set(
+    fonts.flatMap(({ packages }) => packages.map((part) => part.name)),
+  )) {
+    rules.push(
+      fontRules(name, (path) => {
+        const file = path.split('/').at(-1) ?? ''
+        copyFileSync(path, join(NEW_BAR, file))
+        return `/@looks/${file}`
+      }),
+    )
+  }
+  for (const font of fonts) {
+    const chosen = `html[data-font='${font.label}'] body`
+    rules.push(
+      `${chosen},${chosen} *:not(code,pre,kbd,samp,code *,pre *){font-family:${stack(font)} !important}`,
+    )
+  }
+  for (const [name, { light, dark }] of Object.entries(palettes)) {
+    rules.push(
+      `html[data-colour='${name}']{${declarations(light)}}`,
+      `html.dark[data-colour='${name}']{${declarations(dark)}}`,
+    )
+  }
+  for (const [name, radius] of Object.entries(corners)) {
+    rules.push(`html[data-corners='${name}']{--radius:${radius}}`)
+  }
+  const groups = Object.fromEntries(
+    Object.entries({
+      colour: Object.keys(palettes),
+      font: fonts.map(({ label }) => label),
+      corners: Object.keys(corners),
+      'light or dark': ['Light', 'Dark'],
+    }).filter(([, values]) => values.length > 0),
+  )
+  writeFileSync(join(NEW_BAR, 'looks.css'), `${rules.join('\n')}\n`)
+  writeFileSync(
+    join(NEW_BAR, 'bar.js'),
+    `(${bar.toString()})(${JSON.stringify(groups)})\n`,
+  )
+  writeFileSync(
+    join(NEW_BAR, 'options.json'),
+    `${JSON.stringify({ palettes, fonts, corners }, null, 2)}\n`,
+  )
+  rmSync(BAR, { recursive: true, force: true })
+  renameSync(NEW_BAR, BAR)
+}
+
+function described(options: Options): string[] {
+  return [
+    ['Colours', Object.keys(options.palettes)] as const,
+    ['Fonts', options.fonts.map(({ label }) => label)] as const,
+    ['Corners', Object.keys(options.corners)] as const,
+  ]
+    .filter(([, names]) => names.length > 0)
+    .map(([title, names]) => `  ${title}: ${names.join(', ')}`)
+}
+
+function offeredCorners(): Record<string, string> {
+  const now = tokens(readFileSync(STYLES, 'utf8'), LIGHT).get('radius')
+  return now === undefined || Object.values(CORNERS).includes(now)
+    ? CORNERS
+    : { Current: now, ...CORNERS }
+}
+
+async function prepare(asked: string, characters: string): Promise<void> {
+  if (asked.trim() === '' && !existsSync(PALETTES)) {
+    throw new Refusal(USAGE)
+  }
+  const palettes = readPalettes(colourNames(readFileSync(STYLES, 'utf8')))
+  try {
+    const fonts = downloadFonts(asked)
+    const browser = await chromium.launch()
+    try {
+      const page = await browser.newPage()
+      const problems = [
+        ...(await paletteProblems(page, palettes)),
+        ...(await fontProblems(browser, fonts, characters)),
+      ]
+      if (problems.length > 0) {
+        throw new Refusal(problems.join('\n'))
+      }
+    } finally {
+      await browser.close()
+    }
+    const options = { palettes, fonts, corners: offeredCorners() }
+    writeBar(options)
+    say('The bar at the bottom of the app now switches between:')
+    described(options).forEach((line) => say(line))
+    say()
+    say('Next:')
+    say(
+      '  1. Run `make dev`, or `make dev-web` when there is no database. Reload the page if it was open.',
+    )
+    say(
+      '  2. Ask the user to look at /design and at a real page, in light and dark, and to name one of each.',
+    )
+    say(
+      `  3. Run make looks pick="${[Object.keys(palettes)[0], fonts[0]?.label, Object.keys(options.corners)[0]].filter((name) => name !== undefined).join(', ')}", with the names they chose. To keep the look as it is, run make looks pick=none.`,
+    )
+  } finally {
+    rmSync(DOWNLOADS, { recursive: true, force: true })
+  }
+}
+
+function readOptions(): Options {
+  if (!existsSync(OPTIONS)) {
+    throw new Refusal(
+      'There is nothing to pick from. Run make looks with fonts or palettes first.',
+    )
+  }
+  return optionsSchema.parse(JSON.parse(readFileSync(OPTIONS, 'utf8')))
+}
+
+function choose(options: Options, asked: string) {
+  const known = new Map<string, { group: string; name: string }>()
+  for (const [group, names] of Object.entries({
+    colour: Object.keys(options.palettes),
+    font: options.fonts.map(({ label }) => label),
+    corners: Object.keys(options.corners),
+  })) {
+    names.forEach((name) => known.set(name.toLowerCase(), { group, name }))
+  }
+  const chosen = new Map<string, string>()
+  for (const word of wordsIn(asked, /,/)) {
+    const found = known.get(word.toLowerCase())
+    if (found === undefined) {
+      throw new Refusal(
+        [`'${word}' is not one of the choices:`, ...described(options)].join(
+          '\n',
+        ),
+      )
+    }
+    if (chosen.has(found.group)) {
+      throw new Refusal(
+        `${chosen.get(found.group)} and ${found.name} are both for ${found.group}. Pick one.`,
+      )
+    }
+    chosen.set(found.group, found.name)
+  }
+  const open = [
+    ...new Set([...known.values()].map(({ group }) => group)),
+  ].filter((group) => !chosen.has(group))
+  if (open.length > 0) {
+    throw new Refusal(
+      [`Also name the ${open.join(' and the ')}:`, ...described(options)].join(
+        '\n',
+      ),
+    )
+  }
+  return {
+    colour: chosen.get('colour'),
+    font: options.fonts.find(({ label }) => label === chosen.get('font')),
+    corners: chosen.get('corners'),
+  }
+}
+
+function listedPackages(): Set<string> {
+  const manifest: unknown = JSON.parse(
+    readFileSync(join(frontend, 'package.json'), 'utf8'),
+  )
+  const listed = isRecord(manifest) ? manifest['dependencies'] : undefined
+  return new Set(isRecord(listed) ? Object.keys(listed) : [])
+}
+
+function withFont(css: string, font: Font): string {
+  const wanted = font.packages.map(({ name }) => name)
+  const theme = tokens(css, THEME)
+  const before = `${theme.get('font-sans')} ${theme.get('font-heading')}`
+  const sans = withToken(css, THEME, 'font-sans', stack(font))
+  const next = theme.has('font-heading')
+    ? withToken(sans, THEME, 'font-heading', 'var(--font-sans)')
+    : sans
+  const elsewhere = next.replaceAll(FONT_IMPORT, '')
+  const imported = [...css.matchAll(FONT_IMPORT)].map(([, name]) => name ?? '')
+  const stale = imported.filter((name) => {
+    const family = familyOf(frontend, name)
+    return (
+      !wanted.includes(name) &&
+      before.includes(family) &&
+      !elsewhere.includes(family)
+    )
+  })
+  const listed = listedPackages()
+  const added = wanted.filter((name) => !listed.has(name))
+  if (added.length > 0) {
+    const trouble = pnpm(frontend, 'add', '--prefer-offline', ...added)
+    if (trouble !== undefined) {
+      throw new Refusal(whyNoFonts(trouble))
+    }
+  }
+  const removed = stale.filter((name) => listed.has(name))
+  if (removed.length > 0) {
+    const trouble = pnpm(frontend, 'remove', ...removed)
+    if (trouble !== undefined) {
+      throw new Refusal(whyNoFonts(trouble))
+    }
+  }
+  const kept = next.replaceAll(FONT_IMPORT, (line, name: string) =>
+    stale.includes(name) ? '' : line,
+  )
+  const lines = wanted
+    .filter((name) => !imported.includes(name))
+    .map((name) => `@import "${name}";\n`)
+    .join('')
+  const last = [...commentsBlanked(kept).matchAll(ANY_IMPORT)].at(-1)
+  const at = last === undefined ? 0 : last.index + last[0].length
+  return kept.slice(0, at) + lines + kept.slice(at)
+}
+
+function pick(asked: string): void {
+  if (asked.trim().toLowerCase() === KEEP_AS_IT_IS) {
+    rmSync(LOOKS, { recursive: true, force: true })
+    say('The look stays as it was. The bar and its options are gone.')
+    return
+  }
+  const options = readOptions()
+  const { colour, font, corners } = choose(options, asked)
+  const before = KEPT_ON_FAILURE.map((path) => ({
+    path,
+    body: readFileSync(path),
+  }))
+  try {
+    let css = readFileSync(STYLES, 'utf8')
+    const palette = colour === undefined ? undefined : options.palettes[colour]
+    for (const [name, value] of Object.entries(palette?.light ?? {})) {
+      css = withToken(css, LIGHT, name, value)
+    }
+    for (const [name, value] of Object.entries(palette?.dark ?? {})) {
+      css = withToken(css, DARK, name, value)
+    }
+    if (corners !== undefined) {
+      css = withToken(css, LIGHT, 'radius', options.corners[corners] ?? '')
+    }
+    if (font !== undefined) {
+      css = withFont(css, font)
+    }
+    writeFileSync(STYLES, css)
+  } catch (problem) {
+    before.forEach(({ path, body }) => writeFileSync(path, body))
+    throw problem
+  }
+  rmSync(LOOKS, { recursive: true, force: true })
+  const chosen = { colours: colour, font: font?.label, corners }
+  say('Written to src/index.css. The bar and the other options are gone.')
+  for (const [group, name] of Object.entries(chosen)) {
+    say(`  ${group}: ${name ?? 'not offered, so it stays as it was'}`)
+  }
+  say()
+  say('Next:')
+  say(
+    '  1. Tune each component in src/components/ui to match: height, padding, shadow, and the hover, focus, disabled and invalid states.',
+  )
+  say(
+    '  2. Run `make check name=browser-tests` and open the pictures of the guide.',
+  )
+}
+
+async function main(): Promise<void> {
+  const { values } = parseArgs({
+    options: {
+      fonts: { type: 'string', default: '' },
+      chars: { type: 'string', default: '' },
+      pick: { type: 'string', default: '' },
+    },
+  })
+  if (values.pick.trim() === '') {
+    await prepare(values.fonts, values.chars)
+  } else {
+    pick(values.pick)
+  }
+}
+
+try {
+  await main()
+} catch (problem) {
+  const text = problem instanceof Error ? problem.message : String(problem)
+  say(
+    /Executable doesn't exist/.test(text)
+      ? 'The browser that measures colours and fonts is not installed. Run `make setup` first.'
+      : text,
+  )
+  say('Nothing was changed.')
+  process.exitCode = problem instanceof Refusal ? 2 : 1
+}

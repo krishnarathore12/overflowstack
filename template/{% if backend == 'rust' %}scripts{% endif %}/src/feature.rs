@@ -204,11 +204,12 @@ pub fn create(words: &[&str]) -> Outcome {
     }
     println!(
         "\nCreated feature '{plural}' from the '{SAMPLE}' sample. One of them is called '{}'. Next:\n  \
-        1. Edit the new migration in backend/migrations/, then schemas.rs and service.rs, to describe the real data.\n  \
-        2. make queries\n  \
-        3. make api-types\n  \
-        4. Link to /{} in the header, in frontend/src/routes/__root.tsx. The browser test fails until you do.\n  \
-        5. make verify\n",
+        1. make queries, then make api-types\n  \
+        2. Link to /{} in the header, in frontend/src/routes/__root.tsx. The browser test fails until you do.\n  \
+        3. Build the screen with made-up data and ask the user to approve it, as the build-feature skill says.\n  \
+        4. Then edit the new migration in backend/migrations/, schemas.rs and service.rs to describe the real data.\n  \
+        5. make queries, then make api-types\n  \
+        6. make verify\n",
         names.singular.prose(),
         names.plural.kebab()
     );

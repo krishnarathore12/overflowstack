@@ -15,6 +15,7 @@
       "Bash(gh pr merge *)",
       "Bash(*design-approved*)",
       "Bash(*scripts/design.py*)",
+      "Bash(*screen-approved*)",
       "Edit(/app.json)",
       "Write(/app.json)"
     ]

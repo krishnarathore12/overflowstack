@@ -20,11 +20,12 @@ SOURCES = (
 SKIPPED = {"__pycache__", ".DS_Store"}
 NEXT_STEPS = """
 Created feature '{plural}' from the '{sample}' sample. One of them is called '{singular}'. Next:
-  1. Edit backend/app/features/{plural}/models.py and schemas.py to describe the real data.
-  2. make migration m="add {plural}"
-  3. make api-types
-  4. Link to /{address} in the header, in frontend/src/routes/__root.tsx. The browser test fails until you do.
-  5. make verify
+  1. make api-types
+  2. Link to /{address} in the header, in frontend/src/routes/__root.tsx. The browser test fails until you do.
+  3. Build the screen with made-up data and ask the user to approve it, as the build-feature skill says.
+  4. Then edit backend/app/features/{plural}/models.py and schemas.py to describe the real data.
+  5. make migration m="add {plural}", then make api-types
+  6. make verify
 """
 FORMATTERS = (
     ("backend", ["uv", "run", "--locked", "ruff", "format", "--quiet"]),

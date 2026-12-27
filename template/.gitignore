@@ -7,6 +7,7 @@ target/
 .lake/
 coverage.lcov
 .claude/skills/fastapi
+design/*.design/
 
 .venv/
 __pycache__/

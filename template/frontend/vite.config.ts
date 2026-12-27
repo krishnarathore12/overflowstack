@@ -45,6 +45,48 @@ function appTitle(name: string): Plugin {
   }
 }
 
+const LOOKS_TYPES: Record<string, string> = {
+  css: 'text/css',
+  js: 'text/javascript',
+  woff2: 'font/woff2',
+}
+
+function looksBar(): Plugin {
+  const folder = fileURLToPath(new URL('.looks/bar', import.meta.url))
+  return {
+    name: 'looks-bar',
+    apply: 'serve',
+    configureServer: (server) => {
+      server.middlewares.use('/@looks', (request, response, next) => {
+        const [, name = '', kind = ''] =
+          /^\/([\w-]+\.(css|js|woff2))$/.exec(request.url ?? '') ?? []
+        if (name === '' || !existsSync(`${folder}/${name}`)) {
+          next()
+          return
+        }
+        response.setHeader('Content-Type', LOOKS_TYPES[kind] ?? '')
+        response.setHeader('Cache-Control', 'no-store')
+        response.end(readFileSync(`${folder}/${name}`))
+      })
+    },
+    transformIndexHtml: () =>
+      existsSync(`${folder}/options.json`)
+        ? [
+            {
+              tag: 'link',
+              attrs: { rel: 'stylesheet', href: '/@looks/looks.css' },
+              injectTo: 'head',
+            },
+            {
+              tag: 'script',
+              attrs: { src: '/@looks/bar.js', defer: true },
+              injectTo: 'body',
+            },
+          ]
+        : [],
+  }
+}
+
 function portFrom(
   env: Record<string, string>,
   name: string,
@@ -88,6 +130,7 @@ export default defineConfig(({ command, mode, isPreview }) => ({
     react(),
     tailwindcss(),
     appTitle(appName),
+    looksBar(),
   ],
   define: { 'import.meta.env.VITE_APP_NAME': JSON.stringify(appName) },
   resolve: {

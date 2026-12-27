@@ -8,11 +8,14 @@ export const debuggingPort = Number(
   process.env.BROWSER_DEBUGGING_PORT ?? DEFAULT_DEBUGGING_PORT,
 )
 
-export async function expectCleanDesign(page: Page): Promise<void> {
+export async function expectCleanDesign(
+  page: Page,
+  name = 'screen',
+): Promise<void> {
   const width = page.viewportSize()?.width ?? 'full'
   await page.screenshot({
-    path: test.info().outputPath(`screen-${width}.png`),
-    fullPage: true,
+    path: test.info().outputPath(`${name}-${width}.png`),
+    fullPage: name === 'screen',
   })
   const findings = await detect([
     '--cdp',

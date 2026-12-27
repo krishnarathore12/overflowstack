@@ -53,6 +53,7 @@ _skip_if_exists:
   - .env.example
   - compose.yml
   - verify.project.json
+  - design/**
   - backend/uv.lock
   - backend/app/**
   - backend/tests/**
@@ -78,6 +79,7 @@ _message_after_copy: |
 
 _message_after_update: |
   Template updated. Run `make relock` if dependencies changed, then `make verify`.
+  Your browser tests are your own files, so to also test what opens in the design guide, copy frontend/e2e/design.spec.ts from a new project.
   New rules apply at once, so old code may need fixing; `make check` lists every check.
   On GitHub, run `bash scripts/github_ruleset.sh` once more, so that merging also needs the diff-check job.
 
