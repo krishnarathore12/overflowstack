@@ -58,12 +58,13 @@ make design-approved stock=1              # keep the plain shadcn look on purpos
 |---|---|
 | After each edit by Claude Code | Formatter, linter and design check on the edited file |
 | When Claude Code finishes a turn | `make verify-fast`, if files changed |
-| `git commit` | Credential scan and `make verify-fast` |
-| `git push` | `make verify` |
-| Pull request | `make verify`, changed-line coverage, the diff check summary |
+| `git commit` | Credential scan and `make verify-fast`. Refused if your files differ from what is staged |
+| `git push` | `make verify`. Refused if your files differ from the commit |
+| Pull request | `make verify`, changed-line coverage, and the diff check from `main`'s own copy |
 
 - `make verify-fast` needs no database: structure, no-comments, the diff check against `main`, lint, design, types, unit tests, the API contract and the route tree.
 - `make verify` adds database tests, migration tests, {% if backend == 'rust' %}a check of every SQL query against the schema, {% endif %}API fuzzing, unused-code checks, the production build and browser tests, which also scan the rendered design.
+- On a pull request, any change to a check fails the `diff-check` job. Read it, then add the `ratchet-override` label to accept it. The label stays on for later pushes, so read those too.
 - `make check name=<check>` runs one check. `make check` lists them.
 - Each run records its result in `.verify/last.json`.
 - Checks run side by side. `VERIFY_JOBS=1 make verify` runs them one at a time, which is easier to read when debugging.

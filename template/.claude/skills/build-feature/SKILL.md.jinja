@@ -13,7 +13,7 @@ Before any code, write the names of the browser tests, one per thing the user mu
 
 ## 2. Create it
 
-Run `make feature name=<plural>`, adding `singular=<one>` when it is not the name minus "s". The name is lowercase letters only.
+Run `make feature name=<plural>`, with `_` between words, such as `line_items`. It prints the singular it worked out; if that is wrong, undo and run it again with `singular=<one>`. Words the code already uses, such as `returns`, are refused: pick a more exact name.
 
 If it refuses because the project has no design system yet, use the `design-system` skill, wait for the user's approval, and come back.
 

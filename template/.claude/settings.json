@@ -2,11 +2,12 @@
   "permissions": {
     "deny": [
       "Bash(git *--no-verify*)",
-      "Bash(git commit -n *)",
+      "Bash(git commit -n*)",
       "Bash(git commit * -n)",
       "Bash(git commit * -n *)",
-      "Bash(git config *hooksPath*)",
-      "Bash(*RATCHET_OVERRIDE*)",
+      "Bash(*hooksPath*)",
+      "Bash(*RATCHET_*)",
+      "Bash(*ratchet-override*)",
       "Edit(**/acceptance/**)",
       "Write(**/acceptance/**)"
     ],

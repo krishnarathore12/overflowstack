@@ -1,3 +1,4 @@
+mod emptied;
 mod migrations;
 mod rules;
 
@@ -10,15 +11,17 @@ use std::path::Path;
 use regex::{Regex, RegexBuilder};
 use serde_json::Value;
 
-use crate::project::{Outcome, git_text, option, read, root};
+use crate::project::{Outcome, git_text, home, option, read};
 use rules::{
-    CHECKER_CONFIG, CODE_SUFFIXES, DESIGN_SYSTEM, HIGHER_IS_WEAKER, HUMAN_OWNED, LOWER_IS_WEAKER,
-    MARKERS, MIGRATIONS, NOT_COUNTED, SNAPSHOT_FLAGS, TEST_DEFINITIONS, TEST_FILES, TURNED_OFF,
+    CHECKER_CONFIG, CODE_SUFFIXES, DESIGN_SYSTEM, HIGHER_IS_WEAKER, HUMAN_OWNED, LINT_OFF,
+    LOWER_IS_WEAKER, MARKERS, MIGRATIONS, NOT_COUNTED, SNAPSHOT_FLAGS, TEST_DEFINITIONS,
+    TEST_FILES, TURNED_OFF,
 };
 
 const ADVICE: &str = "What to do: remove the weakening and fix the cause in the code. \
     If a test or a check is itself wrong, stop and tell the user. \
-    Only a human accepts a justified exception, by adding the `ratchet-override` label to the pull request.";
+    A justified exception needs a person: they read this list and add the `ratchet-override` label to the pull request. \
+    Never add that label yourself.";
 
 type Changes = BTreeMap<String, char>;
 type Found = Result<Vec<String>, Box<dyn Error>>;
@@ -176,6 +179,46 @@ fn test_findings(files: &[Versions], changes: &Changes) -> Found {
     Ok(findings)
 }
 
+fn emptied_findings(files: &[Versions]) -> Result<(Vec<String>, Vec<String>), regex::Error> {
+    let (mut empty, mut fewer) = (Vec::new(), Vec::new());
+    for file in files {
+        if file.path.ends_with(".rs") && !file.path.starts_with("scripts/")
+            || matches(&file.path, TEST_FILES)
+        {
+            let found = emptied::compare(&file.path, &file.old, &file.new)?;
+            empty.extend(found.empty.iter().map(|test| {
+                format!("test that checks nothing: {test}. Assert what the code should do")
+            }));
+            fewer.extend(found.fewer);
+        }
+    }
+    Ok((empty, fewer))
+}
+
+fn lint_findings(files: &[Versions]) -> Found {
+    let off = pattern(LINT_OFF)?;
+    let changed = files
+        .iter()
+        .filter(|file| matches(&file.path, &["frontend/.oxlintrc*.json"]))
+        .filter(|file| !file.old.is_empty() && file.delta(&off) > 0);
+    Ok(changed
+        .map(|file| {
+            let added = file.added_lines();
+            let rules: BTreeSet<&str> = off
+                .captures_iter(&added)
+                .filter_map(|found| found.get(1))
+                .map(|rule| rule.as_str())
+                .collect();
+            let rules: Vec<&str> = rules.into_iter().collect();
+            format!(
+                "lint rule turned off in {}: {}",
+                file.path,
+                rules.join(", ")
+            )
+        })
+        .collect())
+}
+
 fn numbers(regex: &Regex, text: &str) -> BTreeMap<String, f64> {
     regex
         .captures_iter(text)
@@ -297,6 +340,37 @@ fn design_findings(files: &[Versions]) -> Vec<String> {
         .collect()
 }
 
+fn settings_only(path: &str, text: &str) -> String {
+    if path == "frontend/package.json" {
+        let mut manifest: Value = serde_json::from_str(text).unwrap_or_default();
+        if let Some(settings) = manifest.as_object_mut() {
+            settings.retain(|name, _| name != "dependencies" && name != "devDependencies");
+        }
+        return manifest.to_string();
+    }
+    if path == "backend/Cargo.toml"
+        && let Ok(mut manifest) = text.parse::<toml::Table>()
+    {
+        if let Some(workspace) = manifest
+            .get_mut("workspace")
+            .and_then(toml::Value::as_table_mut)
+        {
+            workspace.remove("dependencies");
+        }
+        return manifest.to_string();
+    }
+    text.to_owned()
+}
+
+fn changed_checker_files(files: &[Versions]) -> Vec<&str> {
+    files
+        .iter()
+        .filter(|file| matches(&file.path, CHECKER_CONFIG))
+        .filter(|file| settings_only(&file.path, &file.old) != settings_only(&file.path, &file.new))
+        .map(|file| file.path.as_str())
+        .collect()
+}
+
 fn paths_matching<'a>(files: &'a [Versions], patterns: &[&str]) -> Vec<&'a str> {
     files
         .iter()
@@ -307,11 +381,17 @@ fn paths_matching<'a>(files: &'a [Versions], patterns: &[&str]) -> Vec<&'a str> 
 
 fn notes(files: &[Versions]) -> Vec<String> {
     let mut listed = Vec::new();
-    let config = paths_matching(files, CHECKER_CONFIG);
-    if !config.is_empty() {
+    let edited: Vec<&str> = files
+        .iter()
+        .filter(|file| {
+            matches(&file.path, TEST_FILES) && !file.old.is_empty() && !file.new.is_empty()
+        })
+        .map(|file| file.path.as_str())
+        .collect();
+    if !edited.is_empty() {
         listed.push(format!(
-            "checker configuration changed, read these before merging: {}",
-            config.join(", ")
+            "existing tests edited, check that they still prove the same thing: {}",
+            edited.join(", ")
         ));
     }
     let design = paths_matching(files, DESIGN_SYSTEM);
@@ -363,22 +443,41 @@ pub fn check(words: &[&str]) -> Outcome {
         .keys()
         .map(|path| Versions::of(&base, path))
         .collect();
-    let findings = [
+    let (empty_tests, weaker_tests) = emptied_findings(&files)?;
+    let mut findings = [
         marker_findings(&files)?,
         test_findings(&files, &changes)?,
+        empty_tests,
+        lint_findings(&files)?,
         config_findings(&files)?,
         path_findings(&changes),
         migrations::data_loss_findings(&changes)?,
         design_findings(&files),
     ]
     .concat();
+    let mut listed = notes(&files);
+    if !weaker_tests.is_empty() {
+        listed.push(format!(
+            "tests that check less than before: {}",
+            weaker_tests.join(", ")
+        ));
+    }
+    let checkers = changed_checker_files(&files);
+    if !checkers.is_empty() {
+        let strict = env::var("RATCHET_STRICT").is_ok_and(|value| value == "1");
+        let target = if strict { &mut findings } else { &mut listed };
+        target.push(format!(
+            "checker configuration changed, a person must read and accept these before merging: {}",
+            checkers.join(", ")
+        ));
+    }
     let short = git_text(&["rev-parse", "--short", &base]).trim().to_owned();
     let mut lines = vec![format!(
         "ratchet: {} changed files compared with {short}",
         changes.len()
     )];
     lines.extend(findings.iter().map(|finding| format!("FAIL  {finding}")));
-    lines.extend(notes(&files).iter().map(|note| format!("NOTE  {note}")));
+    lines.extend(listed.iter().map(|note| format!("NOTE  {note}")));
     let overridden =
         !findings.is_empty() && env::var("RATCHET_OVERRIDE").is_ok_and(|value| value == "1");
     if overridden {
@@ -389,8 +488,8 @@ pub fn check(words: &[&str]) -> Outcome {
         lines.push(ADVICE.to_owned());
     }
     let report = lines.join("\n") + "\n";
-    fs::create_dir_all(root().join(".verify"))?;
-    fs::write(root().join(".verify/ratchet.txt"), &report)?;
+    fs::create_dir_all(home().join(".verify"))?;
+    fs::write(home().join(".verify/ratchet.txt"), &report)?;
     print!("{report}");
     Ok(u8::from(!findings.is_empty() && !overridden))
 }
