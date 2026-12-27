@@ -141,11 +141,12 @@ Claude Code and Codex share these skills in every generated project. Each folder
 | `add-check` | Turns a correction into a check, and proves it by planting the mistake |
 | `build-feature` | Takes a request to a screen you approve, with made-up data, and then to the database and API behind it |
 | `design-system` | Lets you choose colours, font and corners in the running app, builds the design system before the first screen, and puts every later change of look, and every missing component, into it |
+| `design-taste` | Applies the rules in `design/taste.md` to every look and screen, and adds to them when you say "learn from this". Fifteen rules come with it; they are yours to change |
 | `product-ux` | Finds out who opens a page and what they decide there, writes it on one page, and waits for your approval |
 | `review-ui` | Opens pictures of the rendered screens, compares them with the ones you approved, and fixes what no detector sees |
 | `prove` | Only with `proofs=true`: takes a business rule from one sentence to a proof in Lean, and stops with the numbers if the rule is false |
 
-Both agents can select a skill from the request. In Codex, you can also name one directly with `$add-check`, `$build-feature`, `$design-system`, `$product-ux`, or `$review-ui`. A check keeps the skills short and confirms that the commands they mention exist. The edit and end-of-turn hooks are specific to Claude Code. `make setup` also links the skill that ships inside FastAPI for Claude Code.
+Both agents can select a skill from the request. In Codex, you can also name one directly with `$add-check`, `$build-feature`, `$design-system`, `$design-taste`, `$product-ux`, or `$review-ui`. A check keeps the skills short and confirms that the commands they mention exist. The edit and end-of-turn hooks are specific to Claude Code. `make setup` also links the skill that ships inside FastAPI for Claude Code.
 
 Two more are worth installing for yourself, in `~/.claude/skills`: [shadcn/ui](https://ui.shadcn.com/docs/skills) and [Supabase's Postgres practices](https://github.com/supabase/agent-skills).
 
@@ -201,19 +202,21 @@ Results on 27 December 2026, after `make looks` and screen-first features were a
 | Hooks in a real Claude Code session ** | the session-start hook ran; the stop hook blocked a type error, and the agent fixed it |
 | Credential scan ** | a planted AWS key is refused at commit |
 
-Results for the Rust backend with proofs on 27 December 2026, after the design system was added, on an Apple M5 against a local Postgres 17. The row marked * is from 26 December, before the design system:
+Results for the Rust backend on 27 December 2026, after the same changes, on an Apple M5 against a local Postgres 17. The row marked * is from 26 December, before the design system:
 
 | Test | Result |
 |---|---|
-| Fresh project, `make verify-fast` | 15 checks pass; 2.6 s once built, 5 to 8 s after a backend edit, about 0.4 s when nothing changed |
-| Fresh project, `make verify` | 25 checks pass in 27 to 33 s once warm, with the proofs skipped because the rules had not changed. Checking the proofs alone takes 28 to 50 s. The first run took about 2 minutes |
-| Planted mistakes | 105 of 105 caught, 11 of them in the proofs |
-| Hooks, skipping unchanged checks, the design system, isolation, `copier update` | 22 of 22, 12 of 12, 17 of 17, 7 of 7, 8 of 8 |
-| `make feature name=invoices` * | passes all 25 checks once the header links to it |
+| Fresh project, `make verify-fast` | 15 checks pass; 23.9 s with every check run while Python was tested too, under a second when nothing changed |
+| Fresh project with proofs, `make verify` | 26 checks pass, in about 3.5 minutes the first time and in about half a minute to a minute after that, with the proofs skipped because the rules had not changed |
+| The same run, repeated | Two of the first three full runs failed because Chrome could not take a picture for up to two minutes, also of pages that had not changed. Five runs of the version before this one and five of this one, in turns, then all passed. The cause is not known |
+| Planted mistakes | 111 of 111 caught, 11 of them in the proofs |
+| Hooks, the design system, isolation, `copier update` | 22 of 22, 17 of 17, 7 of 7, 8 of 8 |
+| Skipping unchanged checks | 11 of 11 without proofs. The part about proofs was not run again |
+| `make feature name=invoices` * | passes every check of that day once the header links to it |
 
 ## Not tested yet
 
-- The `product-ux` skill, and the new steps in `design-system`, `build-feature` and `review-ui`, in a real Claude Code or Codex session. The commands they use are tested; whether an agent picks and follows them is not. The step for Sutra was tried by hand once.
+- The `product-ux` and `design-taste` skills, and the new steps in `design-system`, `build-feature` and `review-ui`, in a real Claude Code or Codex session. The commands they use are tested; whether an agent picks and follows them is not. The step for Sutra was tried by hand once.
 - The `design-system` skill as it was before that, beyond one trial project, which used Claude Code and Python.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
 - What opens in the design guide, in the self-tests. The sample guide has no dialog, menu or select. It was tried by hand with one of each, and with text too pale to read in a dialog, which failed as it should.

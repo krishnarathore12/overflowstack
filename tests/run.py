@@ -868,7 +868,7 @@ def project_path(args: argparse.Namespace) -> Path:
 
 def command_generate(args: argparse.Namespace) -> int:
     project = generate(project_path(args), backend=args.backend, proofs=args.proofs)
-    for name in ("add-check", "build-feature", "design-system", "product-ux", "review-ui", *(["prove"] if args.proofs else [])):
+    for name in ("add-check", "build-feature", "design-system", "design-taste", "product-ux", "review-ui", *(["prove"] if args.proofs else [])):
         codex = project / ".agents" / "skills" / name / "SKILL.md"
         claude = project / ".claude" / "skills" / name / "SKILL.md"
         if not codex.is_file() or not codex.samefile(claude):
@@ -1475,7 +1475,7 @@ def command_screens(args: argparse.Namespace) -> int:
     done = run(["make", "verify"], project)
     results.append(expect(done.returncode == 0, "every check passes once the screen uses the real API", done.stdout[-5000:] + done.stderr))
     reset(project)
-    shutil.rmtree(project / "design", ignore_errors=True)
+    shutil.rmtree(project / "design/invoices.design", ignore_errors=True)
     print(f"\n{sum(results)} of {len(results)} screen-first behaviours confirmed")
     return 0 if all(results) else 1
 

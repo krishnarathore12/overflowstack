@@ -85,7 +85,7 @@ The made-up data is in the feature's `sample.ts`. `make verify` fails until the 
 
 The project's rules are not written in a document. Each one is a check, and the failure message says what to do.
 
-Claude Code and Codex share {% if proofs %}six{% else %}five{% endif %} skills. Use `add-check` to prevent a repeated mistake, `build-feature` to implement a feature, `design-system` to build or change the look, `product-ux` to decide what a page is for,{% if proofs %} `prove` to prove a business rule for every input,{% endif %} and `review-ui` to inspect a rendered screen. In Codex, type `$` to pick a skill. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
+Claude Code and Codex share {% if proofs %}seven{% else %}six{% endif %} skills. Use `add-check` to prevent a repeated mistake, `build-feature` to implement a feature, `design-system` to build or change the look, `design-taste` to apply the rules in `design/taste.md`, which you can change, `product-ux` to decide what a page is for,{% if proofs %} `prove` to prove a business rule for every input,{% endif %} and `review-ui` to inspect a rendered screen. In Codex, type `$` to pick a skill. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
 
 {% if proofs -%}
 ## Proofs
@@ -122,6 +122,7 @@ frontend/src/components/ui/        shadcn/ui components, tuned to this project
 frontend/src/components/patterns/  what the product repeats, such as the page header
 frontend/src/lib/                  shared helpers and the generated API client
 frontend/e2e/<name>.spec.ts        browser tests
+design/taste.md                    what good looks like in this project
 design/<name>/                     what a page is for, and pictures of the screen you approved
 ```
 

@@ -1,4 +1,4 @@
-import { ArrowUp, ArrowUpRight, Braces, ChevronDown, Compass, Palette, PanelsTopLeft, Play, ShieldCheck, Sigma, Terminal } from 'lucide-react'
+import { ArrowUp, ArrowUpRight, Braces, ChevronDown, Compass, Palette, Eye, PanelsTopLeft, Play, ShieldCheck, Sigma, Terminal } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
@@ -166,6 +166,7 @@ export function Failures() {
 const skills = [
   { name: 'product-ux', Icon: Compass, description: 'Find out who opens a page and what they decide there. Write it on one page before anything is built.' },
   { name: 'design-system', Icon: Palette, description: 'Agree on a look with you before the first screen. Screens then use only that, so a change happens in one place.' },
+  { name: 'design-taste', Icon: Eye, description: 'Apply fifteen design rules to every look and screen. Change them, or add your own by saying “learn from this”.' },
   { name: 'add-check', Icon: ShieldCheck, description: 'Turn a repeated mistake into a check. Plant the mistake to prove the check catches it.' },
   { name: 'build-feature', Icon: Braces, description: 'Build the screen with made-up data, wait for your approval, then add the database, API and tests.' },
   { name: 'review-ui', Icon: PanelsTopLeft, description: 'Compare the finished screen with the one you approved, and catch visual issues that automated rules miss.' },
@@ -175,8 +176,8 @@ const skills = [
 export function Skills() {
   return (
     <section id="skills" className="shell block-section">
-      <h2>Six skills for Claude Code and Codex.</h2>
-      <ul className="mt-12 grid gap-10 md:grid-cols-3">
+      <h2>Seven skills for Claude Code and Codex.</h2>
+      <ul className="mt-12 grid gap-10 md:grid-cols-2 lg:grid-cols-4">
         {skills.map(({ name, folder = name, Icon, description }) => (
           <li key={name}>
             <Icon size={28} strokeWidth={1.6} className="mb-5 text-primary" />
