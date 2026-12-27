@@ -14,11 +14,6 @@ if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   exit 0
 fi
 
-if [ -z "$(git status --porcelain 2>/dev/null)" ]; then
-  rm -f "$STATE/stop-blocks"
-  exit 0
-fi
-
 FP=$(make -s fingerprint 2>/dev/null)
 if [ -n "$FP" ]; then
   for KNOWN in green session-baseline; do

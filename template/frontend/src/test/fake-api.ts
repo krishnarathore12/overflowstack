@@ -7,7 +7,7 @@ type RecordedRequest = {
   body: unknown
 }
 
-type Route = (request: RecordedRequest) => Response
+type Route = (request: RecordedRequest) => Response | Promise<Response>
 
 type FakeApi = {
   requests: RecordedRequest[]

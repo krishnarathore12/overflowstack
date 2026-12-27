@@ -1,3 +1,5 @@
+mod names;
+
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -5,8 +7,9 @@ use std::process::Command;
 
 use crate::design::{self, BUILD_IT_FIRST, NOT_APPROVED};
 use crate::project::{Outcome, backend, command, files_under, frontend, option, root, shown};
+use names::Names;
 
-const SAMPLE: (&str, &str) = ("notes", "note");
+const SAMPLE: &str = "notes";
 const SOURCES: &[&str] = &[
     "backend/crates/features/notes",
     "frontend/src/features/notes",
@@ -14,49 +17,6 @@ const SOURCES: &[&str] = &[
     "frontend/e2e/notes.spec.ts",
 ];
 const SAMPLE_MIGRATION: &str = "_create_notes.";
-
-struct Names {
-    pairs: [(String, String); 4],
-}
-
-fn capitalized(word: &str) -> String {
-    let mut letters = word.chars();
-    letters
-        .next()
-        .map(|first| first.to_uppercase().chain(letters).collect())
-        .unwrap_or_default()
-}
-
-impl Names {
-    fn new(plural: &str, singular: &str) -> Self {
-        let pair = |old: &str, new: &str| (old.to_owned(), new.to_owned());
-        Self {
-            pairs: [
-                pair(&capitalized(SAMPLE.0), &capitalized(plural)),
-                pair(SAMPLE.0, plural),
-                pair(&capitalized(SAMPLE.1), &capitalized(singular)),
-                pair(SAMPLE.1, singular),
-            ],
-        }
-    }
-
-    fn rename(&self, text: &str) -> String {
-        let slot = |index: usize| format!("\u{0}{index}\u{0}");
-        let marked = self
-            .pairs
-            .iter()
-            .enumerate()
-            .fold(text.to_owned(), |text, (index, (old, _))| {
-                text.replace(old, &slot(index))
-            });
-        self.pairs
-            .iter()
-            .enumerate()
-            .fold(marked, |text, (index, (_, new))| {
-                text.replace(&slot(index), new)
-            })
-    }
-}
 
 fn sample_files(source: &Path) -> Vec<PathBuf> {
     if source.is_file() {
@@ -68,7 +28,13 @@ fn sample_files(source: &Path) -> Vec<PathBuf> {
 
 fn write_copy(names: &Names, path: &Path, target: &Path) -> Result<PathBuf, Box<dyn Error>> {
     fs::create_dir_all(target.parent().unwrap_or(target))?;
-    fs::write(target, names.rename(&fs::read_to_string(path)?))?;
+    let typescript = path
+        .extension()
+        .is_some_and(|extension| extension == "ts" || extension == "tsx");
+    fs::write(
+        target,
+        names.rename(&fs::read_to_string(path)?, typescript)?,
+    )?;
     println!("  created {}", shown(target));
     Ok(target.to_owned())
 }
@@ -85,7 +51,7 @@ fn copy_migration(names: &Names) -> Result<(), Box<dyn Error>> {
             .to_string_lossy()
             .into_owned();
         if let Some((_, rest)) = name.split_once(SAMPLE_MIGRATION) {
-            let renamed = names.rename(&format!("{SAMPLE_MIGRATION}{rest}"));
+            let renamed = names.rename(&format!("{SAMPLE_MIGRATION}{rest}"), false)?;
             write_copy(
                 names,
                 &path,
@@ -124,7 +90,8 @@ fn register(plural: &str) -> Result<(), Box<dyn Error>> {
     )
 }
 
-fn tidy(written: &[PathBuf]) {
+fn tidy(written: &[PathBuf]) -> bool {
+    let mut ready = true;
     let screens: Vec<String> = written
         .iter()
         .filter(|path| path.starts_with(frontend()))
@@ -162,12 +129,10 @@ fn tidy(written: &[PathBuf]) {
             .is_ok_and(|status| status.success())
         {
             println!("Could not {task}.");
+            ready = false;
         }
     }
-}
-
-fn is_word(text: &str, shortest: usize) -> bool {
-    (shortest..=40).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_lowercase())
+    ready
 }
 
 pub fn create(words: &[&str]) -> Outcome {
@@ -185,27 +150,24 @@ pub fn create(words: &[&str]) -> Outcome {
         Ok(_) => {}
     }
     let plural = words.first().copied().unwrap_or_default().trim();
-    let given = option(words, "--singular").unwrap_or_default().trim();
-    let singular = if given.is_empty() {
-        plural.strip_suffix('s').unwrap_or(plural)
-    } else {
-        given
+    let singular = option(words, "--singular").unwrap_or_default().trim();
+    let names = match Names::choose(plural, singular) {
+        Ok(names) => names,
+        Err(problem) => {
+            println!("{problem}");
+            return Ok(2);
+        }
     };
-    if !is_word(plural, 3) || !is_word(singular, 2) {
-        println!(
-            "Give a plural lowercase name made of letters, for example: make feature name=invoices"
-        );
-        return Ok(2);
-    }
-    if plural == singular {
-        println!("'{plural}' needs a singular form: make feature name={plural} singular=...");
-        return Ok(2);
-    }
-    let names = Names::new(plural, singular);
-    let targets: Vec<(PathBuf, PathBuf)> = SOURCES
+    let plural = names.plural.snake();
+    let targets = SOURCES
         .iter()
-        .map(|source| (root().join(source), root().join(names.rename(source))))
-        .collect();
+        .map(|source| {
+            Ok((
+                root().join(source),
+                root().join(names.rename(source, false)?),
+            ))
+        })
+        .collect::<Result<Vec<(PathBuf, PathBuf)>, regex::Error>>()?;
     let taken: Vec<String> = targets
         .iter()
         .filter(|(_, target)| !sample_files(target).is_empty())
@@ -229,20 +191,26 @@ pub fn create(words: &[&str]) -> Outcome {
     }
     let mut written = Vec::new();
     for path in targets.iter().flat_map(|(source, _)| sample_files(source)) {
-        let target = root().join(names.rename(&shown(&path)));
+        let target = root().join(names.rename(&shown(&path), false)?);
         written.push(write_copy(&names, &path, &target)?);
     }
     copy_migration(&names)?;
-    register(plural)?;
-    tidy(&written);
+    register(&plural)?;
+    if !tidy(&written) {
+        println!(
+            "\nThe files for '{plural}' are there, but they are not ready. Fix the problems above first."
+        );
+        return Ok(1);
+    }
     println!(
-        "\nCreated feature '{plural}' from the '{}' sample. Next:\n  \
+        "\nCreated feature '{plural}' from the '{SAMPLE}' sample. One of them is called '{}'. Next:\n  \
         1. Edit the new migration in backend/migrations/, then schemas.rs and service.rs, to describe the real data.\n  \
         2. make queries\n  \
         3. make api-types\n  \
-        4. Link to /{plural} in the header, in frontend/src/routes/__root.tsx. The browser test fails until you do.\n  \
+        4. Link to /{} in the header, in frontend/src/routes/__root.tsx. The browser test fails until you do.\n  \
         5. make verify\n",
-        SAMPLE.0
+        names.singular.prose(),
+        names.plural.kebab()
     );
     Ok(0)
 }

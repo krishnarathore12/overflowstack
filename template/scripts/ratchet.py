@@ -10,9 +10,13 @@ import sys
 import tomllib
 from fnmatch import fnmatch
 from pathlib import Path
+from typing import Any
 
-ROOT = Path(__file__).resolve().parent.parent
-REPORT = ROOT / ".verify" / "ratchet.txt"
+from checks_in_tests import compare
+
+HOME = Path(__file__).resolve().parent.parent
+ROOT = Path(os.environ.get("RATCHET_ROOT") or HOME).resolve()
+REPORT = HOME / ".verify" / "ratchet.txt"
 CODE_SUFFIXES = (".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 NOT_COUNTED = (
     "scripts/*",
@@ -60,7 +64,13 @@ HIGHER_IS_WEAKER = (
 )
 MIGRATIONS = ("backend/migrations/versions/*",)
 DATA_LOSS = {"drop_column", "drop_table"}
-DATA_LOSS_SQL = re.compile(r"\b(drop\s+(table|column)|truncate|delete\s+from)\b", re.IGNORECASE)
+DATA_LOSS_SQL = re.compile(r"\b(truncate|delete\s+from)\b", re.IGNORECASE)
+DROPPED_SQL = re.compile(r'\bdrop\s+"?(\w+)', re.IGNORECASE)
+KEEPS_DATA = {
+    "constraint", "default", "expression", "function", "identity", "index", "not", "policy", "rule", "trigger", "view",
+}
+LINT_OFF = r"\"[\w@/-]+\"\s*:\s*(?:\[\s*)?\"(?:off|allow|warn)\""
+WEAKER_MYPY = {"ignore_errors": True, "ignore_missing_imports": True, "strict": False, "follow_imports": "skip"}
 HUMAN_OWNED = ("*/acceptance/*", "acceptance/*")
 CHECKER_CONFIG = (
     "Makefile",
@@ -81,6 +91,7 @@ CHECKER_CONFIG = (
     "frontend/.ast-grep/*",
     "frontend/.impeccable/*",
     ".impeccable/*",
+    "frontend/vite.config.*",
     "frontend/vitest.config.*",
     "frontend/playwright.config.*",
     "frontend/design-scan.ts",
@@ -100,7 +111,8 @@ DESIGN_SYSTEM = (
 ADVICE = (
     "What to do: remove the weakening and fix the cause in the code. "
     "If a test or a check is itself wrong, stop and tell the user. "
-    "Only a human accepts a justified exception, by adding the `ratchet-override` label to the pull request."
+    "A justified exception needs a person: they read this list and add the `ratchet-override` label to the pull request. "
+    "Never add that label yourself."
 )
 
 
@@ -183,9 +195,65 @@ def test_findings(base: str, changes: dict[str, str]) -> list[str]:
     return findings
 
 
+def emptied_findings(base: str, changes: dict[str, str]) -> tuple[list[str], list[str]]:
+    empty, fewer = [], []
+    for path in changes:
+        if matches(path, TEST_FILES):
+            now_empty, now_fewer = compare(path, before(base, path), after(path))
+            empty.extend(f"test that checks nothing: {test}. Assert what the code should do" for test in now_empty)
+            fewer.extend(now_fewer)
+    return empty, fewer
+
+
 def added_lines(base: str, path: str) -> str:
     old = set(before(base, path).splitlines())
     return "\n".join(line for line in after(path).splitlines() if line not in old)
+
+
+def toml(text: str) -> dict[str, Any]:
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return {}
+
+
+def python_lint_gaps(text: str) -> set[str]:
+    data = toml(text)
+    tools = data.get("tool", {})
+    ruff = tools.get("ruff", data)
+    lint = ruff.get("lint", {})
+    gaps = {f"Ruff {rule}" for key in ("ignore", "extend-ignore") for rule in lint.get(key, [])}
+    for key in ("per-file-ignores", "extend-per-file-ignores"):
+        gaps |= {f"Ruff {rule} in {where}" for where, rules in lint.get(key, {}).items() for rule in rules}
+    gaps |= {f"Ruff in {where}" for key in ("exclude", "extend-exclude") for where in (*ruff.get(key, []), *lint.get(key, []))}
+    mypy = tools.get("mypy", {})
+    for part in (mypy, *mypy.get("overrides", [])):
+        where = f" in {part['module']}" if "module" in part else ""
+        gaps |= {f"mypy {code}{where}" for code in part.get("disable_error_code", [])}
+        gaps |= {f"mypy {key}{where}" for key, weak in WEAKER_MYPY.items() if part.get(key) == weak}
+    return gaps
+
+
+def selected_rules(text: str) -> set[str]:
+    data = toml(text)
+    return set(data.get("tool", {}).get("ruff", data).get("lint", {}).get("select", []))
+
+
+def lint_findings(base: str, changes: dict[str, str]) -> list[str]:
+    findings = []
+    for path in changes:
+        old, new = before(base, path), after(path)
+        if not old or not new:
+            continue
+        off: set[str] = set()
+        if matches(path, ("backend/pyproject.toml", "backend/ruff-base.toml")):
+            off = python_lint_gaps(new) - python_lint_gaps(old)
+            off |= {f"Ruff {rule}" for rule in selected_rules(old) - selected_rules(new) if selected_rules(new)}
+        elif matches(path, ("frontend/.oxlintrc*.json",)) and count(LINT_OFF, new) > count(LINT_OFF, old):
+            off = {found.split('"')[1] for found in re.findall(LINT_OFF, added_lines(base, path))} or {"a rule"}
+        if off:
+            findings.append(f"lint rule turned off in {path}: {', '.join(sorted(off))}")
+    return findings
 
 
 def config_findings(base: str, changes: dict[str, str]) -> list[str]:
@@ -220,7 +288,10 @@ def path_findings(changes: dict[str, str]) -> list[str]:
 def deletes_data(node: ast.AST) -> bool:
     if isinstance(node, ast.Call):
         return isinstance(node.func, ast.Attribute) and node.func.attr in DATA_LOSS
-    return isinstance(node, ast.Constant) and isinstance(node.value, str) and bool(DATA_LOSS_SQL.search(node.value))
+    if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+        return False
+    dropped = {word.lower() for word in DROPPED_SQL.findall(node.value)}
+    return bool(DATA_LOSS_SQL.search(node.value)) or bool(dropped - KEEPS_DATA)
 
 
 def drops_in_upgrade(source: str) -> list[int]:
@@ -267,6 +338,29 @@ def node_packages(text: str) -> set[str]:
     return {*data.get("dependencies", {}), *data.get("devDependencies", {})}
 
 
+def settings_only(path: str, text: str) -> object:
+    if path == "frontend/package.json":
+        try:
+            manifest = json.loads(text)
+        except ValueError:
+            return text
+        return {key: value for key, value in manifest.items() if key not in ("dependencies", "devDependencies")}
+    if path == "backend/pyproject.toml" and toml(text):
+        data = toml(text)
+        data.get("project", {}).pop("dependencies", None)
+        data.pop("dependency-groups", None)
+        return data
+    return text
+
+
+def changed_checker_files(base: str, changes: dict[str, str]) -> list[str]:
+    return sorted(
+        path
+        for path in changes
+        if matches(path, CHECKER_CONFIG) and settings_only(path, before(base, path)) != settings_only(path, after(path))
+    )
+
+
 def design_value(text: str) -> str:
     try:
         settings = json.loads(text) if text.strip() else {}
@@ -290,9 +384,9 @@ def design_findings(base: str, changes: dict[str, str]) -> list[str]:
 
 def notes(base: str, changes: dict[str, str]) -> list[str]:
     listed = []
-    config = sorted(p for p in changes if matches(p, CHECKER_CONFIG))
-    if config:
-        listed.append("checker configuration changed, read these before merging: " + ", ".join(config))
+    edited = sorted(p for p, status in changes.items() if status == "M" and matches(p, TEST_FILES))
+    if edited:
+        listed.append("existing tests edited, check that they still prove the same thing: " + ", ".join(edited))
     design = sorted(p for p in changes if matches(p, DESIGN_SYSTEM))
     if design:
         listed.append("design system changed, look at /design in light and dark before merging: " + ", ".join(design))
@@ -324,15 +418,24 @@ def main() -> int:
         print("ratchet: no commits yet, nothing to compare")
         return 0
     changes = changed_files(base)
+    empty_tests, weaker_tests = emptied_findings(base, changes)
     findings = [
         *marker_findings(base, changes),
         *test_findings(base, changes),
+        *empty_tests,
+        *lint_findings(base, changes),
         *config_findings(base, changes),
         *path_findings(changes),
         *data_loss_findings(changes),
         *design_findings(base, changes),
     ]
     listed = notes(base, changes)
+    if weaker_tests:
+        listed.append("tests that check less than before: " + ", ".join(weaker_tests))
+    checkers = changed_checker_files(base, changes)
+    if checkers:
+        changed = "checker configuration changed, a person must read and accept these before merging: " + ", ".join(checkers)
+        (findings if os.environ.get("RATCHET_STRICT") == "1" else listed).append(changed)
     short = git("rev-parse", "--short", base).stdout.strip() or base
     lines = [f"ratchet: {len(changes)} changed files compared with {short}"]
     lines.extend(f"FAIL  {finding}" for finding in findings)

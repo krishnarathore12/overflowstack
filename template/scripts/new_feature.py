@@ -1,16 +1,16 @@
 from __future__ import annotations
 
 import argparse
-import re
 import subprocess
 import sys
 from pathlib import Path
 
 from design import BUILD_IT_FIRST, NOT_APPROVED, DesignSettingError, design_state
+from feature_names import NameProblem, Spelling, names_for, rename
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_PLURAL = "notes"
-SAMPLE_SINGULAR = "note"
+TYPESCRIPT = {".ts", ".tsx"}
 SOURCES = (
     Path("backend/app/features") / SAMPLE_PLURAL,
     Path("frontend/src/features") / SAMPLE_PLURAL,
@@ -19,11 +19,11 @@ SOURCES = (
 )
 SKIPPED = {"__pycache__", ".DS_Store"}
 NEXT_STEPS = """
-Created feature '{plural}' from the '{sample}' sample. Next:
+Created feature '{plural}' from the '{sample}' sample. One of them is called '{singular}'. Next:
   1. Edit backend/app/features/{plural}/models.py and schemas.py to describe the real data.
   2. make migration m="add {plural}"
   3. make api-types
-  4. Link to /{plural} in the header, in frontend/src/routes/__root.tsx. The browser test fails until you do.
+  4. Link to /{address} in the header, in frontend/src/routes/__root.tsx. The browser test fails until you do.
   5. make verify
 """
 FORMATTERS = (
@@ -32,33 +32,15 @@ FORMATTERS = (
 )
 
 
-def replacements(plural: str, singular: str) -> list[tuple[str, str]]:
-    return [
-        (SAMPLE_PLURAL.capitalize(), plural.capitalize()),
-        (SAMPLE_PLURAL, plural),
-        (SAMPLE_SINGULAR.capitalize(), singular.capitalize()),
-        (SAMPLE_SINGULAR, singular),
-    ]
-
-
-def rename(text: str, pairs: list[tuple[str, str]]) -> str:
-    slots = {f"\0{index}\0": new for index, (_, new) in enumerate(pairs)}
-    for index, (old, _) in enumerate(pairs):
-        text = text.replace(old, f"\0{index}\0")
-    for slot, new in slots.items():
-        text = text.replace(slot, new)
-    return text
-
-
-def copy(source: Path, pairs: list[tuple[str, str]]) -> list[Path]:
+def copy(source: Path, plural: Spelling, singular: Spelling) -> list[Path]:
     files = [source] if source.is_file() else sorted(p for p in source.rglob("*") if p.is_file())
     written = []
     for path in files:
         if SKIPPED & set(path.parts):
             continue
-        target = ROOT / rename(str(path.relative_to(ROOT)), pairs)
+        target = ROOT / rename(str(path.relative_to(ROOT)), plural, singular)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(rename(path.read_text(), pairs))
+        target.write_text(rename(path.read_text(), plural, singular, typescript=path.suffix in TYPESCRIPT))
         written.append(target)
     return written
 
@@ -67,18 +49,21 @@ def holds_files(folder: Path) -> bool:
     return any(p.is_file() and not SKIPPED & set(p.parts) for p in folder.rglob("*"))
 
 
-def format_files(written: list[Path]) -> None:
+def format_files(written: list[Path]) -> bool:
+    formatted = True
     for folder, command in FORMATTERS:
         files = [str(path) for path in written if path.is_relative_to(ROOT / folder)]
         done = subprocess.run([*command, *files], cwd=ROOT / folder, check=False)
         if done.returncode != 0:
-            print(f"Could not format the new {folder} files; run `make format`.")
+            print(f"Could not format the new {folder} files. Read the message above, fix it, then run `make format`.")
+            formatted = False
+    return formatted
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Create a feature on both sides from the sample feature.")
-    parser.add_argument("name", help="Plural, lowercase, letters only: invoices")
-    parser.add_argument("--singular", default="", help="Singular form when it is not the name minus 's'.")
+    parser.add_argument("name", help="Plural and lowercase, with _ between words: invoices, line_items")
+    parser.add_argument("--singular", default="", help="Singular form, when the one it works out is wrong.")
     args = parser.parse_args()
     try:
         design = design_state()
@@ -88,16 +73,12 @@ def main() -> int:
     if design == NOT_APPROVED:
         print(f'No new features yet: the design system is not approved (app.json has "design": "none"). {BUILD_IT_FIRST}')
         return 1
-    plural = args.name.strip()
-    singular = args.singular.strip() or plural.removesuffix("s")
-    if not re.fullmatch(r"[a-z]{3,40}", plural) or not re.fullmatch(r"[a-z]{2,40}", singular):
-        print("Give a plural lowercase name made of letters, for example: make feature name=invoices")
+    try:
+        plural, singular = names_for(args.name.strip(), args.singular.strip())
+    except NameProblem as problem:
+        print(problem)
         return 2
-    if plural == singular:
-        print(f"'{plural}' needs a singular form: make feature name={plural} singular=...")
-        return 2
-    pairs = replacements(plural, singular)
-    targets = [ROOT / rename(str(source), pairs) for source in SOURCES]
+    targets = [ROOT / rename(str(source), plural, singular) for source in SOURCES]
     existing = [target for target in targets if target.is_file() or (target.is_dir() and holds_files(target))]
     if existing:
         print(f"Already exists: {', '.join(str(t.relative_to(ROOT)) for t in existing)}")
@@ -106,13 +87,17 @@ def main() -> int:
     if missing:
         print(f"The sample feature is gone ({', '.join(map(str, missing))}); copy an existing feature by hand.")
         return 1
-    written = [path for source in SOURCES for path in copy(ROOT / source, pairs)]
+    written = [path for source in SOURCES for path in copy(ROOT / source, plural, singular)]
     for path in written:
         print(f"  created {path.relative_to(ROOT)}")
-    format_files(written)
+    ready = format_files(written)
     if subprocess.run(["pnpm", "--silent", "routes"], cwd=ROOT / "frontend", check=False).returncode != 0:
         print("Could not regenerate the route tree; run `make routes`.")
-    print(NEXT_STEPS.format(plural=plural, sample=SAMPLE_PLURAL))
+        ready = False
+    if not ready:
+        print(f"\nThe files for '{plural.snake}' are there, but they are not ready. Fix the problems above first.")
+        return 1
+    print(NEXT_STEPS.format(plural=plural.snake, singular=singular.prose, address=plural.kebab, sample=SAMPLE_PLURAL))
     return 0
 
 

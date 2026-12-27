@@ -78,7 +78,8 @@ _message_after_copy: |
 
 _message_after_update: |
   Template updated. Run `make relock` if dependencies changed, then `make verify`.
-  New rules arrive as warnings first; `make check` lists every check.
+  New rules apply at once, so old code may need fixing; `make check` lists every check.
+  On GitHub, run `bash scripts/github_ruleset.sh` once more, so that merging also needs the diff-check job.
 
 project_name:
   type: str

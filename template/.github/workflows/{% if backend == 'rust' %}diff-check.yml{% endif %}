@@ -1,0 +1,54 @@
+name: diff-check
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diff-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  diff-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: The diff check as the target branch has it, so a pull request cannot change its own judge
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Rust, at the version in rust-toolchain.toml
+        run: rustup toolchain install
+
+      - name: The pull request's files, which are read and never run
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git -c "http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            fetch --quiet origin "refs/pull/$NUMBER/head"
+          git worktree add --quiet --detach "$RUNNER_TEMP/change" "$HEAD_SHA"
+
+      - name: Nothing lowers the bar unless a person accepts it
+        env:
+          RATCHET_ROOT: ${{ runner.temp }}/change
+          RATCHET_BASE: ${{ github.event.pull_request.base.sha }}
+          RATCHET_STRICT: "1"
+          RATCHET_OVERRIDE: ${{ contains(github.event.pull_request.labels.*.name, 'ratchet-override') && '1' || '0' }}
+        run: cargo run --quiet --locked --manifest-path scripts/Cargo.toml -- ratchet
+
+      - name: What a human should read before merging
+        if: always()
+        run: |
+          {
+            echo "## Diff check"
+            echo '```'
+            cat .verify/ratchet.txt 2>/dev/null || echo "The diff check did not run."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

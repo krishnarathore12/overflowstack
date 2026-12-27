@@ -6,7 +6,7 @@
 
 A [Copier](https://copier.readthedocs.io) template for a new web project: React and TypeScript on the front, FastAPI or Rust with Postgres on the back, and a set of checks that a coding agent has to pass before its work counts as done.
 
-The idea is simple. An agent saying "done" and a green test run are both weak evidence. So every rule in this template is a check that runs by itself, fails with a message that says what to do, and cannot be quietly switched off.
+The idea is simple. An agent saying "done" and a green test run are both weak evidence. So every rule in this template is a check that runs by itself, fails with a message that says what to do, and cannot be switched off without a person seeing it.
 
 ## Start a project
 
@@ -64,18 +64,18 @@ With `proofs=true`, Hax translates `backend/crates/rules/` to Lean, and three cl
 | When | What runs |
 |---|---|
 | After each edit by Claude Code | formatter, linter, no-comments check and design check on the edited file |
-| When Claude Code finishes a turn | `make verify-fast` if files changed; a failure sends the agent back to fix it, up to four times |
-| `git commit` | credential scan and `make verify-fast` |
-| `git push` | `make verify` |
-| Pull request | `make verify`, changed-line coverage, and a summary for the human who merges |
+| When Claude Code finishes a turn | `make verify-fast` if files changed, committed or not; a failure sends the agent back to fix it, up to four times |
+| `git commit` | credential scan and `make verify-fast`. Refused if the files in the folder differ from what is staged |
+| `git push` | `make verify`. Refused if the folder differs from the commit being pushed |
+| Pull request | `make verify`, changed-line coverage, the diff check from `main`, and a summary for the human who merges |
 
 With Python, `make verify-fast` runs 16 checks and needs no database. `make verify` runs 21, including database tests, migration tests, API fuzzing and browser tests.
 
 ## Three ideas that shape it
 
 - **Rules live in checks, not documents.** `AGENTS.md` is two lines and a check fails if it grows. A new rule becomes a lint rule, a type, a test, or a script's failure message.
-- **Folders are named by feature.** `backend/app/features/notes/` and `frontend/src/features/notes/` hold everything about notes. `make feature name=invoices` creates both sides from the sample.
-- **The agent cannot lower the bar unnoticed.** The diff check compares a change with `main` and fails on new suppressions, skipped or deleted tests, looser limits, edited old migrations and new migrations that delete data. Only a human can accept an exception, with a pull request label.
+- **Folders are named by feature.** `backend/app/features/notes/` and `frontend/src/features/notes/` hold everything about notes. `make feature name=invoices` creates both sides from the sample. Names can have several words, such as `line_items`.
+- **The agent cannot lower the bar unnoticed.** The diff check compares a change with `main` and fails on new suppressions, skipped, deleted or emptied tests, lint rules turned off, looser limits, edited old migrations and new migrations that delete data. On a pull request it runs a second time from `main`'s own copy, so a change cannot rewrite its own judge, and there any change to a check fails too. A person accepts an exception with the `ratchet-override` label. GitHub cannot tell you from an agent that uses your account, so Claude Code is told not to touch that label.
 
 ## The design system
 
@@ -143,6 +143,8 @@ uv run --no-project --python 3.13 python tests/run.py canaries /tmp/probe   # ev
 uv run --no-project --python 3.13 python tests/run.py hooks /tmp/probe      # hook scripts behave
 uv run --no-project --python 3.13 python tests/run.py cache /tmp/probe      # skipping unchanged checks never hides a change
 uv run --no-project --python 3.13 python tests/run.py design /tmp/probe     # the design gate and `make component`; needs the network for shadcn
+uv run --no-project --python 3.13 python tests/run.py gates /tmp/probe      # the commit, push, stop and pull request gates cannot be walked around
+uv run --no-project --python 3.13 python tests/run.py features /tmp/probe   # `make feature` with two-word, irregular and refused names
 uv run --no-project --python 3.13 python tests/run.py isolation             # takes --backend rust too; two projects never share a database or a port
 uv run --no-project --python 3.13 python tests/run.py update                # takes --backend rust too; an update leaves no conflicts
 ```
@@ -153,8 +155,10 @@ Results on 27 December 2026, after the design system was added, on an Apple-sili
 |---|---|
 | Fresh project, `make verify-fast` | 16 checks pass; 4.4 s with every check run, 1.5 s after a backend edit, 3.2 s after a frontend edit, 0.2 s when nothing changed |
 | Fresh project, `make verify` | 21 checks pass in 72 s while a second project ran its planted mistakes, most of it browser tests, which now include the design guide; it never skips a check |
-| Skipping unchanged checks | 9 of 9 behaviours; 73 of 73 planted mistakes still fail the quick run right after a skipped, passing run |
-| Planted mistakes | 85 of 85 caught, each by the check that owns it, 31 of them aimed at the design system |
+| Skipping unchanged checks | 9 of 9 behaviours; 80 of 80 planted mistakes still fail the quick run right after a skipped, passing run |
+| Planted mistakes | 92 of 92 caught, each by the check that owns it, 31 of them aimed at the design system. With Rust, 98 of 98 |
+| Commit, push, stop and pull request gates (`gates`) | 15 of 15 behaviours, with Python and with Rust: hidden changes are refused, and a change that switches off its own diff check is still caught |
+| Feature names (`features`) | 8 of 8 behaviours, with Python and with Rust: `line_items` and `categories` pass every check once the header links to them, and `returns`, `cases`, `links` and `news` are refused |
 | Hook scripts, fed sample input | 22 of 22 behaviours |
 | The design system (`design`) | 17 of 17 behaviours: layout and plain words pass, `make component` keeps your files and reports the type check, `make feature` waits for approval, a cream background passes the rendered scan |
 | `copier update` from v0.1.0 to v0.2.0 | 8 of 8 behaviours, no conflict markers |
@@ -182,9 +186,13 @@ Results for the Rust backend with proofs on 27 December 2026, after the design s
 - The `design-system` skill beyond one trial project, which used Claude Code and Python, and in Codex.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
 - Dark mode in the screens. The design guide is scanned in dark at both widths, but nothing in the sample screens turns dark mode on, so no scan covers them in dark.
-- The GitHub Actions workflows inside a generated project, and `scripts/github_ruleset.sh`. They have never run.
+- The GitHub Actions workflows inside a generated project, including `diff-check`, and `scripts/github_ruleset.sh`. They have never run.
 - Changed-line coverage, the migration SQL report and the weekly reports. Written, not run.
 - Windows. The ast-grep call in `frontend/package.json` uses a path that will not work on Windows.
+
+## Licence
+
+[MIT](LICENSE).
 
 ## Credit
 

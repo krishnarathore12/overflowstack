@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import socket
@@ -13,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness import REPO, copier_copy, generate, hook, is_rust, make_stub, must, reset, run, script
+from harness import CARGO_BIN, REPO, copier_copy, generate, hook, is_rust, make_stub, must, reset, run, script
 
 NOTES_BACKEND = Path("backend/app/features/notes")
 NOTES_FRONTEND = Path("frontend/src/features/notes")
@@ -135,6 +136,17 @@ def new_migration(*upgrade: str) -> Mutation:
     return mutate
 
 
+def empty_python_tests(project: Path) -> None:
+    path = project / NOTES_BACKEND / "tests/test_api.py"
+    body = r"(def test_\w+\([^)]*\) -> None:\n)(?:    .*\n|\n(?=    ))+"
+    path.write_text(re.sub(body, r"\1    assert True\n", path.read_text()))
+
+
+def empty_rust_tests(project: Path) -> None:
+    path = project / NOTES_CRATE / "src/tests/schemas.rs"
+    path.write_text(re.sub(r"\bassert(_eq|_ne)?!\((?:[^;]|\n)*?\);", "assert!(true);", path.read_text()))
+
+
 PROOFS = Path("backend/crates/rules/proofs/Rules")
 PAGING = "backend/crates/rules/src/paging.rs"
 UNFINISHED = "  apply WP.spec_mono (page_count_value total)\n  intro pages h\n  omega\n"
@@ -170,7 +182,7 @@ def drop_from_dark(name: str) -> Mutation:
 
 def copy_folder(source: Path | str, target: Path | str) -> Mutation:
     def mutate(project: Path) -> None:
-        shutil.copytree(project / source, project / target)
+        shutil.copytree(project / source, project / target, dirs_exist_ok=True)
 
     return mutate
 
@@ -358,6 +370,24 @@ SHARED_CANARIES = [
         "design detector suppression",
     ),
     Canary("frontend test narrowed with .only", "ratchet", replace(NOTES_FRONTEND / "notes.test.tsx", "test('says so", "test.only('says so"), "narrowed TypeScript test"),
+    Canary(
+        "frontend test emptied",
+        "ratchet",
+        replace(NOTES_FRONTEND / "notes.test.tsx", "  expect(await screen.findByText('No notes yet.')).toBeVisible()\n", ""),
+        "test that checks nothing: frontend/src/features/notes/notes.test.tsx: says so when there are no notes",
+    ),
+    Canary(
+        "browser test that expects true to be true",
+        "ratchet",
+        replace(NOTES_E2E, "  await expect(page.getByText('Title is required')).toBeVisible()\n", "  expect(true).toBe(true)\n"),
+        "test that checks nothing: frontend/e2e/notes.spec.ts: a blank title is rejected in the form",
+    ),
+    Canary(
+        "TypeScript lint rule turned off",
+        "ratchet",
+        replace("frontend/.oxlintrc.json", '"rules": {}', '"rules": { "typescript/no-explicit-any": "off" }'),
+        "lint rule turned off in frontend/.oxlintrc.json: typescript/no-explicit-any",
+    ),
     Canary("design key removed from app.json", "ratchet", replace("app.json", '  "design": "none",\n', ""), 'app.json no longer has "design"'),
     Canary(
         "browser test without a design scan",
@@ -490,6 +520,25 @@ PYTHON_CANARIES = [
         "type: ignore comment",
     ),
     Canary("test file deleted", "ratchet", delete(NOTES_BACKEND / "tests/test_schemas.py"), "test file deleted"),
+    Canary("tests emptied", "ratchet", empty_python_tests, "test_exactly_20_notes_fill_one_page"),
+    Canary(
+        "column dropped without the word column",
+        "ratchet",
+        new_migration('op.execute("ALTER TABLE notes DROP title")'),
+        "new migration deletes stored data",
+    ),
+    Canary(
+        "Ruff rules ignored",
+        "ratchet",
+        replace("backend/pyproject.toml", 'extend = "ruff-base.toml"', 'extend = "ruff-base.toml"\nlint.extend-ignore = ["S"]'),
+        "lint rule turned off in backend/pyproject.toml: Ruff S",
+    ),
+    Canary(
+        "type check told to ignore the app",
+        "ratchet",
+        append("backend/pyproject.toml", '\n[[tool.mypy.overrides]]\nmodule = "app.*"\nignore_errors = true\n'),
+        "mypy ignore_errors in app.*",
+    ),
     Canary("old migration edited", "ratchet", edit_old_migration, "migration already on the base branch"),
     Canary(
         "column renamed by dropping it",
@@ -608,6 +657,7 @@ RUST_CANARIES = [
     Canary("allow attribute added", "ratchet", append(RUST_SERVICE, "\n#[allow(dead_code)]\nconst LATER: u32 = 1;\n"), "allow attribute"),
     Canary("unsafe code added", "ratchet", append(RUST_SERVICE, "\npub(crate) unsafe fn quick() {}\n"), "unsafe code"),
     Canary("test file deleted", "ratchet", delete(NOTES_CRATE / "src/tests/schemas.rs"), "test file deleted"),
+    Canary("tests emptied", "ratchet", empty_rust_tests, "test that checks nothing"),
     Canary("test removed", "ratchet", replace(NOTES_CRATE / "src/tests/schemas.rs", "#[test]\n", ""), "fewer tests than on the base branch"),
     Canary("old migration edited", "ratchet", append(RUST_MIGRATION, "\nSELECT 1;\n"), "migration already on the base branch"),
     Canary(
@@ -988,6 +1038,145 @@ def command_hooks(args: argparse.Namespace) -> int:
     return 0 if all(results) else 1
 
 
+def make_passing_tools(folder: Path) -> Path:
+    folder.mkdir(parents=True)
+    for name in ("make", "gitleaks"):
+        tool = folder / name
+        tool.write_text("#!/bin/bash\nexit 0\n")
+        tool.chmod(0o755)
+    return folder
+
+
+def judged_by_main(main: Path, change: Path, **extra: str) -> subprocess.CompletedProcess[str]:
+    env = {"RATCHET_ROOT": str(change), "RATCHET_BASE": "main", "RATCHET_STRICT": "1", **extra}
+    return run(script(main, "ratchet"), main, env)
+
+
+def command_gates(args: argparse.Namespace) -> int:
+    project = project_path(args)
+    stack = stack_of(project)
+    reset(project)
+    results = []
+    with tempfile.TemporaryDirectory() as scratch:
+        work, remote = Path(scratch) / "work", Path(scratch) / "remote.git"
+        must(["git", "clone", "-q", str(project), str(work)], REPO)
+        must(["git", "init", "-q", "--bare", str(remote)], REPO)
+        must(["git", "remote", "set-url", "origin", str(remote)], work)
+        must(["git", "push", "-q", "origin", "main"], work)
+        must(["git", "config", "core.hooksPath", ".githooks"], work)
+        must(["git", "switch", "-q", "-c", "feature"], work)
+        tools = make_passing_tools(Path(scratch) / "tools")
+        path = {"PATH": f"{tools}:{CARGO_BIN}:{os.environ['PATH']}"}
+        service = work / stack.service
+        original = service.read_text()
+
+        def attempt(*command: str) -> subprocess.CompletedProcess[str]:
+            return run(["git", *command], work, path)
+
+        service.write_text(original + stack.bad_code)
+        must(["git", "add", "-A"], work)
+        service.write_text(original)
+        done = attempt("commit", "-m", "hidden")
+        results.append(expect(done.returncode != 0 and "differ from what is staged" in done.stdout + done.stderr, "commit: bad code that is staged but no longer in the folder is refused", done.stdout + done.stderr))
+        must(["git", "reset", "-q", "--hard"], work)
+
+        service.write_text(original + stack.harmless.format(1))
+        must(["git", "add", "-A"], work)
+        (work / "left-out.txt").write_text("not staged\n")
+        done = attempt("commit", "-m", "incomplete")
+        results.append(expect(done.returncode != 0 and "left-out.txt" in done.stdout + done.stderr, "commit: a new file that was not staged is named and refused", done.stdout + done.stderr))
+        done = attempt("push", "origin", "main:elsewhere")
+        results.append(expect(done.returncode != 0 and "not committed" in done.stdout + done.stderr, "push: files that are not committed are refused", done.stdout + done.stderr))
+        (work / "left-out.txt").unlink()
+        done = attempt("commit", "-m", "complete")
+        results.append(expect(done.returncode == 0, "commit: a folder that matches what is staged is committed", done.stdout + done.stderr))
+        service.write_text(original + stack.harmless.format(2))
+        done = attempt("commit", "-am", "all at once")
+        results.append(expect(done.returncode == 0, "commit: `git commit -a` works", done.stdout + done.stderr))
+
+        done = attempt("push", "origin", "feature")
+        results.append(expect(done.returncode == 0, "push: the checked-out commit is pushed", done.stdout + done.stderr))
+        must(["git", "branch", "other", "main"], work)
+        must(["git", "switch", "-q", "other"], work)
+        must(["git", "commit", "-q", "--no-verify", "--allow-empty", "-m", "unchecked"], work)
+        must(["git", "switch", "-q", "feature"], work)
+        done = attempt("push", "origin", "other")
+        results.append(expect(done.returncode != 0 and "not the commit that is checked out" in done.stdout + done.stderr, "push: a branch that is not checked out is refused", done.stdout + done.stderr))
+        must(["git", "tag", "v1", "main"], work)
+        done = attempt("push", "origin", "v1")
+        results.append(expect(done.returncode == 0, "push: a tag on a commit that is already pushed is allowed", done.stdout + done.stderr))
+        done = attempt("push", "origin", ":feature")
+        results.append(expect(done.returncode == 0, "push: deleting a branch is allowed", done.stdout + done.stderr))
+
+        hook(work, "session-start.sh", {"hook_event_name": "SessionStart", "source": "startup"})
+        service.write_text(original + stack.harmless.format(3))
+        must(["git", "-c", "core.hooksPath=/dev/null", "commit", "-qam", "hooks off"], work)
+        done = hook(work, "stop-gate.sh", {"stop_hook_active": False}, make_stub(Path(scratch) / "red", 1))
+        results.append(expect('"block"' in done.stdout, "stop hook: failing code that was committed with the hooks off still blocks the turn", done.stdout + done.stderr))
+
+        change = Path(scratch) / "change"
+        must(["git", "worktree", "add", "-q", "--detach", str(change), "main"], project)
+        try:
+            deleted = NOTES_CRATE / "src/tests/schemas.rs" if is_rust(project) else NOTES_BACKEND / "tests/test_schemas.py"
+            diff_check = "scripts/src/ratchet.rs" if is_rust(project) else "scripts/ratchet.py"
+            weaker = ("Ok(u8::from(!findings.is_empty() && !overridden))", "Ok(0)") if is_rust(project) else ("return 1 if findings and not overridden else 0", "return 0")
+            done = judged_by_main(project, change)
+            results.append(expect(done.returncode == 0, "diff check from main: an unchanged project passes", done.stdout + done.stderr))
+            replace("frontend/package.json", '"react": "', '"left-pad": "^1.3.0",\n    "react": "')(change)
+            done = judged_by_main(project, change)
+            results.append(expect(done.returncode == 0 and "left-pad" in done.stdout, "diff check from main: a new package is listed, not refused", done.stdout + done.stderr))
+            replace(diff_check, *weaker)(change)
+            (change / deleted).unlink()
+            done = judged_by_main(project, change)
+            results.append(expect(done.returncode != 0 and "test file deleted" in done.stdout and diff_check in done.stdout, "diff check from main: a change that switches off its own diff check is still caught", done.stdout + done.stderr))
+            done = judged_by_main(project, change, RATCHET_OVERRIDE="1")
+            results.append(expect(done.returncode == 0 and "OVERRIDE" in done.stdout, "diff check from main: the label accepts it and keeps the list", done.stdout + done.stderr))
+            must(["git", "reset", "-q", "--hard"], change)
+            replace("frontend/vite.config.ts", "src/**/*.test.{ts,tsx}", "src/lib/*.test.ts")(change)
+            done = judged_by_main(project, change)
+            results.append(expect(done.returncode != 0 and "vite.config.ts" in done.stdout, "diff check from main: running fewer tests through the settings needs a person", done.stdout + done.stderr))
+        finally:
+            must(["git", "worktree", "remove", "--force", str(change)], project)
+    print(f"\n{sum(results)} of {len(results)} gate behaviours confirmed")
+    return 0 if all(results) else 1
+
+
+REFUSED_NAMES = {
+    "returns": "already means something",
+    "cases": "already means something",
+    "links": "already means something",
+    "news": "needs a singular form",
+    "Invoices": "Give a plural lowercase name",
+}
+NEW_FEATURES = {"line_items": ("line-items", "Line items", "LineItem"), "categories": ("categories", "Categories", "Category")}
+
+
+def command_features(args: argparse.Namespace) -> int:
+    project = project_path(args)
+    reset(project)
+    results = []
+    must(["make", "design-approved", "stock=1"], project)
+    for name, reason in REFUSED_NAMES.items():
+        done = run(["make", "feature", f"name={name}"], project)
+        results.append(expect(done.returncode != 0 and reason in done.stdout and changed_files(project) == ["app.json"], f"make feature name={name} is refused and writes nothing", done.stdout + done.stderr))
+    for name, (address, title, model) in NEW_FEATURES.items():
+        done = run(["make", "feature", f"name={name}"], project)
+        written = "".join(path.read_text() for path in (project / "backend").rglob(f"*/features/{name}/**/*") if path.suffix in (".py", ".rs"))
+        results.append(expect(done.returncode == 0 and f"{model}Create" in written, f"make feature name={name} writes {model}Create", done.stdout + done.stderr))
+        link = f'        <AppHeaderLink to="/{address}">{title}</AppHeaderLink>\n'
+        replace("frontend/src/routes/__root.tsx", "      </AppHeader>\n", f"{link}      </AppHeader>\n")(project)
+    if is_rust(project):
+        must(["make", "queries"], project)
+    else:
+        must(["make", "migration", "m=add features"], project)
+    must(["make", "api-types"], project)
+    done = run(["make", "verify"], project)
+    results.append(expect(done.returncode == 0, "both features pass every check with no edit but the header link", done.stdout[-5000:] + done.stderr))
+    reset(project)
+    print(f"\n{sum(results)} of {len(results)} feature name behaviours confirmed")
+    return 0 if all(results) else 1
+
+
 LAYOUT_SCREEN = """import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
@@ -1309,7 +1498,7 @@ def command_isolation(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Self-tests for the overflowstack template.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design)):
+    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design), ("gates", command_gates), ("features", command_features)):
         sub = commands.add_parser(name)
         sub.add_argument("project")
         sub.set_defaults(handler=handler)

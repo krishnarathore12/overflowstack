@@ -9,12 +9,18 @@ use std::process::{Command, Output};
 
 pub type Outcome = Result<u8, Box<dyn Error>>;
 
-pub fn root() -> PathBuf {
+pub fn home() -> PathBuf {
     let scripts =
         env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| PathBuf::from("scripts"), PathBuf::from);
     scripts
         .parent()
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+}
+
+pub fn root() -> PathBuf {
+    env::var_os("RATCHET_ROOT")
+        .filter(|folder| !folder.is_empty())
+        .map_or_else(home, PathBuf::from)
 }
 
 pub fn backend() -> PathBuf {

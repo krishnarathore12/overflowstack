@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
@@ -117,6 +117,31 @@ test('posts the trimmed title, shows the new note first and clears the form', as
     },
   ])
   expect(screen.getByLabelText('Title')).toHaveValue('')
+})
+
+test('shows a note added before the list has loaded', async () => {
+  const user = userEvent.setup()
+  const fakeApi = installFakeApi()
+  const waiting: ((response: Response) => void)[] = []
+  const slowList = () =>
+    new Promise<Response>((resolve) => {
+      waiting.push(resolve)
+    })
+  fakeApi.on('GET', '/api/notes', slowList)
+  fakeApi.on('POST', '/api/notes', () => {
+    fakeApi.on('GET', '/api/notes', () => Response.json(onePage(NEWER)))
+    return Response.json(NEWER, { status: 201 })
+  })
+
+  renderPage('/notes')
+  await user.type(await screen.findByLabelText('Title'), 'Newer note')
+  await user.click(screen.getByRole('button', { name: 'Add note' }))
+  await waitFor(() => {
+    expect(fakeApi.requests.map(({ method }) => method)).toContain('POST')
+  })
+  waiting[0]?.(Response.json(onePage()))
+
+  expect(await screen.findByText('Newer note')).toBeVisible()
 })
 
 test('rejects a blank title without calling the server', async () => {

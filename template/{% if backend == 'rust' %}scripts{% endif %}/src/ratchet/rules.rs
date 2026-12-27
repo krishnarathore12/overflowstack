@@ -99,6 +99,8 @@ pub const SNAPSHOT_FLAGS: &str =
 
 pub const TURNED_OFF: &str = r#"=\s*("allow"|\{[^}\n]*"allow")|^allow-[\w-]+-in-tests\s*=\s*true"#;
 
+pub const LINT_OFF: &str = r#""([\w@/-]+)"\s*:\s*(?:\[\s*)?"(?:off|allow|warn)""#;
+
 pub const LOWER_IS_WEAKER: &str = r"(fail[_-]under|min[_-]coverage)\D{0,4}(\d+(?:\.\d+)?)";
 
 pub const HIGHER_IS_WEAKER: &str = r"(cognitive-complexity-threshold|too-many-arguments-threshold|too-many-lines-threshold|max-warnings|max-complexity)\D{0,4}(\d+(?:\.\d+)?)";
@@ -133,6 +135,7 @@ pub const CHECKER_CONFIG: &[&str] = &[
     "frontend/.ast-grep/*",
     "frontend/.impeccable/*",
     ".impeccable/*",
+    "frontend/vite.config.*",
     "frontend/vitest.config.*",
     "frontend/playwright.config.*",
     "frontend/design-scan.ts",
