@@ -25,6 +25,7 @@ dev = [
     "pytest-cov>=7.0",
     "ruff==0.17.6",
     "schemathesis>=4.20",
+    "watchfiles>=1.0",
 ]
 
 [tool.uv]

@@ -71,7 +71,7 @@ The made-up data is in the feature's `sample.ts`. `make verify` fails until the 
 |---|---|
 | After each edit by Claude Code | Formatter, linter and design check on the edited file |
 | When Claude Code finishes a turn | `make verify-fast`, if files changed |
-| `git commit` | Credential scan and `make verify-fast`. Refused if your files differ from what is staged |
+| `git commit` | Credential scan and `make verify-fast`. Refused if your files differ from what is staged, except for a page's `brief.md` that still waits for approval |
 | `git push` | `make verify`. Refused if your files differ from the commit |
 | Pull request | `make verify`, changed-line coverage, and the diff check from `main`'s own copy |
 
@@ -130,6 +130,7 @@ design/<name>/                     what a page is for, and pictures of the scree
 
 ## Before you rely on it
 
+- There is no login. Anyone who can open the app can read and change everything in it. Add a login before you put it online or store real data.
 - Read the "Diff check" section in each pull request summary: it lists new suppressions, skipped or deleted tests, changed checker configuration and new packages. You merge; the agent does not.
 - After adding a GitHub remote, run `bash scripts/github_ruleset.sh` so that `main` requires a pull request and a passing `verify` job. `make doctor` reports whether the rule exists.
 - `copier update` pulls template improvements. Files the template owns (`verify.mk`, `scripts/`, `.claude/`, `.githooks/`, the workflows, {% if backend == 'rust' %}`backend/clippy.toml`, `backend/deny.toml`{% else %}`backend/ruff-base.toml`{% endif %}, `frontend/.oxlintrc.base.json`) are replaced; your application code, `Makefile`, `app.json` and lockfiles are left alone. Run `make relock` and `make verify` afterwards.

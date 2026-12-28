@@ -57,7 +57,7 @@ migration: db-up ## Create a migration from model changes: make migration m="add
 	@$(BACKEND) alembic revision --autogenerate -m "$(m)"
 
 dev-api:
-	@$(BACKEND) env LOG_FILE="$(CURDIR)/.logs/dev.jsonl" uvicorn app.main:app --reload --port $(API_PORT)
+	@$(BACKEND) env LOG_FILE="$(CURDIR)/.logs/dev.jsonl" uvicorn app.main:app --reload --reload-dir app --port $(API_PORT)
 
 dev-web:
 	@$(FRONTEND) dev

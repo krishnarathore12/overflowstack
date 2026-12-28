@@ -65,7 +65,7 @@ With `proofs=true`, Hax translates `backend/crates/rules/` to Lean, and three cl
 |---|---|
 | After each edit by Claude Code | formatter, linter, no-comments check and design check on the edited file |
 | When Claude Code finishes a turn | `make verify-fast` if files changed, committed or not; a failure sends the agent back to fix it, up to four times |
-| `git commit` | credential scan and `make verify-fast`. Refused if the files in the folder differ from what is staged |
+| `git commit` | credential scan and `make verify-fast`. Refused if the files in the folder differ from what is staged, except for a page's `brief.md` that still waits for approval |
 | `git push` | `make verify`. Refused if the folder differs from the commit being pushed |
 | Pull request | `make verify`, changed-line coverage, the diff check from `main`, and a summary for the human who merges |
 
@@ -178,7 +178,7 @@ uv run --no-project --python 3.13 python tests/run.py isolation             # ta
 uv run --no-project --python 3.13 python tests/run.py update                # takes --backend rust too; an update leaves no conflicts
 ```
 
-Results on 27 December 2026, after `make looks` and screen-first features were added, on an Apple-silicon Mac against a local Postgres 17. The Python and Rust tests ran at the same time, so times are slower than on a quiet machine. Rows marked * are from 23 December and rows marked ** from 15 December, when there were fewer checks; they were not run again:
+Results on 27 December 2026, after `make looks` and screen-first features were added, on an Apple-silicon Mac against a local Postgres 17. The Python and Rust tests ran at the same time, so times are slower than on a quiet machine. Rows marked * are from 23 December and rows marked ** from 15 December, when there were fewer checks; they were not run again. On 28 December, after the commit gate learned to ignore a draft brief, the self-tests ran again with Python and gave the same counts, except for `gates`, which has three new behaviours. With Rust, only `gates`, `hooks`, `design`, `isolation` and `update` were confirmed again that day:
 
 | Test | Result |
 |---|---|
@@ -186,7 +186,7 @@ Results on 27 December 2026, after `make looks` and screen-first features were a
 | Fresh project, `make verify` | 22 checks pass in 55 s, most of it browser tests, which include the design guide; it never skips a check |
 | Skipping unchanged checks | 9 of 9 behaviours: every planted mistake in the quick checks still fails right after a skipped, passing run |
 | Planted mistakes | 94 of 94 caught, each by the check that owns it. With Rust, 100 of 100 |
-| Commit, push, stop and pull request gates (`gates`) | 15 of 15 behaviours, with Python and with Rust: hidden changes are refused, and a change that switches off its own diff check is still caught |
+| Commit, push, stop and pull request gates (`gates`) | 18 of 18 behaviours, with Python and with Rust: hidden changes are refused, a draft brief does not block a commit, and a change that switches off its own diff check is still caught |
 | Feature names (`features`) | 8 of 8 behaviours, with Python and with Rust: `line_items` and `categories` pass every check once the header links to them, and `returns`, `cases`, `links` and `news` are refused |
 | Hook scripts, fed sample input | 22 of 22 behaviours |
 | The design system (`design`) | 17 of 17 behaviours: layout and plain words pass, `make component` keeps your files and reports the type check, `make feature` waits for approval, a cream background passes the rendered scan |

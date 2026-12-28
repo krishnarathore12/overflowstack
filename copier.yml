@@ -106,5 +106,5 @@ proofs:
 template_repository:
   type: str
   help: GitHub owner/name of the overflowstack template (used for links only)
-  default: overflowstack/overflowstack
+  default: krishnarathore12/overflowstack
   when: false

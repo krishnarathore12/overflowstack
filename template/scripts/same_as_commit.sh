@@ -9,9 +9,11 @@ refuse() {
   echo "The checks read the files in this folder, so they would not be checking what you $VERB."
 }
 
+DRAFT_BRIEFS=':(top,exclude,glob)design/*/brief.md'
+
 differs() {
-  git diff --name-only
-  git ls-files --others --exclude-standard
+  git diff --name-only -- . "$DRAFT_BRIEFS"
+  git ls-files --others --exclude-standard -- . "$DRAFT_BRIEFS"
 }
 
 if [ "${1:-}" = "--staged" ]; then
