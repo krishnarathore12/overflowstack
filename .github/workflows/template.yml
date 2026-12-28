@@ -12,10 +12,6 @@ jobs:
   self-test:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        backend: [python, rust]
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -25,15 +21,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version-file: template/frontend/.node-version
-      - name: Rust and its tools
-        if: matrix.backend == 'rust'
-        run: rustup toolchain install 1.100.0 --profile minimal --component clippy --component rustfmt --component llvm-tools
-      - uses: taiki-e/install-action@v2
-        if: matrix.backend == 'rust'
-        with:
-          tool: sqlx-cli@0.9.1,cargo-nextest@0.9.154,cargo-shear@1.14.1,cargo-deny@0.22.3,cargo-llvm-cov@0.9.4
       - name: Generate a project
-        run: uv run --no-project --python 3.13 python tests/run.py generate "$RUNNER_TEMP/project" --backend ${{ matrix.backend }}
+        run: uv run --no-project --python 3.13 python tests/run.py generate "$RUNNER_TEMP/project"
       - name: Browser for the browser tests
         run: cd "$RUNNER_TEMP/project/frontend" && pnpm exec playwright install --with-deps chromium
       - name: A fresh project passes every check
@@ -49,49 +38,12 @@ jobs:
       - name: A screen comes first with made-up data and keeps what you approved
         run: uv run --no-project --python 3.13 python tests/run.py screens "$RUNNER_TEMP/project"
       - name: A frozen browser is told apart from a broken app
-        if: matrix.backend == 'python'
         run: uv run --no-project --python 3.13 python tests/run.py freezes "$RUNNER_TEMP/project"
       - name: The commit, push, stop and pull request gates cannot be walked around
         run: uv run --no-project --python 3.13 python tests/run.py gates "$RUNNER_TEMP/project"
       - name: Features with ordinary names work
         run: uv run --no-project --python 3.13 python tests/run.py features "$RUNNER_TEMP/project"
       - name: Two projects never share a database or a port
-        run: uv run --no-project --python 3.13 python tests/run.py isolation --backend ${{ matrix.backend }}
+        run: uv run --no-project --python 3.13 python tests/run.py isolation
       - name: Updating a project leaves no conflicts
-        run: uv run --no-project --python 3.13 python tests/run.py update --backend ${{ matrix.backend }}
-
-  proofs:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v7
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: template/frontend/package.json
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: template/frontend/.node-version
-      - name: Rust
-        run: rustup toolchain install 1.100.0 --profile minimal --component clippy --component rustfmt
-      - name: Generate a project with proofs
-        run: uv run --no-project --python 3.13 python tests/run.py generate "$RUNNER_TEMP/project" --backend rust --proofs
-      - name: Lean libraries from an earlier run
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.elan
-            ~/.cache/overflowstack
-          key: lean-${{ runner.os }}-${{ hashFiles('template/**/lake-manifest.json', 'template/**/lean-toolchain') }}
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-binstall
-      - name: Lean and Hax
-        run: |
-          [ -x "$HOME/.elan/bin/elan" ] || curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
-          cargo binstall --no-confirm cargo-hax@0.5.1
-          cd "$RUNNER_TEMP/project" && cargo run --quiet --locked --manifest-path scripts/Cargo.toml -- proofs prepare
-      - name: The claims are proved
-        run: cd "$RUNNER_TEMP/project" && make check name=lean-translation,lean-proofs
-      - name: Every planted mistake in the proofs is caught
-        run: uv run --no-project --python 3.13 python tests/run.py canaries "$RUNNER_TEMP/project" --proofs
+        run: uv run --no-project --python 3.13 python tests/run.py update

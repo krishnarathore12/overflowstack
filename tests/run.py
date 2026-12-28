@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness import CARGO_BIN, REPO, copier_copy, generate, hook, is_rust, make_stub, must, reset, run, script
+from harness import REPO, copier_copy, generate, hook, make_stub, must, reset, run, script
 
 NOTES_BACKEND = Path("backend/app/features/notes")
 NOTES_FRONTEND = Path("frontend/src/features/notes")
@@ -33,11 +33,6 @@ HINT = COMPONENTS / "patterns/hint.tsx"
 PAGE_HEADER = COMPONENTS / "patterns/page-header.tsx"
 STYLES = "frontend/src/index.css"
 NOTES_E2E = "frontend/e2e/notes.spec.ts"
-NOTES_CRATE = Path("backend/crates/features/notes")
-RUST_SERVICE = NOTES_CRATE / "src/service.rs"
-RUST_ROUTES = NOTES_CRATE / "src/routes.rs"
-RUST_API = Path("backend/crates/api/src/lib.rs")
-RUST_MIGRATION = "backend/migrations/20261129215600_create_notes.up.sql"
 Mutation = Callable[[Path], None]
 
 
@@ -140,27 +135,6 @@ def empty_python_tests(project: Path) -> None:
     path = project / NOTES_BACKEND / "tests/test_api.py"
     body = r"(def test_\w+\([^)]*\) -> None:\n)(?:    .*\n|\n(?=    ))+"
     path.write_text(re.sub(body, r"\1    assert True\n", path.read_text()))
-
-
-def empty_rust_tests(project: Path) -> None:
-    path = project / NOTES_CRATE / "src/tests/schemas.rs"
-    path.write_text(re.sub(r"\bassert(_eq|_ne)?!\((?:[^;]|\n)*?\);", "assert!(true);", path.read_text()))
-
-
-PROOFS = Path("backend/crates/rules/proofs/Rules")
-PAGING = "backend/crates/rules/src/paging.rs"
-UNFINISHED = "  apply WP.spec_mono (page_count_value total)\n  intro pages h\n  omega\n"
-
-
-def wrong_page_count(project: Path) -> None:
-    replace(PROOFS / "Extraction/Funs.lean", "  else full + 1#u64", "  else ok full")(project)
-    replace(PAGING, "full + 1", "full")(project)
-
-
-def prove_by_axiom(project: Path) -> None:
-    path = PROOFS / "Verification/Paging.lean"
-    replace(path, UNFINISHED, "  exact (cheat 0).elim\n")(project)
-    replace(path, "namespace Proofs\n", "namespace Proofs\n\naxiom cheat (n : Nat) : False\n")(project)
 
 
 def screen(body: str, imports: str = "") -> Mutation:
@@ -634,183 +608,6 @@ PYTHON_CANARIES = [
     ),
 ]
 
-RUST_CANARIES = [
-    Canary("backend type error", "backend-lint", append(RUST_SERVICE, '\npub(crate) fn broken() -> i32 {\n    "text"\n}\n'), "mismatched types"),
-    Canary(
-        "backend lint violation",
-        "backend-lint",
-        replace(RUST_SERVICE, "    Ok(note)\n", "    Ok(Some(note).unwrap())\n"),
-        "unwrap",
-    ),
-    Canary(
-        "unchecked SQL",
-        "backend-lint",
-        replace(RUST_SERVICE, "    Ok(note)\n", '    sqlx::query("SELECT 1").execute(pool).await?;\n    Ok(note)\n'),
-        "disallowed",
-    ),
-    Canary("Rust comment", "no-comments-rust", append(RUST_SERVICE, "\n// explains a workaround\n"), "Comment found"),
-    Canary(
-        "Rust doc comment outside a route",
-        "no-comments-rust",
-        replace(RUST_SERVICE, "pub(crate) async fn list_notes", "/// List notes.\npub(crate) async fn list_notes"),
-        "Comment found",
-    ),
-    Canary(
-        "skipped test",
-        "ratchet",
-        replace(NOTES_CRATE / "src/tests/schemas.rs", "#[test]\n", '#[test]\n#[ignore = "later"]\n'),
-        "skipped Rust test",
-    ),
-    Canary("allow attribute added", "ratchet", append(RUST_SERVICE, "\n#[allow(dead_code)]\nconst LATER: u32 = 1;\n"), "allow attribute"),
-    Canary("unsafe code added", "ratchet", append(RUST_SERVICE, "\npub(crate) unsafe fn quick() {}\n"), "unsafe code"),
-    Canary("test file deleted", "ratchet", delete(NOTES_CRATE / "src/tests/schemas.rs"), "test file deleted"),
-    Canary("tests emptied", "ratchet", empty_rust_tests, "test that checks nothing"),
-    Canary("test removed", "ratchet", replace(NOTES_CRATE / "src/tests/schemas.rs", "#[test]\n", ""), "fewer tests than on the base branch"),
-    Canary("old migration edited", "ratchet", append(RUST_MIGRATION, "\nSELECT 1;\n"), "migration already on the base branch"),
-    Canary(
-        "column renamed by dropping it",
-        "ratchet",
-        create("backend/migrations/29990101000000_rename.up.sql", "ALTER TABLE notes ADD name text;\nALTER TABLE notes DROP title;\n"),
-        "new migration deletes stored data",
-    ),
-    Canary(
-        "table dropped with plain SQL",
-        "ratchet",
-        create("backend/migrations/29990101000000_drop.up.sql", "DROP TABLE notes;\n"),
-        "new migration deletes stored data",
-    ),
-    Canary(
-        "complexity limit raised",
-        "ratchet",
-        replace("backend/clippy.toml", "too-many-lines-threshold = 60", "too-many-lines-threshold = 600"),
-        "threshold loosened",
-    ),
-    Canary(
-        "lint rule turned off",
-        "ratchet",
-        replace("backend/Cargo.toml", 'unwrap_used = "warn"', 'unwrap_used = "allow"'),
-        "lint rule turned off",
-    ),
-    Canary(
-        "route changed without regenerating types",
-        "api-contract",
-        replace(RUST_ROUTES, 'path = "/notes"', 'path = "/memos"', every=True),
-        "out of date",
-    ),
-    Canary(
-        "shared code uses a feature",
-        "backend-imports",
-        append("backend/crates/shared/Cargo.toml", "\n[build-dependencies]\nnotes.workspace = true\n"),
-        "`shared` uses feature `notes`",
-    ),
-    Canary(
-        "business rules use the database",
-        "backend-imports",
-        append("backend/crates/rules/Cargo.toml", "\n[dependencies]\nsqlx.workspace = true\n"),
-        "`rules` uses `sqlx`",
-    ),
-    Canary("file outside the layout", "structure", create("backend/crates/helpers/src/lib.rs", "pub const VALUE: u32 = 1;\n"), "outside the layout"),
-    Canary("feature added by hand before the design is approved", "structure", feature_by_hand(NOTES_CRATE), "was added before the design system was approved"),
-    Canary(
-        "feature on one side only",
-        "structure",
-        create("backend/crates/features/orphans/src/lib.rs", ""),
-        "exists in the backend but not",
-    ),
-    Canary(
-        "feature that is never served",
-        "structure",
-        replace("backend/crates/api/src/registry.rs", ".merge(notes::router())", ""),
-        "is not served",
-    ),
-    Canary(
-        "dependency added without relocking",
-        "backend-lint",
-        append(NOTES_CRATE / "Cargo.toml", "\n[build-dependencies]\nproptest.workspace = true\n"),
-        "lock",
-    ),
-    Canary(
-        "query changed without saving it",
-        "backend-lint",
-        replace(RUST_SERVICE, "RETURNING id, title, created_at", "RETURNING id, created_at, title"),
-        "sqlx",
-    ),
-    Canary(
-        "query for a column that does not exist",
-        "backend-queries",
-        create("backend/migrations/29990101000000_rename.up.sql", "ALTER TABLE notes RENAME title TO name;\n"),
-        "column",
-    ),
-    Canary(
-        "migration that cannot be undone",
-        "backend-tests",
-        replace("backend/migrations/20261129215600_create_notes.down.sql", "DROP TABLE notes;", "SELECT 1;"),
-        "every_migration_can_be_undone",
-    ),
-    Canary(
-        "route crashes on long input",
-        "api-fuzz",
-        replace(RUST_SERVICE, "        data.title,\n", "        data.title.repeat(3),\n"),
-        "Server error",
-    ),
-    Canary(
-        "answer that the API description does not mention",
-        "api-fuzz",
-        replace(RUST_ROUTES, "Ok((StatusCode::CREATED,", "Ok((StatusCode::ACCEPTED,"),
-        "Undocumented status code",
-    ),
-    Canary(
-        "unused package",
-        "backend-unused-packages",
-        append(NOTES_CRATE / "Cargo.toml", "proptest.workspace = true\n"),
-        "proptest",
-    ),
-    Canary(
-        "package with a licence that is not allowed",
-        "backend-dependencies",
-        replace("backend/deny.toml", '  "MIT",\n', ""),
-        "licenses FAILED",
-    ),
-    Canary(
-        "saved notes are not listed",
-        "browser-tests",
-        replace(RUST_SERVICE, "    Ok(NotePage {\n        items,", "    drop(items);\n    Ok(NotePage {\n        items: Vec::new(),"),
-        "survives a reload",
-    ),
-    Canary(
-        "requests no longer logged",
-        "backend-tests",
-        replace(RUST_API, "        .layer(middleware::from_fn(log_request))\n", ""),
-        "each_request_logs_one_line",
-    ),
-    Canary(
-        "backend crash behind a browser test",
-        "browser-tests",
-        replace(RUST_SERVICE, "    let note = sqlx::query_as!(", '    assert!(!data.title.starts_with("Buy milk"), "planted crash");\n    let note = sqlx::query_as!('),
-        "planted crash",
-    ),
-]
-
-PROOF_CANARIES = [
-    Canary("page count rounds down", "lean-translation", replace(PAGING, "full + 1", "full"), "does not match crates/rules"),
-    Canary("proof of a rule that is now wrong", "lean-proofs", wrong_page_count, "Verification/Paging.lean"),
-    Canary("proof left unfinished", "lean-proofs", replace(PROOFS / "Verification/Paging.lean", UNFINISHED, "  sorry\n"), "not finished"),
-    Canary("broken proof without a claim", "lean-proofs", create(PROOFS / "Verification/Loose.lean", "theorem wrong : (1 : Nat) = 2 := by omega\n"), "Verification/Loose.lean"),
-    Canary("proof hole added", "ratchet", replace(PROOFS / "Verification/Paging.lean", UNFINISHED, "  sorry\n"), "Lean proof hole"),
-    Canary("axiom added", "ratchet", append(PROOFS / "Verification/Paging.lean", "\naxiom cheat : False\n"), "Lean axiom"),
-    Canary("claim proved by an axiom", "lean-proofs", prove_by_axiom, "relies on"),
-    Canary("claim weakened", "ratchet", replace(PROOFS / "acceptance/Paging.lean", "2 ^ 63", "2 ^ 64"), "human-owned acceptance test changed"),
-    Canary("proof of a weaker claim", "lean-proofs", replace(PROOFS / "Verification/Paging.lean", "before.val < 2 ^ 63", "before.val < 2 ^ 64"), "acceptance/Paging.lean"),
-    Canary(
-        "new rule without a translation",
-        "lean-translation",
-        append(PAGING, "\npub fn half(total: u64) -> u64 {\n    total / 2\n}\n"),
-        "does not match crates/rules",
-    ),
-    Canary("rule left out of the proofs", "ratchet", append("backend/hax.toml", 'opaque = ["rules::paging::page_count"]\n'), "code left out of the proofs"),
-]
-
-
 @dataclass(frozen=True)
 class Stack:
     service: Path
@@ -837,29 +634,7 @@ PYTHON = Stack(
     compiled_check="backend-types",
     database_url="postgresql+psycopg://me@db.example/mine",
 )
-RUST = Stack(
-    service=RUST_SERVICE,
-    bad_code="\npub(crate) fn broken( {\n",
-    bad_code_report=("Syntax errors", "error"),
-    comment="\n// workaround\n",
-    harmless="\npub(crate) const CHANGED: u32 = {};\n",
-    signature=("    Ok(note)\n", "    let stored = note;\n    Ok(stored)\n"),
-    route=(RUST_ROUTES, 'path = "/notes"', 'path = "/memos"'),
-    wrong_type=("-> ApiResult<NoteRead>", "-> ApiResult<NoteReal>"),
-    compiled_check="backend-lint",
-    database_url="postgres://me@db.example/mine",
-)
-
-
-def stack_of(project: Path) -> Stack:
-    return RUST if is_rust(project) else PYTHON
-
-
-def canaries_for(project: Path) -> list[Canary]:
-    if not is_rust(project):
-        return [*SHARED_CANARIES, *PYTHON_CANARIES]
-    proofs = PROOF_CANARIES if (project / "backend/hax.toml").is_file() else []
-    return [*SHARED_CANARIES, *RUST_CANARIES, *proofs]
+CANARIES = [*SHARED_CANARIES, *PYTHON_CANARIES]
 
 
 def project_path(args: argparse.Namespace) -> Path:
@@ -867,8 +642,8 @@ def project_path(args: argparse.Namespace) -> Path:
 
 
 def command_generate(args: argparse.Namespace) -> int:
-    project = generate(project_path(args), backend=args.backend, proofs=args.proofs)
-    for name in ("add-check", "build-feature", "design-system", "design-taste", "product-ux", "review-ui", *(["prove"] if args.proofs else [])):
+    project = generate(project_path(args))
+    for name in ("add-check", "build-feature", "design-system", "design-taste", "product-ux", "review-ui"):
         codex = project / ".agents" / "skills" / name / "SKILL.md"
         claude = project / ".claude" / "skills" / name / "SKILL.md"
         if not codex.is_file() or not codex.samefile(claude):
@@ -894,8 +669,7 @@ def with_kept_logs(project: Path, output: str) -> str:
 
 def command_canaries(args: argparse.Namespace) -> int:
     project = project_path(args)
-    known = PROOF_CANARIES if args.proofs else canaries_for(project)
-    wanted = [c for c in known if not args.only or args.only in c.name or args.only == c.check]
+    wanted = [c for c in CANARIES if not args.only or args.only in c.name or args.only == c.check]
     failures = []
     evidence = {}
     for canary in wanted:
@@ -949,7 +723,7 @@ def doctor_notices_missing_hooks(project: Path, mark: Path) -> list[bool]:
 
 def command_hooks(args: argparse.Namespace) -> int:
     project = project_path(args)
-    stack = stack_of(project)
+    stack = PYTHON
     reset(project)
     shutil.rmtree(project / ".verify", ignore_errors=True)
     results = []
@@ -1042,8 +816,7 @@ def command_hooks(args: argparse.Namespace) -> int:
     done = hook(project, "post-edit.sh", {"tool_input": {}, "session_id": "one"})
     results.append(expect(done.returncode == 0 and not done.stdout and not done.stderr, "a hook that cannot write the mark says nothing and does not fail", done.stdout + done.stderr))
     mark.rmdir()
-    if not is_rust(project):
-        results += doctor_notices_missing_hooks(project, mark)
+    results += doctor_notices_missing_hooks(project, mark)
 
     with tempfile.TemporaryDirectory() as scratch:
         red = make_stub(Path(scratch) / "red", 1)
@@ -1157,7 +930,7 @@ def sample_noted_by_make_feature(project: Path) -> list[bool]:
 
 def command_gates(args: argparse.Namespace) -> int:
     project = project_path(args)
-    stack = stack_of(project)
+    stack = PYTHON
     reset(project)
     results = []
     with tempfile.TemporaryDirectory() as scratch:
@@ -1169,7 +942,7 @@ def command_gates(args: argparse.Namespace) -> int:
         must(["git", "config", "core.hooksPath", ".githooks"], work)
         must(["git", "switch", "-q", "-c", "feature"], work)
         tools = make_passing_tools(Path(scratch) / "tools")
-        path = {"PATH": f"{tools}:{CARGO_BIN}:{os.environ['PATH']}"}
+        path = {"PATH": f"{tools}:{os.environ['PATH']}"}
         service = work / stack.service
         original = service.read_text()
 
@@ -1230,14 +1003,13 @@ def command_gates(args: argparse.Namespace) -> int:
         change = Path(scratch) / "change"
         must(["git", "worktree", "add", "-q", "--detach", str(change), "main"], project)
         try:
-            deleted = NOTES_CRATE / "src/tests/schemas.rs" if is_rust(project) else NOTES_BACKEND / "tests/test_schemas.py"
-            diff_check = "scripts/src/ratchet.rs" if is_rust(project) else "scripts/ratchet.py"
-            weaker = ("Ok(u8::from(!findings.is_empty() && !overridden))", "Ok(0)") if is_rust(project) else ("return 1 if findings and not overridden else 0", "return 0")
+            deleted = NOTES_BACKEND / "tests/test_schemas.py"
+            diff_check = "scripts/ratchet.py"
+            weaker = ("return 1 if findings and not overridden else 0", "return 0")
             done = judged_by_main(project, change)
             results.append(expect(done.returncode == 0, "diff check from main: an unchanged project passes", done.stdout + done.stderr))
-            if not is_rust(project):
-                results.append(expect(SAMPLE_NOTE not in done.stdout, "diff check from main: an untouched sample gives no note", done.stdout + done.stderr))
-                results += sample_noted_by_diff_check(project, change)
+            results.append(expect(SAMPLE_NOTE not in done.stdout, "diff check from main: an untouched sample gives no note", done.stdout + done.stderr))
+            results += sample_noted_by_diff_check(project, change)
             replace("frontend/package.json", '"react": "', '"left-pad": "^1.3.0",\n    "react": "')(change)
             done = judged_by_main(project, change)
             results.append(expect(done.returncode == 0 and "left-pad" in done.stdout, "diff check from main: a new package is listed, not refused", done.stdout + done.stderr))
@@ -1277,20 +1049,16 @@ def command_features(args: argparse.Namespace) -> int:
         results.append(expect(done.returncode != 0 and reason in done.stdout and changed_files(project) == ["app.json"], f"make feature name={name} is refused and writes nothing", done.stdout + done.stderr))
     for name, (address, title, model) in NEW_FEATURES.items():
         done = run(["make", "feature", f"name={name}"], project)
-        written = "".join(path.read_text() for path in (project / "backend").rglob(f"*/features/{name}/**/*") if path.suffix in (".py", ".rs"))
+        written = "".join(path.read_text() for path in (project / "backend").rglob(f"*/features/{name}/**/*") if path.suffix == ".py")
         results.append(expect(done.returncode == 0 and f"{model}Create" in written and SAMPLE_NOTE not in done.stdout, f"make feature name={name} writes {model}Create", done.stdout + done.stderr))
         link = f'        <AppHeaderLink to="/{address}">{title}</AppHeaderLink>\n'
         replace("frontend/src/routes/__root.tsx", "      </AppHeader>\n", f"{link}      </AppHeader>\n")(project)
-    if is_rust(project):
-        must(["make", "queries"], project)
-    else:
-        must(["make", "migration", "m=add features"], project)
+    must(["make", "migration", "m=add features"], project)
     must(["make", "api-types"], project)
     done = run(["make", "verify"], project)
     results.append(expect(done.returncode == 0, "both features pass every check with no edit but the header link", done.stdout[-5000:] + done.stderr))
     reset(project)
-    if not is_rust(project):
-        results += sample_noted_by_make_feature(project)
+    results += sample_noted_by_make_feature(project)
     print(f"\n{sum(results)} of {len(results)} feature name behaviours confirmed")
     return 0 if all(results) else 1
 
@@ -1332,7 +1100,7 @@ def app_settings(project: Path) -> dict[str, object]:
 
 
 def feature_made(project: Path) -> bool:
-    backend = project / (NOTES_CRATE.parent if is_rust(project) else NOTES_BACKEND.parent) / "invoices"
+    backend = project / NOTES_BACKEND.parent / "invoices"
     return backend.is_dir() and (project / NOTES_FRONTEND.parent / "invoices").is_dir()
 
 
@@ -1342,8 +1110,6 @@ GRADIENT_TEXT = ('className="font-medium"', 'className="font-medium bg-gradient-
 
 def guide_scan(project: Path, spec: str = "e2e/design.spec.ts") -> subprocess.CompletedProcess[str]:
     must(["make", "check", "name=database"], project)
-    if is_rust(project):
-        return run([*script(project, "e2e"), spec], project)
     return run(["uv", "run", "--locked", "python", "../scripts/e2e.py", spec], project / "backend")
 
 
@@ -1777,8 +1543,6 @@ def command_screens(args: argparse.Namespace) -> int:
     must(["make", "design-approved", "stock=1"], project)
     must(["make", "feature", "name=invoices"], project)
     replace("frontend/src/routes/__root.tsx", "      </AppHeader>\n", '        <AppHeaderLink to="/invoices">Invoices</AppHeaderLink>\n      </AppHeader>\n')(project)
-    if is_rust(project):
-        must(["make", "queries"], project)
     must(["make", "api-types"], project)
     done = run(["make", "screen-approved", "name=invoices"], project)
     results.append(expect(done.returncode != 0 and "sample.ts is missing" in done.stdout and not kept.exists(), "make screen-approved refuses a screen without made-up data", done.stdout + done.stderr))
@@ -1818,8 +1582,7 @@ def command_screens(args: argparse.Namespace) -> int:
     sample.unlink()
     hooks.write_text(real)
     tests.write_text(copied)
-    if not is_rust(project):
-        must(["make", "migration", "m=add invoices"], project)
+    must(["make", "migration", "m=add invoices"], project)
     done = run(["make", "verify"], project)
     results.append(expect(done.returncode == 0, "every check passes once the screen uses the real API", done.stdout[-5000:] + done.stderr))
     reset(project)
@@ -1915,8 +1678,6 @@ def freeze_spec(*tests: str) -> str:
 
 def command_freezes(args: argparse.Namespace) -> int:
     project = project_path(args)
-    if is_rust(project):
-        raise SystemExit("The Rust e2e and verify do not recognise a frozen browser yet. Remove this line once they do.")
     reset(project)
     results = []
     mark, log, pictures = project / ".verify/froze-before", project / ".verify/browser-tests.log", project / "frontend/test-results"
@@ -1973,30 +1734,9 @@ def fast_run(project: Path) -> tuple[int, float, str]:
     return done.returncode, time.monotonic() - started, done.stdout + done.stderr
 
 
-def full_run_behaviours(project: Path) -> list[bool]:
-    def times() -> dict[str, float]:
-        return {str(path): path.stat().st_mtime for path in (project / "backend/crates").rglob("*.rs")}
-
-    results = []
-    first = run(["make", "verify"], project)
-    before = times()
-    again = run(["make", "verify"], project)
-    touched = [name for name, time_ in times().items() if before.get(name) != time_]
-    results.append(expect(first.returncode == again.returncode == 0 and not touched, "a full run never marks source files as changed", ", ".join(touched) or again.stdout))
-    skipped = re.findall(r"ok +(\S+) +unchanged", again.stdout)
-    proofs = ["lean-translation", "lean-proofs"] if (project / "backend/hax.toml").is_file() else []
-    results.append(expect(skipped == proofs, f"a full run skips only unchanged proofs: {', '.join(skipped) or 'none here'}", again.stdout))
-    if proofs:
-        wrong_page_count(project)
-        broken = run(["make", "verify"], project)
-        results.append(expect("FAIL   lean-proofs" in broken.stdout, "a full run proves a changed rule again", broken.stdout))
-        reset(project)
-    return results
-
-
 def command_cache(args: argparse.Namespace) -> int:
     project = project_path(args)
-    stack = stack_of(project)
+    stack = PYTHON
     reset(project)
     shutil.rmtree(project / ".verify", ignore_errors=True)
     listed = run(["make", "check"], project).stdout
@@ -2029,7 +1769,7 @@ def command_cache(args: argparse.Namespace) -> int:
     reset(project)
 
     missed = []
-    wanted = [c for c in canaries_for(project) if c.check in fast_checks]
+    wanted = [c for c in CANARIES if c.check in fast_checks]
     for canary in wanted:
         reset(project)
         fast_run(project)
@@ -2069,26 +1809,24 @@ def command_cache(args: argparse.Namespace) -> int:
     results.append(expect(done.returncode == 0 and "unchanged" not in done.stdout, "VERIFY_NO_CACHE=1 runs every check", done.stdout))
     done = run(["make", "verify-fast"], project, env={"CI": "true"})
     results.append(expect(done.returncode == 0 and "unchanged" not in done.stdout, "CI runs every check", done.stdout))
-    if is_rust(project):
-        results += full_run_behaviours(project)
     print(f"\n{sum(results)} of {len(results)} skip-if-unchanged behaviours confirmed")
     return 0 if all(results) else 1
 
 
 def command_update(args: argparse.Namespace) -> int:
     results = []
-    stack = RUST if args.backend == "rust" else PYTHON
+    stack = PYTHON
     with tempfile.TemporaryDirectory() as scratch:
         template = Path(scratch) / "template-repo"
         project = Path(scratch) / "project"
-        excluded = ["node_modules", ".venv", "target", "__pycache__", ".verify", "dist", ".git", "*.tsbuildinfo", ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage", "test-results"]
+        excluded = ["node_modules", ".venv", "__pycache__", ".verify", "dist", ".git", "*.tsbuildinfo", ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage", "test-results"]
         must(["rsync", "-a", *[f"--exclude={name}" for name in excluded], f"{REPO}/", f"{template}/"], REPO)
         must(["git", "init", "-q", "-b", "main"], template)
         must(["git", "add", "-A"], template)
         must(["git", "commit", "-q", "-m", "first release"], template)
         must(["git", "tag", "v0.1.0"], template)
 
-        copier_copy(template, project, name="Update Probe", backend=args.backend)
+        copier_copy(template, project, name="Update Probe")
         must(["git", "init", "-q", "-b", "main"], project)
         must(["git", "add", "-A"], project)
         must(["git", "commit", "-q", "--no-verify", "-m", "generated"], project)
@@ -2101,11 +1839,9 @@ def command_update(args: argparse.Namespace) -> int:
         service.write_text(service.read_text() + "\nPROJECT_CHANGE\n")
         must(["git", "commit", "-qa", "--no-verify", "-m", "project changes"], project)
 
-        made_for = f"{{% if backend == '{args.backend}' %}}"
-        owned = template / "template" / f"{made_for}verify.mk{{% endif %}}"
+        owned = template / "template/verify.mk"
         owned.write_text(owned.read_text() + "\nnew-in-v2: ## Added by the template\n\t@echo new\n")
-        folder = f"{made_for}backend{{% endif %}}" if stack is RUST else "backend"
-        sample = template / "template" / folder / stack.service.relative_to("backend")
+        sample = template / "template" / stack.service
         sample.write_text(sample.read_text() + "\nTEMPLATE_CHANGE\n")
         must(["git", "commit", "-qa", "-m", "second release"], template)
         must(["git", "tag", "v0.2.0"], template)
@@ -2135,7 +1871,7 @@ def command_isolation(args: argparse.Namespace) -> int:
     with tempfile.TemporaryDirectory() as scratch:
         first, second = Path(scratch) / "one" / "my-app", Path(scratch) / "two" / "my-app"
         for project in (first, second):
-            copier_copy(REPO, project, backend=args.backend)
+            copier_copy(REPO, project)
         ours, theirs = own_environment(first), own_environment(second)
         shared = [name for name in ours if ours[name] == theirs[name]]
         results.append(expect(not shared, "two folders with the same name share no port, password, database or container", str(shared)))
@@ -2156,7 +1892,7 @@ def command_isolation(args: argparse.Namespace) -> int:
         results.append(expect(moved["DB_PORT"] != ours["DB_PORT"], "a port that is taken is skipped"))
 
         (second / ".env").unlink()
-        server = (RUST if args.backend == "rust" else PYTHON).database_url
+        server = PYTHON.database_url
         must(script(second, "environment"), second, {"DATABASE_URL": server})
         results.append(expect(f"DATABASE_URL={server}\n" in (second / ".env").read_text(), "a DATABASE_URL set by the user is remembered"))
     print(f"\n{sum(results)} of {len(results)} isolation behaviours confirmed")
@@ -2170,18 +1906,13 @@ def main() -> int:
         sub = commands.add_parser(name)
         sub.add_argument("project")
         sub.set_defaults(handler=handler)
-        if name == "generate":
-            sub.add_argument("--backend", default="python", choices=["python", "rust"])
-            sub.add_argument("--proofs", action="store_true")
         if name == "green":
             sub.add_argument("--target", default="verify")
         if name == "canaries":
             sub.add_argument("--only", default="")
-            sub.add_argument("--proofs", action="store_true")
             sub.add_argument("--evidence", default="")
     for name, handler in (("update", command_update), ("isolation", command_isolation)):
         sub = commands.add_parser(name)
-        sub.add_argument("--backend", default="python", choices=["python", "rust"])
         sub.set_defaults(handler=handler)
     args = parser.parse_args()
     return int(args.handler(args))

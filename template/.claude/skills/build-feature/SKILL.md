@@ -17,9 +17,9 @@ Use the `product-ux` skill. It saves a brief in `design/<plural>/brief.md`, with
 
 Run `make feature name=<plural>`, with `_` between words, such as `line_items`. It prints the singular it worked out; if that is wrong, undo and run it again with `singular=<one>`. Words the code already uses, such as `returns`, are refused: pick a more exact name.
 
-Then run {% if backend == 'rust' %}`make queries` and {% endif %}`make api-types`, and link to the page in the header, in `frontend/src/routes/__root.tsx`.
+Then run `make api-types`, and link to the page in the header, in `frontend/src/routes/__root.tsx`.
 
-Read the header test in `frontend/e2e/<plural>.spec.ts`, called "<plural> can be opened from the header". It must find a link to this page in the main navigation, by the exact text you gave the link, click it and see this page's heading. It is a copy of the project's own notes test, so if somebody changed that one, for example because Notes left the header, the copy proves the wrong thing. Fix the copy, not the notes test.{% if backend == 'python' %} `make feature` prints a NOTE that names the sample files that changed since the project's first commit: check the copy of each one.{% endif %}
+Read the header test in `frontend/e2e/<plural>.spec.ts`, called "<plural> can be opened from the header". It must find a link to this page in the main navigation, by the exact text you gave the link, click it and see this page's heading. It is a copy of the project's own notes test, so if somebody changed that one, for example because Notes left the header, the copy proves the wrong thing. Fix the copy, not the notes test. `make feature` prints a NOTE that names the sample files that changed since the project's first commit: check the copy of each one.
 
 Leave the rest of the backend as it was copied until the user has approved the screen.
 
@@ -49,15 +49,9 @@ Leave the rest of the backend as it was copied until the user has approved the s
 
 ## 4. Make it real, in this order
 
-{% if backend == 'rust' -%}
-1. **Migration.** `make feature` copied the sample's into `backend/migrations/`. Replace `title` with the real columns, and put each limit in the database too, as the sample does with `CHECK`. Index the columns you filter or sort by, and foreign keys. Write the `.down.sql` that undoes it. For later changes run `make migration m="add <column>"` and write the SQL; rename with `ALTER TABLE ... RENAME`, never with a drop and an add.
-2. **Schemas, service, routes.** Limits go in `#[garde(...)]` and again in `#[schema(...)]`, which is what the API description shows. A route for one item returns `ApiError::NotFound` when it is missing, and declares that response. Lists use `window` and `pages_for` from `shared::pages`. Rules with no database or web in them go in `backend/crates/rules/`.{% if proofs %} Run `make proofs` after changing one. If a rule must hold for every input, propose a claim in plain words and ask the user to add it.{% endif %}
-3. **Queries.** Use `sqlx::query!` and `sqlx::query_as!`. Run `make queries` after each change to SQL or to a migration, and keep the files it writes in `backend/.sqlx/`.
-{%- else -%}
 1. **Model.** Replace `title` with the real fields. Put each limit in the database too, as the sample does with `CheckConstraint`. Index the columns you filter or sort by, and foreign keys.
 2. **Migration.** Run `make migration m="add <plural>"`, then read the file. A rename shows up as a drop and an add, which loses the data: rewrite it as a rename.
 3. **Schemas, service, router.** A route for one item answers 404 when it is missing, and declares that response. Lists go through `paginate` in `app/core/pages.py`.
-{%- endif %}
 4. **API types.** Run `make api-types`.
 5. **Real data.** Make `schema.ts` and `api.ts` describe the real API, import from them in `hooks.ts` and the components, and delete `sample.ts`. Do not change the layout the user approved.
 6. **Tests.** Turn the names from step 1 into real tests. Keep the design scans, with data, when empty and on an error.
@@ -66,13 +60,13 @@ Leave the rest of the backend as it was copied until the user has approved the s
 
 - **Edit and delete.** Confirm a delete, or offer undo. After each change, cancel and then invalidate the query key the list uses, as `useCreateNote` does. Without the cancel, a list that is still loading keeps its old answer.
 - **A page for one item.** Add `frontend/src/routes/<plural>_.$id.tsx`, then run `make routes`. When the error is an `ApiError` with status 404, return `<NotFoundScreen />`.
-- **Links between features.** Backend features cannot {% if backend == 'rust' %}use each other. Point at the other table in the migration with `REFERENCES`, and pass ids between services. If two features need the same code, move it to `backend/crates/shared`{% else %}import each other. Point at the other table by name, `ForeignKey("customers.id")`, and pass ids between services. If two features need the same code, move it to `app/core`{% endif %}.
+- **Links between features.** Backend features cannot import each other. Point at the other table by name, `ForeignKey("customers.id")`, and pass ids between services. If two features need the same code, move it to `app/core`.
 - **On the frontend**, import another feature only from `@/features/<name>`.
 - **A component you do not have.** Add it with `make component name=<component>`, never with `shadcn add` itself, then style it as the `design-system` skill says.
 
 ## When something fails
 
-Run `make logs errors=1` for what the backend did, or `make logs request=<id>` with the request ID from the screen or the response header. Failed browser tests print it for you. Log what a step decided with {% if backend == 'rust' %}`tracing::info!`{% else %}`structlog.stdlib.get_logger(__name__)`{% endif %}; the request ID is added by itself. Never log what a user typed.
+Run `make logs errors=1` for what the backend did, or `make logs request=<id>` with the request ID from the screen or the response header. Failed browser tests print it for you. Log what a step decided with `structlog.stdlib.get_logger(__name__)`; the request ID is added by itself. Never log what a user typed.
 
 ## 5. Finish
 
