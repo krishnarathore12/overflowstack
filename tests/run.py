@@ -1838,18 +1838,57 @@ def command_cache(args: argparse.Namespace) -> int:
     return 0 if all(results) else 1
 
 
+FOR_PYTHON, FOR_RUST, END = "{% if backend == 'python' %}", "{% if backend == 'rust' %}", "{% endif %}"
+
+
+def copy_template(target: Path) -> None:
+    excluded = ["node_modules", ".venv", "target", "__pycache__", ".verify", "dist", ".git", "*.tsbuildinfo", ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage", "test-results"]
+    must(["rsync", "-a", "--delete", *[f"--exclude={name}" for name in excluded], f"{REPO}/", f"{target}/"], REPO)
+
+
+def before_app_files_were_safe(template: Path) -> None:
+    questions = template / "copier.yml"
+    questions.write_text("".join(line for line in questions.read_text().splitlines(keepends=True) if "_copier_operation" not in line))
+
+
+def before_rust_existed(template: Path) -> None:
+    questions = template / "copier.yml"
+    asked = re.sub(r"^(backend|proofs):\n(?:[ \t]+.*\n)+", "", questions.read_text(), flags=re.MULTILINE)
+    questions.write_text("".join(line for line in asked.splitlines(keepends=True) if "backend ==" not in line))
+    for path in sorted((template / "template").rglob("*"), key=lambda path: len(path.parts), reverse=True):
+        if FOR_RUST in path.name:
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+        elif FOR_PYTHON in path.name:
+            path.rename(path.with_name(path.name.replace(FOR_PYTHON, "").replace(END, "")))
+
+
+def release(template: Path, version: str) -> None:
+    must(["git", "add", "-A"], template)
+    must(["git", "commit", "-q", "--allow-empty", "-m", version], template)
+    must(["git", "tag", version], template)
+
+
+def update_from_template(project: Path) -> subprocess.CompletedProcess[str]:
+    done = run(["uvx", "copier", "update", "--defaults"], project)
+    must(["git", "add", "-A"], project)
+    must(["git", "commit", "-q", "--no-verify", "--allow-empty", "-m", "updated"], project)
+    return done
+
+
 def command_update(args: argparse.Namespace) -> int:
     results = []
     stack = RUST if args.backend == "rust" else PYTHON
     with tempfile.TemporaryDirectory() as scratch:
         template = Path(scratch) / "template-repo"
         project = Path(scratch) / "project"
-        excluded = ["node_modules", ".venv", "target", "__pycache__", ".verify", "dist", ".git", "*.tsbuildinfo", ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage", "test-results"]
-        must(["rsync", "-a", *[f"--exclude={name}" for name in excluded], f"{REPO}/", f"{template}/"], REPO)
+        copy_template(template)
+        before_app_files_were_safe(template)
+        if stack is PYTHON:
+            before_rust_existed(template)
+        source = template / "template" / "frontend" / "src"
+        (source / "lib" / "leaving.ts").write_text("export const leaving = 1\n")
         must(["git", "init", "-q", "-b", "main"], template)
-        must(["git", "add", "-A"], template)
-        must(["git", "commit", "-q", "-m", "first release"], template)
-        must(["git", "tag", "v0.1.0"], template)
+        release(template, "v0.1.0")
 
         copier_copy(template, project, name="Update Probe", backend=args.backend)
         must(["git", "init", "-q", "-b", "main"], project)
@@ -1860,30 +1899,65 @@ def command_update(args: argparse.Namespace) -> int:
 
         makefile = project / "Makefile"
         makefile.write_text(makefile.read_text() + "\nhello: ## A project-owned command\n\t@echo hello\n")
-        service = project / stack.service
-        service.write_text(service.read_text() + "\nPROJECT_CHANGE\n")
-        must(["git", "commit", "-qa", "--no-verify", "-m", "project changes"], project)
+        entry = RUST_API if stack is RUST else Path("backend/app/main.py")
+        mine = project / entry
+        mine.write_text(mine.read_text() + "\nPROJECT_CHANGE\n")
+        leaving = project / "frontend/src/lib/leaving.ts"
+        leaving.write_text(leaving.read_text() + "export const mine = 2\n")
+        for folder in (NOTES_CRATE if stack is RUST else NOTES_BACKEND, NOTES_FRONTEND):
+            shutil.rmtree(project / folder)
+        for file in ("frontend/src/routes/notes.tsx", NOTES_E2E):
+            (project / file).unlink()
+        must(["git", "add", "-A"], project)
+        must(["git", "commit", "-q", "--no-verify", "-m", "project changes"], project)
 
         made_for = f"{{% if backend == '{args.backend}' %}}"
+        copy_template(template)
         owned = template / "template" / f"{made_for}verify.mk{{% endif %}}"
         owned.write_text(owned.read_text() + "\nnew-in-v2: ## Added by the template\n\t@echo new\n")
         folder = f"{made_for}backend{{% endif %}}" if stack is RUST else "backend"
-        sample = template / "template" / folder / stack.service.relative_to("backend")
-        sample.write_text(sample.read_text() + "\nTEMPLATE_CHANGE\n")
-        must(["git", "commit", "-qa", "-m", "second release"], template)
-        must(["git", "tag", "v0.2.0"], template)
+        theirs = template / "template" / folder / entry.relative_to("backend")
+        theirs.write_text(theirs.read_text() + "\nTEMPLATE_CHANGE\n")
+        (source / "lib" / "arriving.ts").write_text("export const arriving = 1\n")
+        (source / "features/notes/components/note-arriving.tsx").write_text("export const arriving = 1\n")
+        release(template, "v0.2.0")
 
-        updated = run(["uvx", "copier", "update", "--defaults"], project)
+        updated = update_from_template(project)
         results.append(expect(updated.returncode == 0, "copier update runs", updated.stdout + updated.stderr))
         results.append(expect("new-in-v2" in (project / "verify.mk").read_text(), "a template-owned file receives the new rule"))
         results.append(expect("hello:" in makefile.read_text(), "the project-owned Makefile keeps its own command"))
-        after = service.read_text()
+        after = mine.read_text() if mine.is_file() else ""
         results.append(expect("PROJECT_CHANGE" in after and "TEMPLATE_CHANGE" not in after, "application code is left alone"))
         results.append(expect("v0.2.0" in (project / ".copier-answers.yml").read_text(), "the recorded template version moves forward"))
         structure = run(script(project, "structure"), project)
         results.append(expect("merge conflict marker" not in structure.stdout, "no merge conflict markers after the update", structure.stdout))
         rejects = [str(p) for p in project.rglob("*.rej")]
         results.append(expect(not rejects, "no rejected hunks left behind", "\n".join(rejects)))
+
+        if stack is PYTHON:
+            lost = must(["git", "diff", "--name-only", "--diff-filter=D", "HEAD~1", "HEAD", "--", "backend/app", "frontend/src"], project)
+            results.append(expect(not lost, "no app file is deleted, even from before the template asked about the backend", lost))
+            results.append(expect(not (project / NOTES_FRONTEND).exists(), "a sample the project deleted stays deleted"))
+            results.append(expect(leaving.is_file() and "mine" in leaving.read_text(), "a changed app file stays when the template removes it"))
+            results.append(expect(not (project / "frontend/src/lib/arriving.ts").exists(), "a new app file does not appear by itself"))
+
+            news = run(["make", "template-news"], project)
+            said = news.stdout + news.stderr
+            results.append(expect(news.returncode == 0 and "v0.1.0" in said and "v0.2.0" in said, "make template-news names both versions", said))
+            results.append(expect("frontend/src/lib/arriving.ts" in said, "make template-news lists a new app file", said))
+            results.append(expect(str(entry) in said, "make template-news lists an app file the template changed", said))
+            results.append(expect("frontend/src/lib/leaving.ts" in said, "make template-news lists an app file the template removed", said))
+            results.append(expect("notes" not in said, "make template-news is silent about what the project deleted", said))
+            results.append(expect((project / ".verify/template/new/frontend/src/lib/arriving.ts").is_file(), "make template-news keeps the new version to copy from"))
+            results.append(expect(not run(["git", "status", "--porcelain"], project).stdout, "make template-news changes nothing in the project"))
+
+            (source / "lib" / "arriving.ts").write_text("export const arriving = 2\n")
+            release(template, "v0.3.0")
+            again = update_from_template(project)
+            kept = not (project / NOTES_FRONTEND).exists() and leaving.is_file() and not (project / "frontend/src/lib/arriving.ts").exists()
+            results.append(expect(again.returncode == 0 and kept, "the next update leaves the app alone too", again.stdout + again.stderr))
+            news = run(["make", "template-news", "from=v0.1.0"], project)
+            results.append(expect("v0.1.0" in news.stdout and "v0.3.0" in news.stdout, "make template-news from=<version> compares with that version", news.stdout + news.stderr))
     print(f"\n{sum(results)} of {len(results)} update behaviours confirmed")
     return 0 if all(results) else 1
 
