@@ -129,7 +129,7 @@ design/taste.md                    what good looks like in this project
 design/<name>/                     what a page is for, and pictures of the screen you approved
 ```
 
-`make feature name=invoices` creates a feature on both sides from the sample `notes` feature.
+`make feature name=invoices` creates a feature on both sides from the sample `notes` feature.{% if backend == 'python' %} So a change to `notes`, its browser test included, reaches every later feature. The diff check lists such a change, and `make feature` names the sample files that differ from the first commit.{% endif %}
 
 ## Before you rely on it
 

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from checks_in_tests import compare
+from sample_files import is_sample, sample_note
 
 HOME = Path(__file__).resolve().parent.parent
 ROOT = Path(os.environ.get("RATCHET_ROOT") or HOME).resolve()
@@ -390,6 +391,9 @@ def notes(base: str, changes: dict[str, str]) -> list[str]:
     edited = sorted(p for p, status in changes.items() if status == "M" and matches(p, TEST_FILES))
     if edited:
         listed.append("existing tests edited, check that they still prove the same thing: " + ", ".join(edited))
+    sample = [p for p in changes if is_sample(p)]
+    if sample:
+        listed.append(sample_note(sample))
     design = sorted(p for p in changes if matches(p, DESIGN_SYSTEM))
     if design:
         listed.append("design system changed, look at /design in light and dark before merging: " + ", ".join(design))

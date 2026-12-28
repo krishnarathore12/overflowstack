@@ -1100,6 +1100,61 @@ def judged_by_main(main: Path, change: Path, **extra: str) -> subprocess.Complet
     return run(script(main, "ratchet"), main, env)
 
 
+SAMPLE_NOTE = "NOTE  the sample feature changed. New features are copied from this"
+SAMPLE_STATE = "import sys; sys.path.insert(0, 'scripts'); from pathlib import Path; from sample_files import changed_since_first_commit; print(changed_since_first_commit(Path.cwd()))"
+
+
+def sample_noted_by_diff_check(project: Path, change: Path) -> list[bool]:
+    edit = "\nexport const CHANGED = 1\n"
+    append("frontend/e2e/design.spec.ts", edit)(change)
+    beside = judged_by_main(project, change)
+    append(NOTES_E2E, edit)(change)
+    by_main = judged_by_main(project, change)
+    report = (project / ".verify/ratchet.txt").read_text()
+    own = run(script(change, "ratchet"), change, {"RATCHET_BASE": "main"})
+    must(["git", "reset", "-q", "--hard"], change)
+    named = f"{SAMPLE_NOTE}, so make sure that every new feature should have the change: {NOTES_E2E}\n"
+    return [
+        expect(beside.returncode == 0 and "design.spec.ts" in beside.stdout and SAMPLE_NOTE not in beside.stdout, "diff check: a change outside the sample gives no note about it", beside.stdout + beside.stderr),
+        expect(by_main.returncode == 0 and named in by_main.stdout and named in report, "diff check from main: a changed sample file is named in a note and in the report, not refused", by_main.stdout + by_main.stderr),
+        expect(own.returncode == 0 and named in own.stdout, "diff check: the project's own copy prints the same note", own.stdout + own.stderr),
+    ]
+
+
+def sample_noted_by_make_feature(project: Path) -> list[bool]:
+    def differs(folder: Path) -> str:
+        return must([sys.executable, "-c", SAMPLE_STATE], folder).strip()
+
+    append(NOTES_E2E, "\nexport const CHANGED = 1\n")(project)
+    must(["make", "design-approved", "stock=1"], project)
+    done = run(["make", "feature", "name=invoices"], project)
+    results = [
+        expect(done.returncode == 0 and SAMPLE_NOTE in done.stdout and f"change: {NOTES_E2E}\n" in done.stdout and (project / "frontend/e2e/invoices.spec.ts").is_file(), "make feature names a changed sample file and still makes the feature", done.stdout + done.stderr)
+    ]
+    reset(project)
+    with tempfile.TemporaryDirectory() as scratch:
+        full, shallow, fresh = Path(scratch) / "full", Path(scratch) / "shallow", Path(scratch) / "fresh"
+        must(["git", "clone", "-q", str(project), str(full)], REPO)
+        must(["git", "clone", "-q", "--depth", "1", f"file://{project}", str(shallow)], REPO)
+        shutil.copytree(full, fresh, ignore=shutil.ignore_patterns(".git"))
+        no_git = differs(fresh)
+        must(["git", "init", "-q", "-b", "main"], fresh)
+        append(NOTES_E2E, "\n")(shallow)
+        quiet = {"untouched": differs(full), "no repository": no_git, "no commit": differs(fresh), "shallow": differs(shallow)}
+        empty_tree = must(["git", "hash-object", "-t", "tree", "/dev/null"], full).strip()
+        must(["git", "hash-object", "-w", "-t", "tree", "/dev/null"], full)
+        other_root = must(["git", "commit-tree", empty_tree, "-m", "another start"], full).strip()
+        must(["git", "merge", "-q", "--allow-unrelated-histories", "-m", "join", other_root], full)
+        quiet["two first commits"] = differs(full)
+        results.append(expect(set(quiet.values()) == {"[]"}, "make feature stays quiet about an untouched sample, and when the first commit is not known", str(quiet)))
+        (full / NOTES_FRONTEND / "schema.ts").unlink()
+        create(NOTES_FRONTEND / "extra.ts", "export const extra = 1\n")(full)
+        must(["git", "commit", "-qam", "change the sample", "--no-verify"], full)
+        found = differs(full)
+        results.append(expect(found == str([f"{NOTES_FRONTEND}/schema.ts", f"{NOTES_FRONTEND}/extra.ts"]), "make feature counts a committed deletion and a new file in the sample", found))
+    return results
+
+
 def command_gates(args: argparse.Namespace) -> int:
     project = project_path(args)
     stack = stack_of(project)
@@ -1180,6 +1235,9 @@ def command_gates(args: argparse.Namespace) -> int:
             weaker = ("Ok(u8::from(!findings.is_empty() && !overridden))", "Ok(0)") if is_rust(project) else ("return 1 if findings and not overridden else 0", "return 0")
             done = judged_by_main(project, change)
             results.append(expect(done.returncode == 0, "diff check from main: an unchanged project passes", done.stdout + done.stderr))
+            if not is_rust(project):
+                results.append(expect(SAMPLE_NOTE not in done.stdout, "diff check from main: an untouched sample gives no note", done.stdout + done.stderr))
+                results += sample_noted_by_diff_check(project, change)
             replace("frontend/package.json", '"react": "', '"left-pad": "^1.3.0",\n    "react": "')(change)
             done = judged_by_main(project, change)
             results.append(expect(done.returncode == 0 and "left-pad" in done.stdout, "diff check from main: a new package is listed, not refused", done.stdout + done.stderr))
@@ -1220,7 +1278,7 @@ def command_features(args: argparse.Namespace) -> int:
     for name, (address, title, model) in NEW_FEATURES.items():
         done = run(["make", "feature", f"name={name}"], project)
         written = "".join(path.read_text() for path in (project / "backend").rglob(f"*/features/{name}/**/*") if path.suffix in (".py", ".rs"))
-        results.append(expect(done.returncode == 0 and f"{model}Create" in written, f"make feature name={name} writes {model}Create", done.stdout + done.stderr))
+        results.append(expect(done.returncode == 0 and f"{model}Create" in written and SAMPLE_NOTE not in done.stdout, f"make feature name={name} writes {model}Create", done.stdout + done.stderr))
         link = f'        <AppHeaderLink to="/{address}">{title}</AppHeaderLink>\n'
         replace("frontend/src/routes/__root.tsx", "      </AppHeader>\n", f"{link}      </AppHeader>\n")(project)
     if is_rust(project):
@@ -1231,6 +1289,8 @@ def command_features(args: argparse.Namespace) -> int:
     done = run(["make", "verify"], project)
     results.append(expect(done.returncode == 0, "both features pass every check with no edit but the header link", done.stdout[-5000:] + done.stderr))
     reset(project)
+    if not is_rust(project):
+        results += sample_noted_by_make_feature(project)
     print(f"\n{sum(results)} of {len(results)} feature name behaviours confirmed")
     return 0 if all(results) else 1
 

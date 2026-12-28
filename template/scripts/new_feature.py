@@ -7,17 +7,10 @@ from pathlib import Path
 
 from design import BUILD_IT_FIRST, NOT_APPROVED, DesignSettingError, design_state
 from feature_names import NameProblem, Spelling, names_for, rename
+from sample_files import SAMPLE_PLURAL, SKIPPED, SOURCES, changed_since_first_commit, sample_note
 
 ROOT = Path(__file__).resolve().parent.parent
-SAMPLE_PLURAL = "notes"
 TYPESCRIPT = {".ts", ".tsx"}
-SOURCES = (
-    Path("backend/app/features") / SAMPLE_PLURAL,
-    Path("frontend/src/features") / SAMPLE_PLURAL,
-    Path("frontend/src/routes") / f"{SAMPLE_PLURAL}.tsx",
-    Path("frontend/e2e") / f"{SAMPLE_PLURAL}.spec.ts",
-)
-SKIPPED = {"__pycache__", ".DS_Store"}
 NEXT_STEPS = """
 Created feature '{plural}' from the '{sample}' sample. One of them is called '{singular}'. Next:
   1. make api-types
@@ -91,6 +84,9 @@ def main() -> int:
     written = [path for source in SOURCES for path in copy(ROOT / source, plural, singular)]
     for path in written:
         print(f"  created {path.relative_to(ROOT)}")
+    changed = changed_since_first_commit(ROOT)
+    if changed:
+        print(f"\nNOTE  {sample_note(changed)}\n", flush=True)
     ready = format_files(written)
     if subprocess.run(["pnpm", "--silent", "routes"], cwd=ROOT / "frontend", check=False).returncode != 0:
         print("Could not regenerate the route tree; run `make routes`.")

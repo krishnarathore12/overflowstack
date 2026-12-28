@@ -17,7 +17,11 @@ Use the `product-ux` skill. It saves a brief in `design/<plural>/brief.md`, with
 
 Run `make feature name=<plural>`, with `_` between words, such as `line_items`. It prints the singular it worked out; if that is wrong, undo and run it again with `singular=<one>`. Words the code already uses, such as `returns`, are refused: pick a more exact name.
 
-Then run {% if backend == 'rust' %}`make queries` and {% endif %}`make api-types`, and link to the page in the header, in `frontend/src/routes/__root.tsx`. Leave the rest of the backend as it was copied until the user has approved the screen.
+Then run {% if backend == 'rust' %}`make queries` and {% endif %}`make api-types`, and link to the page in the header, in `frontend/src/routes/__root.tsx`.
+
+Read the header test in `frontend/e2e/<plural>.spec.ts`, called "<plural> can be opened from the header". It must find a link to this page in the main navigation, by the exact text you gave the link, click it and see this page's heading. It is a copy of the project's own notes test, so if somebody changed that one, for example because Notes left the header, the copy proves the wrong thing. Fix the copy, not the notes test.{% if backend == 'python' %} `make feature` prints a NOTE that names the sample files that changed since the project's first commit: check the copy of each one.{% endif %}
+
+Leave the rest of the backend as it was copied until the user has approved the screen.
 
 ## 3. Show the screen first, with made-up data
 
