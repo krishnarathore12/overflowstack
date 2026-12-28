@@ -17,7 +17,8 @@ HOOK_SCRIPTS = (
     ".githooks/pre-commit",
     ".githooks/pre-push",
 )
-OK, FAIL, SKIP = "ok  ", "FAIL", "skip"
+HOOKS_SESSION = ROOT / ".verify" / "hooks-session"
+OK, WARN, FAIL, SKIP = "ok  ", "warn", "FAIL", "skip"
 Result = tuple[str, str]
 
 
@@ -67,6 +68,15 @@ def claude_settings() -> Result:
     if absent:
         return FAIL, f".claude/settings.json has no {', '.join(absent)} hook."
     return OK, "Claude Code hooks are registered"
+
+
+def claude_session() -> Result:
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session:
+        return SKIP, "this terminal names no Claude Code session, so whether its hooks run was not checked"
+    if not HOOKS_SESSION.is_file() or HOOKS_SESSION.read_text().strip() != session:
+        return WARN, f"Claude Code's hooks have not run in this session. Ask the user to type `/cd {ROOT}`, or to open a new session here."
+    return OK, "Claude Code's hooks run in this session"
 
 
 def dependencies() -> Result:
@@ -119,6 +129,7 @@ CHECKS: tuple[Callable[[], Result], ...] = (
     git_hooks,
     hook_scripts,
     claude_settings,
+    claude_session,
     dependencies,
     environment,
     database,
@@ -135,7 +146,8 @@ def main() -> int:
     if failed:
         print(f"\n{failed} problem(s). The checks are only as strong as this setup.")
         return 1
-    print("\nSetup is healthy.")
+    warned = any(status == WARN for status, _ in results)
+    print("\nSetup is healthy, apart from the warning above." if warned else "\nSetup is healthy.")
     return 0
 
 

@@ -926,6 +926,27 @@ def expect(condition: bool, label: str, detail: str = "") -> bool:
     return condition
 
 
+def doctor_notices_missing_hooks(project: Path, mark: Path) -> list[bool]:
+    def doctor(*env: str) -> subprocess.CompletedProcess[str]:
+        return run(["env", "-u", "CLAUDE_CODE_SESSION_ID", *env, *script(project, "doctor")], project)
+
+    warning = f"warn  Claude Code's hooks have not run in this session. Ask the user to type `/cd {project}`, or to open a new session here."
+    missing = doctor("CLAUDE_CODE_SESSION_ID=one")
+    hook(project, "stop-gate.sh", {"stop_hook_active": False, "session_id": "two"})
+    other = doctor("CLAUDE_CODE_SESSION_ID=one")
+    hook(project, "post-edit.sh", {"tool_input": {}, "session_id": "one"})
+    same = doctor("CLAUDE_CODE_SESSION_ID=one")
+    unnamed = doctor("CLAUDECODE=1")
+    mark.unlink()
+    return [
+        expect(warning in missing.stdout, "make doctor: warns when no hook has run", missing.stdout + missing.stderr),
+        expect(warning in other.stdout, "make doctor: warns when the hooks ran in another session only", other.stdout + other.stderr),
+        expect("ok    Claude Code's hooks run in this session" in same.stdout and "warn" not in same.stdout, "make doctor: is content once a hook has run in this session", same.stdout + same.stderr),
+        expect(missing.returncode == same.returncode, "make doctor: the warning does not change the exit code", missing.stdout + missing.stderr),
+        expect("skip  this terminal names no Claude Code session" in unnamed.stdout and "warn" not in unnamed.stdout, "make doctor: skips the check when the session is not known", unnamed.stdout + unnamed.stderr),
+    ]
+
+
 def command_hooks(args: argparse.Namespace) -> int:
     project = project_path(args)
     stack = stack_of(project)
@@ -1003,6 +1024,26 @@ def command_hooks(args: argparse.Namespace) -> int:
     if done.returncode == 0 and done.stdout.strip():
         context = json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"]
     results.append(expect("make verify-fast" in context and (project / ".verify/session-baseline").exists(), "session-start hook: lists the commands and records a baseline", done.stdout + done.stderr))
+
+    mark = project / ".verify/hooks-session"
+    early_exits: tuple[tuple[str, dict[str, object]], ...] = (
+        ("session-start.sh", {"source": "startup"}),
+        ("post-edit.sh", {"tool_input": {"file_path": str(project / "missing.py")}}),
+        ("stop-gate.sh", {"stop_hook_active": False}),
+    )
+    for name, payload in early_exits:
+        mark.unlink(missing_ok=True)
+        done = hook(project, name, {**payload, "session_id": f"from-{name}"})
+        results.append(expect(done.returncode == 0 and mark.is_file() and mark.read_text() == f"from-{name}\n", f"{name}: leaves the ID of the session it ran in", done.stdout + done.stderr))
+    done = hook(project, "post-edit.sh", {"tool_input": {}})
+    results.append(expect(done.returncode == 0 and not done.stderr and mark.read_text() == "from-stop-gate.sh\n", "a hook that receives no session ID leaves the mark alone", done.stdout + done.stderr))
+    mark.unlink()
+    mark.mkdir()
+    done = hook(project, "post-edit.sh", {"tool_input": {}, "session_id": "one"})
+    results.append(expect(done.returncode == 0 and not done.stdout and not done.stderr, "a hook that cannot write the mark says nothing and does not fail", done.stdout + done.stderr))
+    mark.rmdir()
+    if not is_rust(project):
+        results += doctor_notices_missing_hooks(project, mark)
 
     with tempfile.TemporaryDirectory() as scratch:
         red = make_stub(Path(scratch) / "red", 1)

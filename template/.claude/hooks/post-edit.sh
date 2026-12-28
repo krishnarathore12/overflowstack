@@ -1,9 +1,11 @@
 #!/bin/bash
 set -u
 INPUT=$(cat)
+ROOT="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+SESSION=$(jq -r '.session_id // empty' <<<"$INPUT" 2>/dev/null)
+[ -z "$SESSION" ] || { mkdir -p "$ROOT/.verify" && printf '%s\n' "$SESSION" >"$ROOT/.verify/hooks-session"; } 2>/dev/null
 FILE=$(jq -r '.tool_input.file_path // empty' <<<"$INPUT")
 [ -n "$FILE" ] && [ -f "$FILE" ] || exit 0
-ROOT="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 REL="${FILE#"$ROOT"/}"
 
 report() {

@@ -2,6 +2,8 @@
 set -u
 INPUT=$(cat)
 ROOT="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+SESSION=$(jq -r '.session_id // empty' <<<"$INPUT" 2>/dev/null)
+[ -z "$SESSION" ] || { mkdir -p "$ROOT/.verify" && printf '%s\n' "$SESSION" >"$ROOT/.verify/hooks-session"; } 2>/dev/null
 cd "$ROOT" || exit 0
 MAX_BLOCKS=4
 STATE=.verify

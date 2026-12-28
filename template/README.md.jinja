@@ -12,6 +12,8 @@ make dev       # API and frontend dev server
 
 `make help` lists every command.
 
+Open Claude Code in this folder, because its hooks run only from here. If a session started somewhere else, type `/cd` and the path of this folder; that needs Claude Code 2.1.345 or later.{% if backend == 'python' %} `make doctor` warns when the hooks have not run in the current session.{% endif %}
+
 Before the first feature, ask the agent for a design system and approve it. `make feature` refuses until you do. See [The design system](#the-design-system).
 
 `make setup` writes `.env` with ports and a database that belong to this folder alone, so another project or a second git worktree cannot collide with it. Run `make setup` in each new worktree. Variables set in the shell win over the file.

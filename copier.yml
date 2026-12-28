@@ -77,6 +77,13 @@ _message_after_copy: |
     make doctor     # confirms the setup is complete
     make verify     # every check
 
+  Claude Code runs this project's hooks only from inside its folder. If your session started
+  somewhere else, type this in Claude Code, or open a new session in the folder:
+
+    /cd {{ _copier_conf.dst_path }}
+
+  Hooks run after /cd in Claude Code 2.1.345 or later.
+
 _message_after_update: |
   Template updated. Run `make relock` if dependencies changed, then `make verify`.
   Your browser tests are your own files, so to also test what opens in the design guide, copy frontend/e2e/design.spec.ts from a new project.

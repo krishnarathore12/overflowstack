@@ -69,6 +69,8 @@ With `proofs=true`, Hax translates `backend/crates/rules/` to Lean, and three cl
 | `git push` | `make verify`. Refused if the folder differs from the commit being pushed |
 | Pull request | `make verify`, changed-line coverage, the diff check from `main`, and a summary for the human who merges |
 
+Claude Code runs the first two only when its session is in the project's folder. A session that started somewhere else, such as the one that created the project, needs `/cd <folder>` first, and only you can type that. It needs Claude Code 2.1.345 or later. With Python, `make doctor` warns when the hooks have not run in the current session.
+
 With Python, `make verify-fast` runs 16 checks and needs no database. `make verify` runs 22, including database tests, migration tests, API fuzzing and browser tests.
 
 ## Three ideas that shape it
@@ -178,7 +180,7 @@ uv run --no-project --python 3.13 python tests/run.py isolation             # ta
 uv run --no-project --python 3.13 python tests/run.py update                # takes --backend rust too; an update leaves no conflicts
 ```
 
-Results on 27 December 2026, after `make looks` and screen-first features were added, on an Apple-silicon Mac against a local Postgres 17. The Python and Rust tests ran at the same time, so times are slower than on a quiet machine. Rows marked * are from 23 December and rows marked ** from 15 December, when there were fewer checks; they were not run again. On 28 December, after the commit gate learned to ignore a draft brief, the self-tests ran again with Python and gave the same counts, except for `gates`, which has three new behaviours. With Rust, only `gates`, `hooks`, `design`, `isolation` and `update` were confirmed again that day:
+Results on 27 December 2026, after `make looks` and screen-first features were added, on an Apple-silicon Mac against a local Postgres 17. The Python and Rust tests ran at the same time, so times are slower than on a quiet machine. Rows marked * are from 23 December and rows marked ** from 15 December, when there were fewer checks; they were not run again. On 28 December, after the commit gate learned to ignore a draft brief, the self-tests ran again with Python and gave the same counts, except for `gates`, which has three new behaviours. They passed with Python once more after `make doctor` learned to notice missing hooks, which added ten behaviours to `hooks`. With Rust, before that second change, only `gates`, `hooks`, `design`, `isolation` and `update` were confirmed again that day:
 
 | Test | Result |
 |---|---|
@@ -188,7 +190,7 @@ Results on 27 December 2026, after `make looks` and screen-first features were a
 | Planted mistakes | 94 of 94 caught, each by the check that owns it. With Rust, 100 of 100 |
 | Commit, push, stop and pull request gates (`gates`) | 18 of 18 behaviours, with Python and with Rust: hidden changes are refused, a draft brief does not block a commit, and a change that switches off its own diff check is still caught |
 | Feature names (`features`) | 8 of 8 behaviours, with Python and with Rust: `line_items` and `categories` pass every check once the header links to them, and `returns`, `cases`, `links` and `news` are refused |
-| Hook scripts, fed sample input | 22 of 22 behaviours |
+| Hook scripts, fed sample input | 32 of 32 behaviours with Python on 28 December, after the hooks began to record their session and `make doctor` began to look for it |
 | The design system (`design`) | 17 of 17 behaviours: layout and plain words pass, `make component` keeps your files and reports the type check, `make feature` waits for approval, a cream background passes the rendered scan |
 | Choosing a look (`looks`) | 18 of 18 behaviours, with Python and with Rust: hard-to-read palettes, missing colours and unsuitable fonts are refused, being offline changes nothing, a pick is written without harming a customised `index.css`, and nothing of the bar reaches the build. One guide scan failed in the first run, while three projects were being tested at once, and passed when run again |
 | Screen first (`screens`) | 9 of 9 behaviours, with Python and with Rust: a screen on made-up data passes the quick checks and fails `make verify`, six pictures are kept, and every check passes after the switch to the real API |
@@ -218,6 +220,7 @@ Results for the Rust backend on 27 December 2026, after the same changes, on an 
 
 - The `product-ux` and `design-taste` skills, and the new steps in `design-system`, `build-feature` and `review-ui`, in a real Claude Code or Codex session. The commands they use are tested; whether an agent picks and follows them is not. The step for Sutra was tried by hand once.
 - The `design-system` skill as it was before that, beyond one trial project, which used Claude Code and Python.
+- `/cd` in a real Claude Code session: that `make doctor` warns before it and stops warning after it. The hooks and `make doctor` were tested with sample session IDs. With Rust, `make doctor` does not look for this yet, and the hooks were not run again after this change.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
 - What opens in the design guide, in the self-tests. The sample guide has no dialog, menu or select. It was tried by hand with one of each, and with text too pale to read in a dialog, which failed as it should.
 - Dark mode in the screens. The design guide is scanned in dark at both widths, but nothing in the sample screens turns dark mode on, so no scan covers them in dark.
