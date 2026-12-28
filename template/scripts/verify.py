@@ -9,8 +9,10 @@ import sys
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+
+from browser_report import FROZE, FROZE_EXIT
 
 ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / ".verify"
@@ -60,6 +62,8 @@ class Check:
     hint: str
     after: tuple[str, ...] = ()
     inputs: tuple[str, ...] = ()
+    hint_by_exit: dict[int, str] = field(default_factory=dict)
+    tell: str = ""
 
 
 def script(*names: str, paths: str = "") -> list[str]:
@@ -241,6 +245,11 @@ def builtin_checks() -> list[Check]:
             [*UV, "python", "../scripts/e2e.py"],
             "Fix the user flow. The trace is in frontend/test-results.",
             after=("database", "frontend-build"),
+            hint_by_exit={
+                FROZE_EXIT: "The browser froze. This is not a design problem, so do not change the design or the test. "
+                "Run the check again. If it freezes every time, look for code in the page that never ends."
+            },
+            tell=FROZE,
         ),
     ]
     return [replace(check, inputs=INPUTS.get(check.name, ())) for check in checks]
@@ -386,17 +395,27 @@ def run_together(selected: list[Check]) -> list[Future[tuple[int, float, str]]]:
     return [outcomes[check.name] for check in selected]
 
 
-def report_failure(check: Check, output: str) -> None:
+def log_of(check: Check) -> Path:
+    return STATE / f"{check.name}.log"
+
+
+def worth_telling(check: Check, output: str) -> str:
+    said = [line for line in output.splitlines() if check.tell and line.startswith(check.tell)]
+    return said[-1] if said else ""
+
+
+def report_failure(check: Check, code: int, output: str) -> None:
     lines = output.rstrip().splitlines()
     shown = lines[-TAIL_LINES:]
     if len(lines) > len(shown):
-        log = STATE / f"{check.name}.log"
+        log = log_of(check)
         log.write_text(output)
         print(f"       ... {len(lines) - len(shown)} earlier lines are in {log.relative_to(ROOT)}")
     for line in shown:
         print(f"       {line}")
-    if check.hint:
-        print(f"       What to do: {check.hint} {STOP_AND_TELL}")
+    hint = check.hint_by_exit.get(code, check.hint)
+    if hint:
+        print(f"       What to do: {hint} {STOP_AND_TELL}")
 
 
 def run(mode: str, only: list[str]) -> int:
@@ -421,18 +440,22 @@ def run(mode: str, only: list[str]) -> int:
     outcomes = dict(zip((c.name for c in to_run), run_together(to_run), strict=True))
     results: list[dict[str, object]] = []
     for check in selected:
+        log_of(check).unlink(missing_ok=True)
         if check.name in unchanged:
             results.append({"name": check.name, "exit": 0, "seconds": 0.0, "unchanged": True})
             print(f"ok     {check.name:<26} unchanged since it last passed", flush=True)
             continue
         code, seconds, output = outcomes[check.name].result()
-        results.append({"name": check.name, "exit": code, "seconds": round(seconds, 2)})
+        told = worth_telling(check, output) if code == 0 else ""
+        results.append({"name": check.name, "exit": code, "seconds": round(seconds, 2), **({"note": told} if told else {})})
         print(f"{'ok  ' if code == 0 else 'FAIL'}   {check.name:<26} {seconds:5.1f}s", flush=True)
+        if told:
+            print(f"       {told}", flush=True)
         if check.name in keys:
             earlier = [key for key in passes.get(check.name, []) if key != keys[check.name]]
             passes[check.name] = [*earlier, keys[check.name]][-REMEMBERED_PASSES:] if code == 0 else earlier
         if code != 0:
-            report_failure(check, output)
+            report_failure(check, code, output)
     if keys:
         PASSES.write_text(json.dumps(passes, indent=2, sort_keys=True) + "\n")
     total = time.monotonic() - started

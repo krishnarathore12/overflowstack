@@ -82,7 +82,8 @@ The made-up data is in the feature's `sample.ts`. `make verify` fails until the 
 - On a pull request, any change to a check fails the `diff-check` job. Read it, then add the `ratchet-override` label to accept it. The label stays on for later pushes, so read those too.
 - `make check name=<check>` runs one check. `make check` lists them.
 - Each run records its result in `.verify/last.json`.
-- Checks run side by side. `VERIFY_JOBS=1 make verify` runs them one at a time, which is easier to read when debugging.
+{% if backend == 'python' %}- If the browser itself freezes, while it takes a picture or while it closes, `make verify` runs only those tests once more, in a new browser, and says so: "The browser froze in 2 tests, and they passed the second time". If anything else failed too, nothing is run again. The first try stays in `frontend/test-results/froze/` until the next run.
+{% endif %}- Checks run side by side. `VERIFY_JOBS=1 make verify` runs them one at a time, which is easier to read when debugging.
 - `make verify-fast` does not rerun a check whose files are the same as the last time it passed, and says so. `VERIFY_NO_CACHE=1 make verify-fast` runs them all. `make verify`, `make check` and CI always run everything{% if proofs %}, except that `make verify` does not prove unchanged rules again; CI does{% endif %}.
 
 The project's rules are not written in a document. Each one is a check, and the failure message says what to do.

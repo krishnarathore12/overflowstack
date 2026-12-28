@@ -1531,6 +1531,145 @@ def command_screens(args: argparse.Namespace) -> int:
     return 0 if all(results) else 1
 
 
+FREEZE_SPEC = "frontend/e2e/freeze.spec.ts"
+FREEZE_HELPERS = """import { existsSync, writeFileSync } from 'node:fs'
+
+import { expect, type Page } from '@playwright/test'
+
+const mark = '../.verify/froze-before'
+
+export async function openNotes(page: Page): Promise<void> {
+  await page.goto('/notes')
+  await expect(page.getByRole('heading', { name: 'Notes' })).toBeVisible()
+}
+
+export function firstTime(): boolean {
+  const first = !existsSync(mark)
+  writeFileSync(mark, '')
+  return first
+}
+
+export async function lockUp(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    setTimeout(() => {
+      while (performance.now() > 0) {
+        performance.now()
+      }
+    }, 0)
+  })
+}
+"""
+LOCKS_ONCE = """
+test('a page that locks up once', async ({ page }) => {
+  await openNotes(page)
+  await (firstTime() ? lockUp(page) : Promise.resolve())
+  await expectCleanDesign(page)
+})
+"""
+LOCKS_ALWAYS = """
+test('a page that locks up every time', async ({ page }) => {
+  test.setTimeout(6_000)
+  await openNotes(page)
+  await lockUp(page)
+  await expectCleanDesign(page)
+})
+"""
+TOO_PALE = """
+test('a page that is too pale', async ({ page }) => {
+  await openNotes(page)
+  await page.addStyleTag({ content: 'body * { color: #ddd !important }' })
+  await expectCleanDesign(page)
+})
+"""
+WRONG_AND_LOCKED = """
+test('a page that is wrong and then locks up', async ({ page }) => {
+  test.setTimeout(6_000)
+  await openNotes(page)
+  expect.soft(await page.title()).toBe('Another name')
+  await lockUp(page)
+  await expectCleanDesign(page)
+})
+"""
+CLOSES_LATE_ONCE = """
+const slowToClose = test.extend({
+  context: async ({ context }, use) => {
+    await use(context)
+    await (firstTime() ? new Promise(() => undefined) : Promise.resolve())
+  },
+})
+
+slowToClose('a browser that freezes while closing', async ({ page }) => {
+  slowToClose.setTimeout(6_000)
+  await openNotes(page)
+})
+"""
+
+
+def freeze_spec(*tests: str) -> str:
+    body = "".join(tests)
+    helpers = ", ".join(name for name in ("firstTime", "lockUp", "openNotes") if f"{name}(" in body)
+    imports = ["import { test } from '../browser-test.ts'"]
+    if "expectCleanDesign(" in body:
+        imports.append("import { expectCleanDesign } from '../design-scan.ts'")
+    imports.append(f"import {{ {helpers} }} from './freeze.ts'")
+    playwright = "import { expect } from '@playwright/test'\n\n" if "expect." in body else ""
+    return playwright + "\n".join(imports) + "\n" + body
+
+
+def command_freezes(args: argparse.Namespace) -> int:
+    project = project_path(args)
+    if is_rust(project):
+        raise SystemExit("The Rust e2e and verify do not recognise a frozen browser yet. Remove this line once they do.")
+    reset(project)
+    results = []
+    mark, log, pictures = project / ".verify/froze-before", project / ".verify/browser-tests.log", project / "frontend/test-results"
+    again, stuck = "will run once more, in a new browser", "The browser froze. This is not a design problem"
+    must(["make", "check", "name=database"], project)
+
+    def plant(*tests: str) -> None:
+        create("frontend/e2e/freeze.ts", FREEZE_HELPERS)(project)
+        create(FREEZE_SPEC, freeze_spec(*tests))(project)
+        mark.unlink(missing_ok=True)
+
+    def browser_tests(*tests: str) -> tuple[int, str, str]:
+        for spec in (project / "frontend/e2e").glob("*.spec.ts"):
+            spec.unlink()
+        plant(*tests)
+        done = run(["make", "check", "name=browser-tests"], project)
+        shown = done.stdout + done.stderr
+        return done.returncode, shown, with_kept_logs(project, shown)
+
+    code, shown, whole = browser_tests(LOCKS_ALWAYS)
+    results.append(expect(code != 0 and stuck in shown and "Fix the user flow" not in shown and again in whole, "a page that locks up every time fails, and is not called a design problem", shown))
+    code, shown, whole = browser_tests(TOO_PALE)
+    results.append(expect(code != 0 and "low-contrast" in whole and "Fix the user flow" in shown and again not in whole, "a real design problem fails at once", shown))
+    code, shown, whole = browser_tests(WRONG_AND_LOCKED)
+    results.append(expect(code != 0 and "Another name" in whole and "page.screenshot: " in whole and "Fix the user flow" in shown and again not in whole, "a test that is wrong and then freezes counts as wrong", shown))
+    code, shown, whole = browser_tests(LOCKS_ALWAYS, TOO_PALE)
+    results.append(expect(code != 0 and "low-contrast" in whole and "page.screenshot: " in whole and "Fix the user flow" in shown and again not in whole, "a freeze beside a real failure is not run again", shown))
+    listed = [line for line in shown.splitlines() if "freeze.spec.ts:" in line and ("every time: TimeoutError: page.screenshot" in line or "every time: Error: page.screenshot" in line or "too pale: Error: The rendered page has design problems" in line)]
+    results.append(expect(len(listed) == 2 and "2 tests failed:" in shown, "the end of the output has one line for each failed test, with its error", shown))
+    results.append(expect(log.is_file(), "a failed check keeps its whole log", shown))
+    code, shown, whole = browser_tests("\nconst broken: number = 'text'\n")
+    results.append(expect(code != 0 and "TS2322" in whole and "Fix the user flow" in shown and again not in whole, "an app that does not build is not run again", shown))
+    code, shown, whole = browser_tests(CLOSES_LATE_ONCE)
+    results.append(expect(code == 0 and "The browser froze in 1 test, and it passed the second time" in shown, "a browser that freezes once while closing passes the second time, and says so", shown))
+    results.append(expect(not log.exists(), "a check that passes removes its old log", shown))
+
+    reset(project)
+    plant(LOCKS_ONCE)
+    done = run(["make", "verify"], project)
+    results.append(expect(done.returncode == 0 and "The browser froze in 1 test, and it passed the second time" in done.stdout, "make verify passes when a page locks up once, and says so", done.stdout + done.stderr))
+    folder = "freeze-a-page-that-locks-up-once-chromium"
+    kept = (pictures / folder / "screen-1280.png").is_file() and (pictures / "froze" / folder / "trace.zip").is_file()
+    others = (pictures / "notes-the-empty-list-looks-right-chromium/screen-1280.png").is_file()
+    results.append(expect(kept and others, "both tries of the frozen test and the pictures of the other tests are kept", "\n".join(sorted(str(path.relative_to(pictures)) for path in pictures.rglob("*")))))
+    reset(project)
+    mark.unlink(missing_ok=True)
+    print(f"\n{sum(results)} of {len(results)} frozen browser behaviours confirmed")
+    return 0 if all(results) else 1
+
+
 def fast_run(project: Path) -> tuple[int, float, str]:
     started = time.monotonic()
     done = run(["make", "verify-fast"], project)
@@ -1730,7 +1869,7 @@ def command_isolation(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Self-tests for the overflowstack template.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design), ("looks", command_looks), ("screens", command_screens), ("gates", command_gates), ("features", command_features)):
+    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design), ("looks", command_looks), ("screens", command_screens), ("freezes", command_freezes), ("gates", command_gates), ("features", command_features)):
         sub = commands.add_parser(name)
         sub.add_argument("project")
         sub.set_defaults(handler=handler)

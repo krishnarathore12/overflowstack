@@ -126,7 +126,9 @@ If the agent runs inside Sutra, a terminal app with a design canvas, it draws tw
 
 ## When something breaks
 
-Every response carries a request ID. The error screens show it, and the backend logs one line per request under it: route, status, time and number of database queries. `make logs errors=1` or `make logs request=<id>` shows what happened, with library frames cut from the traceback. A failed browser test prints the backend's side of that test, so an agent sees the line that crashed and not only the button that did nothing.
+Every response carries a request ID. The error screens show it, and the backend logs one line per request under it: route, status, time and number of database queries. `make logs errors=1` or `make logs request=<id>` shows what happened, with library frames cut from the traceback. A failed browser test prints the backend's side of that test, so an agent sees the line that crashed and not only the button that did nothing. The output ends with one line for each failed test.
+
+Sometimes Chrome itself freezes, and that looks like a broken app. With Python, `make verify` tells the two apart. If every failed test froze, while taking a picture or while closing the browser, only those tests run once more, in a new browser. A pass then says "The browser froze in 2 tests, and they passed the second time". A second freeze fails with "The browser froze. This is not a design problem". If anything else failed too, nothing is run again. With Rust, a freeze still fails as an ordinary browser test.
 
 Each address is a file in `frontend/src/routes/`. Every route gets the shared loading, error and not-found screens, and its page number and filters live in the address, checked by a Zod schema.
 
@@ -174,13 +176,14 @@ uv run --no-project --python 3.13 python tests/run.py cache /tmp/probe      # sk
 uv run --no-project --python 3.13 python tests/run.py design /tmp/probe     # the design gate and `make component`; needs the network for shadcn
 uv run --no-project --python 3.13 python tests/run.py looks /tmp/probe      # `make looks`: what it refuses, and what a pick writes; needs the network for fonts
 uv run --no-project --python 3.13 python tests/run.py screens /tmp/probe    # a screen with made-up data, its approval, and the switch to real data
+uv run --no-project --python 3.13 python tests/run.py freezes /tmp/probe    # a frozen browser is told apart from a broken app; Python only for now
 uv run --no-project --python 3.13 python tests/run.py gates /tmp/probe      # the commit, push, stop and pull request gates cannot be walked around
 uv run --no-project --python 3.13 python tests/run.py features /tmp/probe   # `make feature` with two-word, irregular and refused names
 uv run --no-project --python 3.13 python tests/run.py isolation             # takes --backend rust too; two projects never share a database or a port
 uv run --no-project --python 3.13 python tests/run.py update                # takes --backend rust too; an update leaves no conflicts
 ```
 
-Results on 27 December 2026, after `make looks` and screen-first features were added, on an Apple-silicon Mac against a local Postgres 17. The Python and Rust tests ran at the same time, so times are slower than on a quiet machine. Rows marked * are from 23 December and rows marked ** from 15 December, when there were fewer checks; they were not run again. On 28 December, after the commit gate learned to ignore a draft brief, the self-tests ran again with Python and gave the same counts, except for `gates`, which has three new behaviours. They passed with Python once more after `make doctor` learned to notice missing hooks, which added ten behaviours to `hooks`. With Rust, before that second change, only `gates`, `hooks`, `design`, `isolation` and `update` were confirmed again that day:
+Results on 27 December 2026, after `make looks` and screen-first features were added, on an Apple-silicon Mac against a local Postgres 17. The Python and Rust tests ran at the same time, so times are slower than on a quiet machine. Rows marked * are from 23 December and rows marked ** from 15 December, when there were fewer checks; they were not run again. On 28 December, after the commit gate learned to ignore a draft brief, the self-tests ran again with Python and gave the same counts, except for `gates`, which has three new behaviours. They passed with Python once more after `make doctor` learned to notice missing hooks, which added ten behaviours to `hooks`, and again after `make verify` learned to recognise a frozen browser, which added `freezes`. With Rust, before those last two changes, only `gates`, `hooks`, `design`, `isolation` and `update` were confirmed again that day:
 
 | Test | Result |
 |---|---|
@@ -194,6 +197,7 @@ Results on 27 December 2026, after `make looks` and screen-first features were a
 | The design system (`design`) | 17 of 17 behaviours: layout and plain words pass, `make component` keeps your files and reports the type check, `make feature` waits for approval, a cream background passes the rendered scan |
 | Choosing a look (`looks`) | 18 of 18 behaviours, with Python and with Rust: hard-to-read palettes, missing colours and unsuitable fonts are refused, being offline changes nothing, a pick is written without harming a customised `index.css`, and nothing of the bar reaches the build. One guide scan failed in the first run, while three projects were being tested at once, and passed when run again |
 | Screen first (`screens`) | 9 of 9 behaviours, with Python and with Rust: a screen on made-up data passes the quick checks and fails `make verify`, six pictures are kept, and every check passes after the switch to the real API |
+| A frozen browser (`freezes`) | 11 of 11 behaviours with Python on 28 December: a page that locks up once passes the second time and `make verify` says so; one that locks up every time, a design problem, and a freeze beside a real failure all fail. The freezes were planted |
 | `copier update` from v0.1.0 to v0.2.0 | 8 of 8 behaviours, no conflict markers |
 | Two projects side by side | 7 of 7 isolation behaviours |
 | Two projects, each with its own Docker Postgres * | both pass all 21 checks at the same time, and a note saved in one does not appear in the other |
@@ -221,6 +225,7 @@ Results for the Rust backend on 27 December 2026, after the same changes, on an 
 - The `product-ux` and `design-taste` skills, and the new steps in `design-system`, `build-feature` and `review-ui`, in a real Claude Code or Codex session. The commands they use are tested; whether an agent picks and follows them is not. The step for Sutra was tried by hand once.
 - The `design-system` skill as it was before that, beyond one trial project, which used Claude Code and Python.
 - `/cd` in a real Claude Code session: that `make doctor` warns before it and stops warning after it. The hooks and `make doctor` were tested with sample session IDs. With Rust, `make doctor` does not look for this yet, and the hooks were not run again after this change.
+- A real browser freeze, as opposed to a planted one, being recognised and run again. None happened during the tests after this was built. The words of the one real freeze that was kept are recognised. With Rust, none of this is built yet, and the shared changes to the picture time limit and the Playwright report were not run.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
 - What opens in the design guide, in the self-tests. The sample guide has no dialog, menu or select. It was tried by hand with one of each, and with text too pale to read in a dialog, which failed as it should.
 - Dark mode in the screens. The design guide is scanned in dark at both widths, but nothing in the sample screens turns dark mode on, so no scan covers them in dark.
