@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from harness import CARGO_BIN, REPO, copier_copy, generate, hook, is_rust, make_stub, must, reset, run, script
 
@@ -869,7 +870,7 @@ def project_path(args: argparse.Namespace) -> Path:
 
 def command_generate(args: argparse.Namespace) -> int:
     project = generate(project_path(args), backend=args.backend, proofs=args.proofs)
-    for name in ("add-check", "build-feature", "design-system", "design-taste", "product-ux", "review-ui", *(["prove"] if args.proofs else [])):
+    for name in ("add-check", "build-feature", "design-system", "design-taste", "product-ux", "review-ui", *(["prove"] if args.proofs else []), *(["refactor"] if args.backend == "python" else [])):
         codex = project / ".agents" / "skills" / name / "SKILL.md"
         claude = project / ".claude" / "skills" / name / "SKILL.md"
         if not codex.is_file() or not codex.samefile(claude):
@@ -2262,6 +2263,150 @@ def command_baseline(args: argparse.Namespace) -> int:
     return 0 if all(results) else 1
 
 
+def edit_json(path: Path, change: Callable[[Any], None]) -> None:
+    document = json.loads(path.read_text())
+    change(document)
+    path.write_text(json.dumps(document, indent=2) + "\n")
+
+
+def command_refactor(args: argparse.Namespace) -> int:
+    project = project_path(args)
+    if is_rust(project):
+        print("The refactor skill is for Python projects only, so there is nothing to test here.")
+        return 0
+    reset(project)
+    started_at = must(["git", "rev-parse", "HEAD"], project).strip()
+    results = []
+    spec, service = project / NOTES_E2E, project / SERVICE
+    api_test = project / NOTES_BACKEND / "tests/test_api.py"
+    contract = project / "backend/openapi.json"
+    before = project / "design/notes/before"
+
+    def record(condition: bool, label: str, done: subprocess.CompletedProcess[str] | None = None) -> None:
+        results.append(expect(condition, label, done.stdout + done.stderr if done else ""))
+
+    def commit(message: str) -> None:
+        must(["git", "add", "-A"], project)
+        must(["git", "commit", "-q", "--no-verify", "-m", message], project)
+
+    def ratchet(**extra: str) -> subprocess.CompletedProcess[str]:
+        return run(script(project, "ratchet"), project, extra)
+
+    def allowed(label: str) -> None:
+        done = ratchet()
+        record(done.returncode == 0, label, done)
+        reset(project)
+
+    def refused(why: str, label: str) -> None:
+        done = ratchet()
+        record(done.returncode != 0 and "on a refactor/ branch" in done.stdout and why in done.stdout, label, done)
+        reset(project)
+
+    def pictures(save: str, name: str = "notes") -> subprocess.CompletedProcess[str]:
+        return run(["make", "pictures", f"name={name}", f"save={save}"], project)
+
+    def read_note(document: Any) -> Any:
+        return document["components"]["schemas"]["NoteRead"]
+
+    def create_note(document: Any) -> Any:
+        return document["components"]["schemas"]["NoteCreate"]
+
+    try:
+        spec.write_text(spec.read_text().replace("expectCleanDesign", "keepPicture"))
+        commit("record what notes does")
+        if not args.quick:
+            done = pictures("before", "nothing")
+            record(done.returncode != 0 and "There are:" in done.stdout, "make pictures names the browser tests there are", done)
+            done = pictures("after")
+            record(done.returncode != 0 and "no pictures from before" in done.stdout, "save=after needs pictures from before", done)
+            done = pictures("before")
+            taken = {path.name: path.read_bytes() for path in before.glob("*.png")}
+            record(done.returncode == 0 and any("-1280" in name for name in taken) and any("-390" in name for name in taken), "save=before keeps pictures at both widths", done)
+            commit("pictures")
+            done = pictures("before")
+            record(done.returncode == 0 and not run(["git", "status", "--porcelain"], project).stdout, "taking them again gives the same pictures", done)
+        else:
+            create("design/notes/before/list--screen-1280.png", "a picture")(project)
+            commit("pictures")
+
+        must(["git", "switch", "-q", "-c", "refactor/notes"], project)
+        service.write_text(service.read_text().replace("def list_notes(", "def helper() -> int:\n    return 1\n\n\ndef list_notes(", 1))
+        spec.write_text(spec.read_text().replace("keepPicture", "expectCleanDesign") + "\ntest('something new', async ({ page }) => {\n  await page.goto('/notes')\n  await expect(page.getByRole('main')).toBeVisible()\n})\n")
+        edit_json(contract, lambda document: read_note(document)["properties"].update(pinned={"type": "boolean"}))
+        allowed("changed code, a new test, a new field and expectCleanDesign for keepPicture are fine")
+
+        folder = project / "backend/app/features/notes/tests/api"
+        folder.mkdir()
+        api_test.rename(folder / "test_api.py")
+        moved = folder / "test_api.py"
+        moved.write_text("from app.core.base import Base as Base\n" + moved.read_text())
+        allowed("an API test may move and change its imports")
+
+        spec.write_text(spec.read_text().replace("'No notes yet.'", "'Nothing here.'"))
+        refused("notes.spec.ts was edited", "a changed browser test is refused")
+        text = spec.read_text()
+        spec.write_text(text.replace("  await expect(page.getByLabel('Title')).toHaveValue('')\n", "", 1))
+        refused("notes.spec.ts was edited", "a browser test that checks less is refused")
+        spec.write_text(spec.read_text().replace("  await page.goto('/notes')\n", "  await page.goto('/notes')\n  await page.reload()\n", 1))
+        refused("notes.spec.ts was edited", "a step added inside a browser test is refused")
+        api_test.write_text(api_test.read_text().replace("201", "200", 1))
+        refused("test_api.py was edited", "a changed API test is refused")
+
+        edit_json(contract, lambda document: read_note(document)["properties"].pop("created_at"))
+        refused("created_at is gone", "a field that left the API is refused")
+        edit_json(contract, lambda document: read_note(document)["properties"]["id"].update(type="string"))
+        refused(".id was", "a field of another type is refused")
+        edit_json(contract, lambda document: document["paths"].pop("/api/notes"))
+        refused("GET /api/notes is gone", "an address that left the API is refused")
+        edit_json(contract, lambda document: (create_note(document)["properties"].update(owner={"type": "string"}), create_note(document)["required"].append("owner")))
+        refused(".owner is now needed", "a new field that callers must send is refused")
+        edit_json(contract, lambda document: create_note(document)["properties"].update(owner={"type": "string"}))
+        allowed("a new field that callers may leave out is fine")
+        edit_json(contract, lambda document: document["components"]["schemas"].update(Renamed=document["components"]["schemas"].pop("NoteRead")))
+        contract.write_text(contract.read_text().replace("schemas/NoteRead", "schemas/Renamed"))
+        allowed("a type in the API may get another name")
+
+        create("backend/migrations/versions/20990101_0000_aaaaaaaaaaaa_more.py", "def upgrade() -> None:\n    pass\n")(project)
+        refused("changes the database", "a migration is refused")
+        next(before.glob("*.png")).write_bytes(b"other")
+        refused("how the page looked before", "a changed picture from before is refused")
+
+        spec.write_text(spec.read_text().replace("'No notes yet.'", "'Nothing here.'"))
+        must(["git", "switch", "-q", "-c", "copy-change"], project)
+        done = ratchet()
+        elsewhere = ratchet(GITHUB_HEAD_REF="refactor/notes")
+        record(done.returncode == 0 and elsewhere.returncode != 0, "other branches may edit tests, and on GitHub the pull request's branch counts", done)
+        reset(project)
+        must(["git", "switch", "-q", "refactor/notes"], project)
+
+        if not args.quick:
+            done = pictures("before")
+            record(done.returncode != 0 and "before the refactor" in done.stdout, "save=before is refused on a refactor/ branch", done)
+            empty = project / NOTES_EMPTY
+            empty.write_text(empty.read_text().replace("No notes yet.", "Nothing here."))
+            done = pictures("after")
+            record(done.returncode != 0 and "No picture was saved" in done.stdout and not (project / "design/notes/after").exists(), "nothing is saved when the browser test fails", done)
+            reset(project)
+            header = project / PAGE_HEADER
+            header.write_text(header.read_text().replace("<h1", '<h1 className="text-destructive"', 1))
+            done = pictures("after")
+            page = project / "design/notes/compare.html"
+            compared = page.read_text() if page.is_file() else ""
+            names = [path.name for path in before.glob("*.png")]
+            record(done.returncode == 0 and len(names) > 1 and all(f'src="{side}/{name}"' in compared for name in names for side in ("before", "after")) and "<h2>The empty list looks right, 1280 pixels wide</h2>" in compared, "save=after puts every changed picture beside the one from before", done)
+            reset(project)
+            done = pictures("after")
+            record(done.returncode == 0 and "0 of " in done.stdout, "without a change in the page, no picture differs", done)
+    finally:
+        reset(project)
+        must(["git", "switch", "-q", "main"], project)
+        must(["git", "reset", "-q", "--hard", started_at], project)
+        for branch in ("refactor/notes", "copy-change"):
+            run(["git", "branch", "-q", "-D", branch], project)
+    print(f"\n{sum(results)} of {len(results)} refactor behaviours confirmed")
+    return 0 if all(results) else 1
+
+
 FOR_PYTHON, FOR_RUST, END = "{% if backend == 'python' %}", "{% if backend == 'rust' %}", "{% endif %}"
 
 
@@ -2427,13 +2572,15 @@ def command_isolation(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Self-tests for the overflowstack template.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design), ("looks", command_looks), ("screens", command_screens), ("freezes", command_freezes), ("gates", command_gates), ("features", command_features), ("baseline", command_baseline)):
+    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design), ("looks", command_looks), ("screens", command_screens), ("freezes", command_freezes), ("gates", command_gates), ("features", command_features), ("baseline", command_baseline), ("refactor", command_refactor)):
         sub = commands.add_parser(name)
         sub.add_argument("project")
         sub.set_defaults(handler=handler)
         if name == "generate":
             sub.add_argument("--backend", default="python", choices=["python", "rust"])
             sub.add_argument("--proofs", action="store_true")
+        if name == "refactor":
+            sub.add_argument("--quick", action="store_true", help="Leave out the parts that need a browser and a database.")
         if name == "green":
             sub.add_argument("--target", default="verify")
         if name == "canaries":

@@ -17,6 +17,7 @@ from baseline import BaselineError, after_moves, problems, worse
 from baseline import parse as parse_baseline
 from checks_in_tests import compare
 from moves import moved_files
+from refactor_rules import refactor_findings
 from sample_files import is_sample, sample_note
 
 HOME = Path(__file__).resolve().parent.parent
@@ -117,6 +118,7 @@ DESIGN_SYSTEM = (
     "frontend/src/components/design-guide.tsx",
 )
 APPROVED_SCREENS = ("design/*/*.png",)
+REFACTOR_PICTURES = ("design/*/before/*", "design/*/after/*")
 ADVICE = (
     "What to do: remove the weakening and fix the cause in the code. "
     "If a test or a check is itself wrong, stop and tell the user. "
@@ -141,6 +143,10 @@ def resolve_base(requested: str) -> str | None:
         merge_base = git("merge-base", candidate, "HEAD").stdout.strip()
         return merge_base or candidate
     return "HEAD"
+
+
+def branch_name() -> str:
+    return os.environ.get("GITHUB_HEAD_REF") or git("branch", "--show-current").stdout.strip()
 
 
 def changed_files(base: str) -> dict[str, str]:
@@ -435,7 +441,7 @@ def notes(base: str, changes: dict[str, str]) -> list[str]:
     design = sorted(p for p in changes if matches(p, DESIGN_SYSTEM))
     if design:
         listed.append("design system changed, look at /design in light and dark before merging: " + ", ".join(design))
-    approved = sorted(p for p in changes if matches(p, APPROVED_SCREENS))
+    approved = sorted(p for p in changes if matches(p, APPROVED_SCREENS) and not matches(p, REFACTOR_PICTURES))
     if approved:
         listed.append(
             "pictures of approved screens changed. Only the user approves a screen: confirm they did: " + ", ".join(approved)
@@ -481,6 +487,7 @@ def main() -> int:
         *data_loss_findings(changes),
         *design_findings(base, changes),
         *raised,
+        *refactor_findings(branch_name(), changes, moved, lambda path: before(base, path), after),
     ]
     listed = notes(base, changes)
     if weaker_tests:

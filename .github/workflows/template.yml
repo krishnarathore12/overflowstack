@@ -56,6 +56,9 @@ jobs:
       - name: Old problems are allowed, and no new ones
         if: matrix.backend == 'python'
         run: uv run --no-project --python 3.13 python tests/run.py baseline "$RUNNER_TEMP/project"
+      - name: A refactor keeps what the feature did
+        if: matrix.backend == 'python'
+        run: uv run --no-project --python 3.13 python tests/run.py refactor "$RUNNER_TEMP/project"
       - name: Features with ordinary names work
         run: uv run --no-project --python 3.13 python tests/run.py features "$RUNNER_TEMP/project"
       - name: Two projects never share a database or a port

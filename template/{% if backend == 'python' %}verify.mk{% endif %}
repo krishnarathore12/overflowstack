@@ -10,7 +10,7 @@ FRONTEND := cd frontend && pnpm --silent
 
 export API_PORT WEB_PORT
 
-.PHONY: help setup doctor verify-fast verify check baseline debt fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature component looks design-approved screen screen-approved format relock template-news secrets
+.PHONY: help setup doctor verify-fast verify check baseline debt pictures fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature component looks design-approved screen screen-approved format relock template-news secrets
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -35,6 +35,9 @@ baseline: ## Allow the problems this project already has, and lower the count af
 
 debt: ## The old problems that are left, by area: make debt name=leads
 	@$(PY) scripts/baseline.py debt $(if $(name),--name "$(name)")
+
+pictures: db-up ## Pictures of a feature from its browser test, to compare a refactor: make pictures name=leads save=before, later save=after
+	@$(PY) scripts/pictures.py "$(name)" "$(save)"
 
 fingerprint:
 	@$(PY) scripts/verify.py fingerprint

@@ -140,7 +140,7 @@ def feature_findings() -> list[Finding]:
         if not browser_test.is_file():
             findings.append(
                 Finding(
-                    "feature-without-browser-test",
+                    "browser-test",
                     f"frontend/e2e/{name}.spec.ts",
                     f"frontend/e2e/{name}.spec.ts is missing: every frontend feature has a browser test.",
                 )
@@ -148,7 +148,7 @@ def feature_findings() -> list[Finding]:
         elif "expectCleanDesign(page)" not in browser_test.read_text():
             findings.append(
                 Finding(
-                    "browser-test-without-design-scan",
+                    "browser-test",
                     f"frontend/e2e/{name}.spec.ts",
                     f"frontend/e2e/{name}.spec.ts never scans the rendered design. "
                     "Call `await expectCleanDesign(page)` from '../design-scan.ts' with data, when empty and on an error.",
