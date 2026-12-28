@@ -88,7 +88,7 @@
   },
   "overrides": [
     {
-      "files": ["src/lib/api/**"],
+      "files": ["src/lib/api/**", "looks.ts"],
       "rules": {
         "no-restricted-globals": "off",
         "no-restricted-properties": "off"

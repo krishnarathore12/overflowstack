@@ -4,7 +4,7 @@
 
 <h1 align="center">overflowstack</h1>
 
-A [Copier](https://copier.readthedocs.io) template for a new web project: React and TypeScript on the front, FastAPI or Rust with Postgres on the back, and a set of checks that a coding agent has to pass before its work counts as done.
+A [Copier](https://copier.readthedocs.io) template for a new web project: React and TypeScript on the front, FastAPI with Postgres on the back, and a set of checks that a coding agent has to pass before its work counts as done.
 
 The idea is simple. An agent saying "done" and a green test run are both weak evidence. So every rule in this template is a check that runs by itself, fails with a message that says what to do, and cannot be switched off without a person seeing it.
 
@@ -20,11 +20,11 @@ make verify     # every check
 
 Then ask the agent for a design system and approve it, before the first feature. `make feature` refuses until you do. See [The design system](#the-design-system).
 
-Copier asks which backend you want: Python (the default) or Rust. For Rust it also asks whether to prove the business rules in Lean. See [The Rust backend](#the-rust-backend).
-
 You need `git`, `make`, [`uv`](https://docs.astral.sh/uv/), Node 26 with `pnpm`, `jq`, `gitleaks`, and Postgres (Docker Compose, or any server at `DATABASE_URL`).
 
 Later, `uvx copier update` pulls new checks into the project. It needs this repository to have tagged releases.
+
+The backend is Python. An earlier version also offered Rust, with proofs in Lean. It was removed on 29 December 2026, and commit `2af2b73` is the last one that has it. Copier refuses to make or update a Rust project now.
 
 ## What a generated project contains
 
@@ -38,43 +38,25 @@ Later, `uvx copier update` pulls new checks into the project. It needs this repo
 | Backend checks | Ruff, mypy strict, import-linter, pytest, pytest-alembic, Schemathesis, deptry |
 | Across both | generated API types (openapi-typescript), a route tree check, a layout check, a no-comments check, a diff check |
 
-## The Rust backend
-
-```bash
-uvx copier copy --data backend=rust --data proofs=true gh:krishnarathore12/overflowstack my-app
-```
-
-The frontend, the browser tests and the `make` commands are the same as with Python. The API behaves the same, and the checks are as strict.
-
-| Part | Tools |
-|---|---|
-| Backend | Rust 1.100, Axum, SQLx, utoipa, garde, tracing |
-| Backend checks | rustfmt, Clippy, cargo-nextest, `cargo sqlx prepare --check`, Schemathesis, cargo-shear, cargo-deny, ast-grep |
-| The checks themselves | a Rust program in `scripts/`, so the project has no Python code |
-| Proofs (optional) | Hax and Lean 4 |
-
-You also need [Rust](https://rustup.rs). `make setup` installs the other tools. `uv` is still needed to run Schemathesis and Copier.
-
-With `proofs=true`, Hax translates `backend/crates/rules/` to Lean, and three claims about paging are proved for every possible input. A person owns the claims; an agent may write the proofs. The claims are proved for Hax's translation of the Rust code. The translation itself is trusted, and the rest of the app is tested, not proved. The Lean libraries take about 8 GB, once for all projects on a machine.
-
-`make verify-fast` runs 15 checks and `make verify` runs 24, or 26 with proofs. On your machine, `make verify` does not prove unchanged rules again; CI always does.
-
 ## When the checks run
 
 | When | What runs |
 |---|---|
 | After each edit by Claude Code | formatter, linter, no-comments check and design check on the edited file |
 | When Claude Code finishes a turn | `make verify-fast` if files changed, committed or not; a failure sends the agent back to fix it, up to four times |
-| `git commit` | credential scan and `make verify-fast`. Refused if the files in the folder differ from what is staged |
+| `git commit` | credential scan and `make verify-fast`. Refused if the files in the folder differ from what is staged, except for a page's `brief.md` that still waits for approval |
 | `git push` | `make verify`. Refused if the folder differs from the commit being pushed |
 | Pull request | `make verify`, changed-line coverage, the diff check from `main`, and a summary for the human who merges |
 
-With Python, `make verify-fast` runs 16 checks and needs no database. `make verify` runs 22, including database tests, migration tests, API fuzzing and browser tests.
+Claude Code runs the first two only when its session is in the project's folder. A session that started somewhere else, such as the one that created the project, needs `/cd <folder>` first, and only you can type that. It needs Claude Code 2.1.345 or later. `make doctor` warns when the hooks have not run in the current session.
 
-## Three ideas that shape it
+`make verify-fast` runs 16 checks and needs no database. `make verify` runs 22, including database tests, migration tests, API fuzzing and browser tests.
+
+## Four ideas that shape it
 
 - **Rules live in checks, not documents.** `AGENTS.md` is two lines and a check fails if it grows. A new rule becomes a lint rule, a type, a test, or a script's failure message.
-- **Folders are named by feature.** `backend/app/features/notes/` and `frontend/src/features/notes/` hold everything about notes. `make feature name=invoices` creates both sides from the sample. Names can have several words, such as `line_items`.
+- **Folders are named by feature.** `backend/app/features/notes/` and `frontend/src/features/notes/` hold everything about notes. `make feature name=invoices` creates both sides from the sample. Names can have several words, such as `line_items`. The sample is in `scripts/sample/`, apart from the app, so changing the app's own notes changes no later feature, and `copier update` can improve it.
+- **The sample does not have to stay.** Once a project has a real feature, `make remove-notes` deletes notes: the page, the API, the table, the header link and the tests. The app then opens the real feature, and `make feature` keeps working. It refuses while something still uses notes, or while a change would be lost.
 - **The agent cannot lower the bar unnoticed.** The diff check compares a change with `main` and fails on new suppressions, skipped, deleted or emptied tests, lint rules turned off, looser limits, edited old migrations and new migrations that delete data. On a pull request it runs a second time from `main`'s own copy, so a change cannot rewrite its own judge, and there any change to a check fails too. A person accepts an exception with the `ratchet-override` label. GitHub cannot tell you from an agent that uses your account, so Claude Code is told not to touch that label.
 
 ## The design system
@@ -94,13 +76,16 @@ Building it starts with a choice you make by looking, not by reading names of co
 
 ```bash
 make looks fonts="geist mona-sans host-grotesk" chars="₹"   # the agent has written three palettes; you try every mix
-make looks pick="Cobalt, Mona Sans, Square"                 # keep one mix
+make looks pick=shown                                       # keep the look on your screen
+make looks pick="Cobalt, Mona Sans, Square"                 # or name a mix
 ```
 
-The first command puts a small bar at the bottom of the running app. It switches colours, font, corners, and light or dark on every page. It refuses a palette with text that is hard to read or a colour left out, and a font that lacks a character you need or whose numbers do not line up in a table. The second command writes your choice to `index.css`, installs that one font, and removes the bar. `make looks pick=none` keeps the look you had. The bar never reaches the finished build.
+The first command puts a small bar at the bottom of the running app. It switches colours, font, corners, and light or dark on every page. It refuses a palette with text that is hard to read or a colour left out, and a font that lacks a character you need or whose numbers do not line up in a table. The bar saves what your page shows, so "I like the blue one" is enough: `pick=shown` keeps those colours, font and corners. With two tabs open, the one you used last counts. If the choices have changed since, it refuses. The second command writes your choice to `index.css`, installs that one font, and removes the bar. `make looks pick=none` keeps the look you had. The bar never reaches the finished build.
 
 - `make component name="select pagination"` adds components from shadcn. A new component often brings stock copies of ones you already tuned, such as `button`. The command puts yours back, lists what is new, and fails until the type check passes.
 - `make design-approved` records in `app.json` that you approved the design system. Until then, `make feature` refuses. `make design-approved stock=1` keeps the plain shadcn look on purpose. Claude Code asks you before running it, and the pull request summary lists the change.
+- A new project has `success` and `warning` colours beside `destructive`, readable as text and on their own tint, in light and dark. A palette needs 20 colours for each; the 13 for sidebars and charts are filled in from them. Pages are 1024 px wide, enough for a table, and paragraphs, list rows, form fields and cards stop at a readable width.
+- If you have a logo, the `design-system` skill puts it in the header, the guide and the browser tab. It never draws one unless you ask.
 - Lint rules stop hand-made controls, UI libraries, inline styles and look classes in screens. Their messages say which layer to change instead.
 - A project made before this has no `"design"` value in `app.json`, and is never blocked.
 
@@ -120,11 +105,13 @@ A new page starts with what it is for, then the real screen with made-up data. T
 
 `make verify` fails while a `sample.ts` is left, so made-up data cannot ship. The quick checks allow it, so the agent can stop and wait for you. The brief and the pictures are ordinary files in git, and the pull request summary lists new pictures. Small changes skip all of this, and you can say "skip the brief".
 
-If the agent runs inside Sutra, a terminal app with a design canvas, it draws two or three layouts there first. Anywhere else it skips that step.
+If the agent runs inside Sutra, a terminal app with a design canvas, it draws two or three layouts there first. `make canvas name=refunds` prepares `design/refunds.design`: one empty screen with the app's header, the project's stylesheet and fonts, and the HTML of every component in the design guide, with each dialog, menu and select open. Running it again adds the style of every class the drawings use, also ones the app has never used, and names any class that has no style. It never changes a drawing. Outside Sutra the agent skips that step.
 
 ## When something breaks
 
-Every response carries a request ID. The error screens show it, and the backend logs one line per request under it: route, status, time and number of database queries. `make logs errors=1` or `make logs request=<id>` shows what happened, with library frames cut from the traceback. A failed browser test prints the backend's side of that test, so an agent sees the line that crashed and not only the button that did nothing.
+Every response carries a request ID. The error screens show it, and the backend logs one line per request under it: route, status, time and number of database queries. `make logs errors=1` or `make logs request=<id>` shows what happened, with library frames cut from the traceback. A failed browser test prints the backend's side of that test, so an agent sees the line that crashed and not only the button that did nothing. The output ends with one line for each failed test.
+
+Sometimes Chrome itself freezes, and that looks like a broken app. `make verify` tells the two apart. If every failed test froze, while taking a picture or while closing the browser, only those tests run once more, in a new browser. A pass then says "The browser froze in 2 tests, and they passed the second time". A second freeze fails with "The browser froze. This is not a design problem". If anything else failed too, nothing is run again.
 
 Each address is a file in `frontend/src/routes/`. Every route gets the shared loading, error and not-found screens, and its page number and filters live in the address, checked by a Zod schema.
 
@@ -144,7 +131,6 @@ Claude Code and Codex share these skills in every generated project. Each folder
 | `design-taste` | Applies the rules in `design/taste.md` to every look and screen, and adds to them when you say "learn from this". Fifteen rules come with it; they are yours to change |
 | `product-ux` | Finds out who opens a page and what they decide there, writes it on one page, and waits for your approval |
 | `review-ui` | Opens pictures of the rendered screens, compares them with the ones you approved, and fixes what no detector sees |
-| `prove` | Only with `proofs=true`: takes a business rule from one sentence to a proof in Lean, and stops with the numbers if the rule is false |
 
 Both agents can select a skill from the request. In Codex, you can also name one directly with `$add-check`, `$build-feature`, `$design-system`, `$design-taste`, `$product-ux`, or `$review-ui`. A check keeps the skills short and confirms that the commands they mention exist. The edit and end-of-turn hooks are specific to Claude Code. `make setup` also links the skill that ships inside FastAPI for Claude Code.
 
@@ -159,12 +145,14 @@ tests/run.py     self-tests for the template
 site/            the companion website (Vite, React, TypeScript, shadcn/ui); `pnpm --dir site install && pnpm --dir site dev`
 ```
 
+After a change to notes in `template/`, run `tests/run.py sample --write`, so that `make feature` copies the same thing.
+
 Do not install dependencies inside `template/`. Copier copies that folder as it is on disk, so a stray `node_modules` or `.venv` breaks generation. Work in a generated copy instead.
 
 ## Self-tests
 
 ```bash
-uv run --no-project --python 3.13 python tests/run.py generate /tmp/probe      # add --backend rust, and --proofs
+uv run --no-project --python 3.13 python tests/run.py generate /tmp/probe
 uv run --no-project --python 3.13 python tests/run.py green /tmp/probe      # a fresh project passes
 uv run --no-project --python 3.13 python tests/run.py canaries /tmp/probe   # every planted mistake is caught
 uv run --no-project --python 3.13 python tests/run.py hooks /tmp/probe      # hook scripts behave
@@ -172,27 +160,34 @@ uv run --no-project --python 3.13 python tests/run.py cache /tmp/probe      # sk
 uv run --no-project --python 3.13 python tests/run.py design /tmp/probe     # the design gate and `make component`; needs the network for shadcn
 uv run --no-project --python 3.13 python tests/run.py looks /tmp/probe      # `make looks`: what it refuses, and what a pick writes; needs the network for fonts
 uv run --no-project --python 3.13 python tests/run.py screens /tmp/probe    # a screen with made-up data, its approval, and the switch to real data
+uv run --no-project --python 3.13 python tests/run.py canvas /tmp/probe     # `make canvas`: styles for new classes, open parts, and drawings that stay as they are; needs the network for shadcn
+uv run --no-project --python 3.13 python tests/run.py freezes /tmp/probe    # a frozen browser is told apart from a broken app
 uv run --no-project --python 3.13 python tests/run.py gates /tmp/probe      # the commit, push, stop and pull request gates cannot be walked around
 uv run --no-project --python 3.13 python tests/run.py features /tmp/probe   # `make feature` with two-word, irregular and refused names
-uv run --no-project --python 3.13 python tests/run.py isolation             # takes --backend rust too; two projects never share a database or a port
-uv run --no-project --python 3.13 python tests/run.py update                # takes --backend rust too; an update leaves no conflicts
+uv run --no-project --python 3.13 python tests/run.py remove /tmp/probe     # notes can be deleted, and `make feature` still works
+uv run --no-project --python 3.13 python tests/run.py sample                # the sample is the same as notes in the app; --write copies it over
+uv run --no-project --python 3.13 python tests/run.py isolation             # two projects never share a database or a port
+uv run --no-project --python 3.13 python tests/run.py update                # an update leaves no conflicts
 ```
 
-Results on 27 December 2026, after `make looks` and screen-first features were added, on an Apple-silicon Mac against a local Postgres 17. The Python and Rust tests ran at the same time, so times are slower than on a quiet machine. Rows marked * are from 23 December and rows marked ** from 15 December, when there were fewer checks; they were not run again:
+Results on 29 December 2026, after `make remove-notes` was added, on an Apple-silicon Mac against a local Postgres 17. Rows marked * are from 23 December, rows marked ** from 15 December and rows marked † from 27 December; they were not run again:
 
 | Test | Result |
 |---|---|
-| Fresh project, `make verify-fast` | 16 checks pass; 14.5 s with every check run, 2 s after a backend edit, 4.8 s after a frontend edit, 0.3 s when nothing changed |
-| Fresh project, `make verify` | 22 checks pass in 55 s, most of it browser tests, which include the design guide; it never skips a check |
+| Fresh project, `make verify-fast` † | 16 checks pass; 14.5 s with every check run, 2 s after a backend edit, 4.8 s after a frontend edit, 0.3 s when nothing changed |
+| Fresh project, `make verify` | 22 checks pass in 56 s, most of it browser tests, which include the design guide; it never skips a check |
 | Skipping unchanged checks | 9 of 9 behaviours: every planted mistake in the quick checks still fails right after a skipped, passing run |
-| Planted mistakes | 94 of 94 caught, each by the check that owns it. With Rust, 100 of 100 |
-| Commit, push, stop and pull request gates (`gates`) | 15 of 15 behaviours, with Python and with Rust: hidden changes are refused, and a change that switches off its own diff check is still caught |
-| Feature names (`features`) | 8 of 8 behaviours, with Python and with Rust: `line_items` and `categories` pass every check once the header links to them, and `returns`, `cases`, `links` and `news` are refused |
-| Hook scripts, fed sample input | 22 of 22 behaviours |
-| The design system (`design`) | 17 of 17 behaviours: layout and plain words pass, `make component` keeps your files and reports the type check, `make feature` waits for approval, a cream background passes the rendered scan |
-| Choosing a look (`looks`) | 18 of 18 behaviours, with Python and with Rust: hard-to-read palettes, missing colours and unsuitable fonts are refused, being offline changes nothing, a pick is written without harming a customised `index.css`, and nothing of the bar reaches the build. One guide scan failed in the first run, while three projects were being tested at once, and passed when run again |
-| Screen first (`screens`) | 9 of 9 behaviours, with Python and with Rust: a screen on made-up data passes the quick checks and fails `make verify`, six pictures are kept, and every check passes after the switch to the real API |
-| `copier update` from v0.1.0 to v0.2.0 | 8 of 8 behaviours, no conflict markers |
+| Planted mistakes | 94 of 94 caught, each by the check that owns it. |
+| Commit, push, stop and pull request gates (`gates`) | 18 of 18 behaviours: hidden changes are refused, a draft brief does not block a commit, and a change that switches off its own diff check is still caught |
+| Feature names (`features`) | 8 of 8 behaviours: `line_items` and `categories` pass every check once the header links to them, and `returns`, `cases`, `links` and `news` are refused. |
+| Hook scripts, fed sample input | 32 of 32 behaviours, with `make doctor` noticing that they have not run |
+| The design system (`design`) | 18 of 18 behaviours: layout and plain words pass, `make component` keeps your files and reports the type check, `make feature` waits for approval, a cream background passes the rendered scan, a table with six columns fits a new project, and form fields and cards are as wide as a line of text |
+| Choosing a look (`looks`) | 35 of 35 behaviours: hard-to-read palettes, missing colours and unsuitable fonts are refused, being offline changes nothing, a pick is written without harming a customised `index.css`, and nothing of the bar reaches the build. A palette of 20 colours is enough, hard-to-read status colours are refused, and `pick=shown`, driven through the real bar in a browser, writes the look on the screen |
+| Screen first (`screens`) | 9 of 9 behaviours: a screen on made-up data passes the quick checks and fails `make verify`, six pictures are kept, and every check passes after the switch to the real API |
+| Deleting notes (`remove`) | 14 of 14 behaviours: every check passes without notes, `make feature` then makes a feature that passes every check, and notes that became a real feature, or a migration that drops more than its table, are still refused |
+| Drawing screens (`canvas`) | 9 of 9 behaviours: classes the app has never used show up in a drawing, a class without a style is named, an open dialog, menu and select are saved as HTML, and running it again changes no drawing |
+| A frozen browser (`freezes`) | 11 of 11 behaviours: a page that locks up once passes the second time and `make verify` says so; one that locks up every time, a design problem, and a freeze beside a real failure all fail. The freezes were planted |
+| `copier update` from v0.1.0 to v0.2.0 | 10 of 10 behaviours: no conflict markers, the sample that `make feature` copies is improved, and a Rust project is refused and left as it is. A Python project made before Rust was removed also updates without a conflict |
 | Two projects side by side | 7 of 7 isolation behaviours |
 | Two projects, each with its own Docker Postgres * | both pass all 21 checks at the same time, and a note saved in one does not appear in the other |
 | `make setup` then `make doctor` * | works, and is safe to run again |
@@ -202,22 +197,14 @@ Results on 27 December 2026, after `make looks` and screen-first features were a
 | Hooks in a real Claude Code session ** | the session-start hook ran; the stop hook blocked a type error, and the agent fixed it |
 | Credential scan ** | a planted AWS key is refused at commit |
 
-Results for the Rust backend on 27 December 2026, after the same changes, on an Apple M5 against a local Postgres 17. The row marked * is from 26 December, before the design system:
-
-| Test | Result |
-|---|---|
-| Fresh project, `make verify-fast` | 15 checks pass; 23.9 s with every check run while Python was tested too, under a second when nothing changed |
-| Fresh project with proofs, `make verify` | 26 checks pass, in about 3.5 minutes the first time and in about half a minute to a minute after that, with the proofs skipped because the rules had not changed |
-| The same run, repeated | Two of the first three full runs failed because Chrome could not take a picture for up to two minutes, also of pages that had not changed. Five runs of the version before this one and five of this one, in turns, then all passed. The cause is not known |
-| Planted mistakes | 111 of 111 caught, 11 of them in the proofs |
-| Hooks, the design system, isolation, `copier update` | 22 of 22, 17 of 17, 7 of 7, 8 of 8 |
-| Skipping unchanged checks | 11 of 11 without proofs. The part about proofs was not run again |
-| `make feature name=invoices` * | passes every check of that day once the header links to it |
-
 ## Not tested yet
 
 - The `product-ux` and `design-taste` skills, and the new steps in `design-system`, `build-feature` and `review-ui`, in a real Claude Code or Codex session. The commands they use are tested; whether an agent picks and follows them is not. The step for Sutra was tried by hand once.
 - The `design-system` skill as it was before that, beyond one trial project, which used Claude Code and Python.
+- `/cd` in a real Claude Code session: that `make doctor` warns before it and stops warning after it. The hooks and `make doctor` were tested with sample session IDs.
+- `make canvas` as an agent would use it. Two layouts and a dialog were drawn by hand from its parts, and they looked right in Sutra.
+- A real browser freeze, as opposed to a planted one, being recognised and run again. None happened during the tests after this was built. The words of the one real freeze that was kept are recognised.
+- The logo step and `pick=shown` as an agent would use them. A logo was put in the header, the guide and the browser tab by hand once, and every frontend check passed.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.
 - What opens in the design guide, in the self-tests. The sample guide has no dialog, menu or select. It was tried by hand with one of each, and with text too pale to read in a dialog, which failed as it should.
 - Dark mode in the screens. The design guide is scanned in dark at both widths, but nothing in the sample screens turns dark mode on, so no scan covers them in dark.

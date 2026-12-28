@@ -12,7 +12,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "format": "prettier --write .",
+    "format": "prettier --write --log-level=warn .",
     "format:check": "prettier --check .",
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives-severity=error",
     "typecheck": "tsc -b",
@@ -28,6 +28,7 @@
     "design-scan": "node detector.ts",
     "component": "node add-component.ts",
     "looks": "node looks.ts",
+    "canvas": "node canvas.ts",
     "screen": "node screen-approved.ts --draft",
     "screen-approved": "node screen-approved.ts"
   },

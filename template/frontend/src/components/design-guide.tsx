@@ -49,9 +49,29 @@ const colours = [
   { name: 'Muted foreground', swatch: 'h-12 bg-muted-foreground' },
   { name: 'Accent', swatch: 'h-12 bg-accent' },
   { name: 'Destructive', swatch: 'h-12 bg-destructive' },
+  { name: 'Success', swatch: 'h-12 bg-success' },
+  { name: 'Warning', swatch: 'h-12 bg-warning' },
   { name: 'Border', swatch: 'h-12 bg-border' },
   { name: 'Input', swatch: 'h-12 bg-input' },
   { name: 'Ring', swatch: 'h-12 bg-ring' },
+]
+
+const statuses = [
+  {
+    name: 'Paid',
+    text: 'text-success',
+    tint: 'rounded-md bg-success/10 px-2 py-1 text-success dark:bg-success/20',
+  },
+  {
+    name: 'Due soon',
+    text: 'text-warning',
+    tint: 'rounded-md bg-warning/10 px-2 py-1 text-warning dark:bg-warning/20',
+  },
+  {
+    name: 'Overdue',
+    text: 'text-destructive',
+    tint: 'rounded-md bg-destructive/10 px-2 py-1 text-destructive dark:bg-destructive/20',
+  },
 ]
 
 const radii = [
@@ -114,7 +134,7 @@ function Example({
 function Colours() {
   return (
     <Section title="Colours">
-      <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+      <ul className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         {colours.map((colour) => (
           <li key={colour.name} className="flex flex-col gap-2">
             <div className="overflow-hidden rounded-lg border">
@@ -124,6 +144,20 @@ function Colours() {
           </li>
         ))}
       </ul>
+      <Example label="Status text">
+        {statuses.map(({ name, text }) => (
+          <span key={name} className={text}>
+            {name}
+          </span>
+        ))}
+      </Example>
+      <Example label="Status text on its own tint">
+        {statuses.map(({ name, tint }) => (
+          <span key={name} className={tint}>
+            {name}
+          </span>
+        ))}
+      </Example>
     </Section>
   )
 }
@@ -178,7 +212,7 @@ function Controls() {
         A button, an input and a select of the default size share their height,
         corners and text size. A browser test measures them.
       </Hint>
-      <div className="flex gap-2">
+      <div className="flex max-w-prose gap-2">
         <Input aria-label="Side by side input" placeholder="Search" />
         <Button>Save</Button>
         <Button variant="outline">Cancel</Button>
@@ -229,7 +263,7 @@ function Buttons() {
 function Inputs() {
   return (
     <Section title="Input">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid max-w-prose gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-2">
           <Label htmlFor="guide-input">Default</Label>
           <Input id="guide-input" placeholder="Placeholder" />
@@ -254,7 +288,7 @@ function Inputs() {
 function Labels() {
   return (
     <Section title="Label">
-      <div className="flex flex-col gap-2">
+      <div className="flex max-w-prose flex-col gap-2">
         <Label htmlFor="guide-label">A label names a control</Label>
         <Input id="guide-label" />
       </div>

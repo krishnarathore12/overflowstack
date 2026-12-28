@@ -17,5 +17,3 @@ test-results/
 playwright-report/
 .DS_Store
 .env
-target/
-.lake/

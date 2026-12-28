@@ -1,25 +1,19 @@
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 from design import BUILD_IT_FIRST, NOT_APPROVED, DesignSettingError, design_state
 from feature_names import NameProblem, Spelling, names_for, rename
+from sample_files import SAMPLE_FOLDER, SOURCES, files_in
 
 ROOT = Path(__file__).resolve().parent.parent
-SAMPLE_PLURAL = "notes"
 TYPESCRIPT = {".ts", ".tsx"}
-SOURCES = (
-    Path("backend/app/features") / SAMPLE_PLURAL,
-    Path("frontend/src/features") / SAMPLE_PLURAL,
-    Path("frontend/src/routes") / f"{SAMPLE_PLURAL}.tsx",
-    Path("frontend/e2e") / f"{SAMPLE_PLURAL}.spec.ts",
-)
-SKIPPED = {"__pycache__", ".DS_Store"}
 NEXT_STEPS = """
-Created feature '{plural}' from the '{sample}' sample. One of them is called '{singular}'. Next:
+Created feature '{plural}' from the sample. One of them is called '{singular}'. Next:
   1. make api-types
   2. Link to /{address} in the header, in frontend/src/routes/__root.tsx. The browser test fails until you do.
   3. Build the screen with made-up data and ask the user to approve it, as the build-feature skill says.
@@ -33,21 +27,40 @@ FORMATTERS = (
 )
 
 
+PYTHON_IMPORT = re.compile(r"^from (app\.core[\w.]*) import", flags=re.MULTILINE)
+TYPESCRIPT_IMPORT = re.compile(r"from '((?:@|\.\.)/[^']+)'")
+
+
 def copy(source: Path, plural: Spelling, singular: Spelling) -> list[Path]:
-    files = [source] if source.is_file() else sorted(p for p in source.rglob("*") if p.is_file())
     written = []
-    for path in files:
-        if SKIPPED & set(path.parts):
-            continue
-        target = ROOT / rename(str(path.relative_to(ROOT)), plural, singular)
+    for path in files_in(ROOT / SAMPLE_FOLDER / source):
+        target = ROOT / rename(str(path.relative_to(ROOT / SAMPLE_FOLDER)), plural, singular)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(rename(path.read_text(), plural, singular, typescript=path.suffix in TYPESCRIPT))
         written.append(target)
     return written
 
 
-def holds_files(folder: Path) -> bool:
-    return any(p.is_file() and not SKIPPED & set(p.parts) for p in folder.rglob("*"))
+def imported_files(path: Path) -> dict[str, Path]:
+    text = path.read_text()
+    if path.suffix not in TYPESCRIPT:
+        return {name: ROOT / "backend" / name.replace(".", "/") for name in PYTHON_IMPORT.findall(text)}
+    source = ROOT / "frontend" / "src"
+    return {name: source / name[2:] if name.startswith("@/") else path.parent / name for name in TYPESCRIPT_IMPORT.findall(text)}
+
+
+def is_there(module: Path) -> bool:
+    return module.exists() or any(module.with_name(module.name + ending).is_file() for ending in (".py", ".ts", ".tsx", ".d.ts"))
+
+
+def say_what_is_gone(written: list[Path]) -> None:
+    gone: dict[str, list[str]] = {}
+    for path in written:
+        for name, module in imported_files(path).items():
+            if not is_there(module):
+                gone.setdefault(name, []).append(str(path.relative_to(ROOT)))
+    for name, users in sorted(gone.items()):
+        print(f"\nNOTE  the sample uses {name}, which this project no longer has. Use what replaced it in: {', '.join(users)}")
 
 
 def format_files(written: list[Path]) -> bool:
@@ -80,17 +93,18 @@ def main() -> int:
         print(problem)
         return 2
     targets = [ROOT / rename(str(source), plural, singular) for source in SOURCES]
-    existing = [target for target in targets if target.is_file() or (target.is_dir() and holds_files(target))]
+    existing = [target for target in targets if files_in(target)]
     if existing:
         print(f"Already exists: {', '.join(str(t.relative_to(ROOT)) for t in existing)}")
         return 1
-    missing = [source for source in SOURCES if not (ROOT / source).exists()]
+    missing = [source for source in SOURCES if not files_in(ROOT / SAMPLE_FOLDER / source)]
     if missing:
-        print(f"The sample feature is gone ({', '.join(map(str, missing))}); copy an existing feature by hand.")
+        print(f"The sample is not complete: {', '.join(str(SAMPLE_FOLDER / source) for source in missing)} is missing. Run `uvx copier update`.")
         return 1
-    written = [path for source in SOURCES for path in copy(ROOT / source, plural, singular)]
+    written = [path for source in SOURCES for path in copy(source, plural, singular)]
     for path in written:
         print(f"  created {path.relative_to(ROOT)}")
+    say_what_is_gone(written)
     ready = format_files(written)
     if subprocess.run(["pnpm", "--silent", "routes"], cwd=ROOT / "frontend", check=False).returncode != 0:
         print("Could not regenerate the route tree; run `make routes`.")
@@ -98,7 +112,7 @@ def main() -> int:
     if not ready:
         print(f"\nThe files for '{plural.snake}' are there, but they are not ready. Fix the problems above first.")
         return 1
-    print(NEXT_STEPS.format(plural=plural.snake, singular=singular.prose, address=plural.kebab, sample=SAMPLE_PLURAL))
+    print(NEXT_STEPS.format(plural=plural.snake, singular=singular.prose, address=plural.kebab))
     return 0
 
 

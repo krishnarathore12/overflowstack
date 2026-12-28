@@ -29,22 +29,6 @@ _exclude:
   - .DS_Store
   - .env
   - .provisional-openapi.json
-  - target
-  - .lake
-  - coverage.lcov
-  - "{% if backend == 'rust' %}scripts/*.py{% endif %}"
-  - "{% if backend == 'rust' %}backend/app{% endif %}"
-  - "{% if backend == 'rust' %}backend/tests{% endif %}"
-  - "{% if backend == 'rust' %}backend/migrations/versions{% endif %}"
-  - "{% if backend == 'rust' %}backend/migrations/env.py{% endif %}"
-  - "{% if backend == 'rust' %}backend/migrations/script.py.mako{% endif %}"
-  - "{% if backend == 'rust' %}backend/conftest.py{% endif %}"
-  - "{% if backend == 'rust' %}backend/alembic.ini{% endif %}"
-  - "{% if backend == 'rust' %}backend/pyproject.toml{% endif %}"
-  - "{% if backend == 'rust' %}backend/ruff-base.toml{% endif %}"
-  - "{% if backend == 'rust' %}backend/uv.lock{% endif %}"
-  - "{% if backend == 'rust' %}backend/.python-version{% endif %}"
-  - "{% if backend == 'rust' %}backend/.gitignore{% endif %}"
 
 _skip_if_exists:
   - Makefile
@@ -59,9 +43,6 @@ _skip_if_exists:
   - backend/tests/**
   - backend/migrations/**
   - backend/openapi.json
-  - backend/Cargo.lock
-  - backend/crates/**
-  - backend/.sqlx/**
   - frontend/pnpm-lock.yaml
   - frontend/.oxlintrc.json
   - frontend/index.html
@@ -77,6 +58,13 @@ _message_after_copy: |
     make doctor     # confirms the setup is complete
     make verify     # every check
 
+  Claude Code runs this project's hooks only from inside its folder. If your session started
+  somewhere else, type this in Claude Code, or open a new session in the folder:
+
+    /cd {{ _copier_conf.dst_path }}
+
+  Hooks run after /cd in Claude Code 2.1.345 or later.
+
 _message_after_update: |
   Template updated. Run `make relock` if dependencies changed, then `make verify`.
   Your browser tests are your own files, so to also test what opens in the design guide, copy frontend/e2e/design.spec.ts from a new project.
@@ -91,20 +79,13 @@ project_name:
 
 backend:
   type: str
-  help: Which language is the backend written in?
-  choices:
-    "Python: FastAPI, SQLAlchemy": python
-    "Rust: Axum, SQLx": rust
+  help: The backend is Python. Rust was removed on 29 December 2026.
   default: python
-
-proofs:
-  type: bool
-  help: Prove the business rules in Lean? Needs about 8 GB of disk space, once for all projects, and a slower first setup.
-  default: false
-  when: "{{ backend == 'rust' }}"
+  when: "{{ backend is defined and backend != 'python' }}"
+  validator: "{% if backend != 'python' %}The Rust backend was removed on 29 December 2026. Commit 2af2b73 of the template is the last one that has it. Leave out -d backend, or use -d backend=python.{% endif %}"
 
 template_repository:
   type: str
   help: GitHub owner/name of the overflowstack template (used for links only)
-  default: overflowstack/overflowstack
+  default: krishnarathore12/overflowstack
   when: false

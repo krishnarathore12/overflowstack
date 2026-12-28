@@ -10,7 +10,7 @@ type AppHeaderProps = {
 export function AppHeader({ name, children }: AppHeaderProps) {
   return (
     <header className="border-b">
-      <div className="mx-auto flex max-w-2xl flex-wrap items-center gap-x-6 gap-y-2 px-6 py-3">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-6 py-3">
         <Link to="/" className="font-medium">
           {name}
         </Link>

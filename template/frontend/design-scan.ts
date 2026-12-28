@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test'
 import { detect } from './detector.ts'
 
 const DEFAULT_DEBUGGING_PORT = 9333
+const PICTURE_TIMEOUT_MS = 10_000
 
 export const debuggingPort = Number(
   process.env.BROWSER_DEBUGGING_PORT ?? DEFAULT_DEBUGGING_PORT,
@@ -16,6 +17,7 @@ export async function expectCleanDesign(
   await page.screenshot({
     path: test.info().outputPath(`${name}-${width}.png`),
     fullPage: name === 'screen',
+    timeout: PICTURE_TIMEOUT_MS,
   })
   const findings = await detect([
     '--cdp',

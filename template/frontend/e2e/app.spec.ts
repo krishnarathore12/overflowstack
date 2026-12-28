@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { test } from '../browser-test.ts'
 import { expectCleanDesign } from '../design-scan.ts'
 
-const pageCode = /\/assets\/notes-[^/]+\.js$/
+const pageCode = /\/assets\/design-[^/]+\.js$/
 
 const appConfigSchema = z.object({ name: z.string().min(1) })
 
@@ -28,7 +28,11 @@ test('the page title is the app name', async ({ page }) => {
 test('the start page leads to the first feature', async ({ page }) => {
   await page.goto('/')
 
-  await expect(page).toHaveURL(/\/notes$/)
+  await expect(page).toHaveURL(/\/[a-z][\w-]*$/)
+  await expect(page.getByRole('main').getByRole('heading')).not.toHaveCount(0)
+  await expect(
+    page.getByRole('heading', { name: 'Page not found' }),
+  ).toHaveCount(0)
 })
 
 test('an unknown address looks right', async ({ page }) => {
@@ -41,14 +45,14 @@ test('an unknown address looks right', async ({ page }) => {
 
 test('a page that is still loading looks right', async ({ page }) => {
   await page.route(pageCode, () => undefined)
-  await page.goto('/notes')
+  await page.goto('/design')
   await expect(page.getByText('Loading page…')).toBeAttached()
   await expectCleanDesign(page)
 })
 
 test('a page that fails to load looks right', async ({ page }) => {
   await page.route(pageCode, (route) => route.abort())
-  await page.goto('/notes')
+  await page.goto('/design')
   await expect(
     page.getByRole('heading', { name: 'This page did not load' }),
   ).toBeVisible()

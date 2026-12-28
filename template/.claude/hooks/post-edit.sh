@@ -1,9 +1,11 @@
 #!/bin/bash
 set -u
 INPUT=$(cat)
+ROOT="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+SESSION=$(jq -r '.session_id // empty' <<<"$INPUT" 2>/dev/null)
+[ -z "$SESSION" ] || { mkdir -p "$ROOT/.verify" && printf '%s\n' "$SESSION" >"$ROOT/.verify/hooks-session"; } 2>/dev/null
 FILE=$(jq -r '.tool_input.file_path // empty' <<<"$INPUT")
 [ -n "$FILE" ] && [ -f "$FILE" ] || exit 0
-ROOT="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 REL="${FILE#"$ROOT"/}"
 
 report() {
@@ -33,12 +35,6 @@ case "$REL" in
     uv run --no-sync --quiet ruff check --fix --quiet "$FILE" >/dev/null 2>&1
     OUT=$(uv run --no-sync --quiet ruff check --output-format=concise "$FILE" 2>&1) || report "Lint errors" "$OUT"
     OUT=$(uv run --no-sync --quiet python ../scripts/no_comments.py "$FILE" 2>&1) || report "Comments" "$OUT"
-    ;;
-  backend/crates/*.rs | scripts/src/*.rs)
-    PATH="$HOME/.cargo/bin:$PATH"
-    cd "$ROOT/backend" || exit 0
-    OUT=$(rustfmt --edition 2024 "$FILE" 2>&1) || report "Syntax errors" "$OUT"
-    OUT=$(../frontend/node_modules/@ast-grep/cli/ast-grep scan --config sgconfig.yml "$FILE" 2>&1) || report "Comments" "$OUT"
     ;;
   frontend/src/lib/api/schema.d.ts)
     exit 0

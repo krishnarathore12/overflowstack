@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import tailwindcss from '@tailwindcss/vite'
@@ -6,6 +6,7 @@ import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import react from '@vitejs/plugin-react'
 import { loadEnv, type Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
+import { z } from 'zod'
 
 const DEFAULT_APP_NAME = 'overflowstack app'
 const DEFAULT_API_PORT = 8000
@@ -50,6 +51,65 @@ const LOOKS_TYPES: Record<string, string> = {
   js: 'text/javascript',
   woff2: 'font/woff2',
 }
+const LONGEST_CHOICE = 2000
+const choicesSchema = z.object({
+  id: z.string(),
+  groups: z.record(z.string(), z.array(z.string())),
+})
+const shownSchema = z.strictObject({
+  id: z.string(),
+  shown: z.record(z.string(), z.string()),
+})
+
+function fromJson<Value>(
+  schema: z.ZodType<Value>,
+  text: string,
+): Value | undefined {
+  try {
+    return schema.parse(JSON.parse(text))
+  } catch {
+    return undefined
+  }
+}
+
+function lookShown(folder: string, text: string) {
+  const { id, groups } = choicesSchema.parse(
+    JSON.parse(readFileSync(`${folder}/groups.json`, 'utf8')),
+  )
+  const said = fromJson(shownSchema, text)
+  const offered =
+    said !== undefined &&
+    Object.keys(said.shown).length === Object.keys(groups).length &&
+    Object.entries(groups).every(([group, values]) =>
+      values.includes(said.shown[group] ?? ''),
+    )
+  return { said, offered, current: said?.id === id }
+}
+
+function keepShown(folder: string, text: string): number {
+  const { said, offered, current } = lookShown(folder, text)
+  if (said !== undefined && !current) {
+    return 409
+  }
+  if (!offered) {
+    return 400
+  }
+  writeFileSync(`${folder}/shown.json`, `${JSON.stringify(said, null, 2)}\n`)
+  return 204
+}
+
+function shownBefore(folder: string): Record<string, string> {
+  if (!existsSync(`${folder}/shown.json`)) {
+    return {}
+  }
+  const { said, offered, current } = lookShown(
+    folder,
+    readFileSync(`${folder}/shown.json`, 'utf8'),
+  )
+  return said !== undefined && offered && current
+    ? { 'data-shown': new URLSearchParams(said.shown).toString() }
+    : {}
+}
 
 function looksBar(): Plugin {
   const folder = fileURLToPath(new URL('.looks/bar', import.meta.url))
@@ -57,6 +117,31 @@ function looksBar(): Plugin {
     name: 'looks-bar',
     apply: 'serve',
     configureServer: (server) => {
+      server.middlewares.use('/@looks/shown', (request, response, next) => {
+        if (!existsSync(`${folder}/groups.json`)) {
+          next()
+          return
+        }
+        if (
+          request.method !== 'POST' ||
+          request.headers['content-type'] !== 'application/json'
+        ) {
+          response.statusCode = 405
+          response.end()
+          return
+        }
+        let text = ''
+        request.setEncoding('utf8')
+        request.on('data', (part: string) => {
+          text = `${text}${part}`.slice(0, LONGEST_CHOICE)
+        })
+        request.on('end', () => {
+          response.statusCode = existsSync(`${folder}/groups.json`)
+            ? keepShown(folder, text)
+            : 404
+          response.end()
+        })
+      })
       server.middlewares.use('/@looks', (request, response, next) => {
         const [, name = '', kind = ''] =
           /^\/([\w-]+\.(css|js|woff2))$/.exec(request.url ?? '') ?? []
@@ -70,7 +155,7 @@ function looksBar(): Plugin {
       })
     },
     transformIndexHtml: () =>
-      existsSync(`${folder}/options.json`)
+      existsSync(`${folder}/groups.json`)
         ? [
             {
               tag: 'link',
@@ -79,7 +164,11 @@ function looksBar(): Plugin {
             },
             {
               tag: 'script',
-              attrs: { src: '/@looks/bar.js', defer: true },
+              attrs: {
+                src: '/@looks/bar.js',
+                defer: true,
+                ...shownBefore(folder),
+              },
               injectTo: 'body',
             },
           ]

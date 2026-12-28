@@ -1,7 +1,9 @@
 #!/bin/bash
 set -u
-cat >/dev/null
+INPUT=$(cat)
 ROOT="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+SESSION=$(jq -r '.session_id // empty' <<<"$INPUT" 2>/dev/null)
+[ -z "$SESSION" ] || { mkdir -p "$ROOT/.verify" && printf '%s\n' "$SESSION" >"$ROOT/.verify/hooks-session"; } 2>/dev/null
 cd "$ROOT" || exit 0
 mkdir -p .verify
 make -s fingerprint >.verify/session-baseline 2>/dev/null
