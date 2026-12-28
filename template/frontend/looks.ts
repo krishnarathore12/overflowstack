@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   copyFileSync,
   existsSync,
@@ -22,6 +23,7 @@ const BAR = join(LOOKS, 'bar')
 const NEW_BAR = join(LOOKS, 'new-bar')
 const DOWNLOADS = join(LOOKS, 'downloads')
 const OPTIONS = join(BAR, 'options.json')
+const SHOWN = 'shown.json'
 const STYLES = join(frontend, 'src', 'index.css')
 const SCOPE = '@fontsource-variable'
 const KEPT_ON_FAILURE = [
@@ -30,7 +32,24 @@ const KEPT_ON_FAILURE = [
   join(frontend, 'pnpm-lock.yaml'),
 ]
 const LEAST_CONTRAST = 4.5
+const LEAST_CHART_CONTRAST = 3
 const TINTS = { light: 0.1, dark: 0.2 }
+const STATUSES = ['success', 'warning']
+const SIDEBAR_FROM: Record<string, string> = {
+  sidebar: 'card',
+  'sidebar-foreground': 'card-foreground',
+  'sidebar-primary': 'primary',
+  'sidebar-primary-foreground': 'primary-foreground',
+  'sidebar-accent': 'accent',
+  'sidebar-accent-foreground': 'accent-foreground',
+  'sidebar-border': 'border',
+  'sidebar-ring': 'ring',
+}
+const CHART_LIGHTNESS = {
+  light: [0.62, 0.53, 0.44, 0.35, 0.26],
+  dark: [0.92, 0.83, 0.74, 0.65, 0.57],
+}
+const CHART_CHROMA = 0.7
 const CORNERS: Record<string, string> = {
   Soft: '0.625rem',
   Square: '0.125rem',
@@ -45,6 +64,7 @@ const FONT_IMPORT = /@import\s+["'](@fontsource[\w-]*\/[\w-]+)[^"']*["'];\n?/g
 const ANY_IMPORT =
   /@import\s+(?:url\((?:"[^"]*"|'[^']*'|[^)]*)\)|"[^"]*"|'[^']*')[^;]*;\n?/g
 const KEEP_AS_IT_IS = 'none'
+const AS_SHOWN = 'shown'
 const NETWORK_TROUBLE =
   /ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|META_FETCH_FAIL|network/i
 const NO_SUCH_FONT = /ERR_PNPM_FETCH_404|Not Found - 404/
@@ -52,12 +72,13 @@ const MOST_SHOWN_LINES = 8
 const USAGE = `Nothing to choose from yet. Give fonts, palettes, or both:
   make looks fonts="geist mona-sans host-grotesk" chars="₹"
 Font names are the ones on https://fontsource.org, variable fonts only. For a script the font lacks, add a second one: geist+noto-sans-devanagari.
-Palettes go in frontend/.looks/palettes.json, as {"Cobalt": {"light": {"background": "oklch(1 0 0)", ...}, "dark": {...}}}, with every colour in :root of src/index.css.`
+Palettes go in frontend/.looks/palettes.json, as {"Cobalt": {"light": {"background": "oklch(1 0 0)", ...}, "dark": {...}}}, with every colour in :root of src/index.css. The sidebar and chart colours may be left out: they are filled in from the main ones.`
 
 type Mode = 'light' | 'dark'
 
 const coloursSchema = z.record(z.string(), z.string())
 const optionsSchema = z.object({
+  id: z.string().default(''),
   palettes: z.record(
     z.string(),
     z.object({ light: coloursSchema, dark: coloursSchema }),
@@ -69,6 +90,16 @@ const optionsSchema = z.object({
     }),
   ),
   corners: z.record(z.string(), z.string()),
+})
+
+const shownSchema = z.object({
+  id: z.string(),
+  shown: z.object({
+    colour: z.string().optional(),
+    font: z.string().optional(),
+    corners: z.string().optional(),
+    'light or dark': z.string(),
+  }),
 })
 
 type Options = z.infer<typeof optionsSchema>
@@ -154,6 +185,14 @@ function colourNames(css: string): string[] {
   )
 }
 
+function chartNames(): string[] {
+  return CHART_LIGHTNESS.light.map((_, index) => `chart-${index + 1}`)
+}
+
+function mayBeLeftOut(name: string): boolean {
+  return SIDEBAR_FROM[name] !== undefined || chartNames().includes(name)
+}
+
 function readPalettes(wanted: string[]): Record<string, Palette> {
   if (!existsSync(PALETTES)) {
     return {}
@@ -177,10 +216,18 @@ function readPalettes(wanted: string[]): Record<string, Palette> {
       problems.push(`${name}: name a palette with letters, digits and spaces.`)
       continue
     }
+    if ([KEEP_AS_IT_IS, AS_SHOWN].includes(name.toLowerCase())) {
+      problems.push(
+        `${name}: pick another name, because make looks pick=${name.toLowerCase()} means something else.`,
+      )
+      continue
+    }
     for (const mode of ['light', 'dark'] as const) {
       const values = isRecord(given) ? given[mode] : undefined
       const colours = isRecord(values) ? values : {}
-      const missing = wanted.filter((colour) => colours[colour] === undefined)
+      const missing = wanted.filter(
+        (colour) => colours[colour] === undefined && !mayBeLeftOut(colour),
+      )
       const unknown = Object.keys(colours).filter(
         (colour) => !wanted.includes(colour),
       )
@@ -201,6 +248,16 @@ function readPalettes(wanted: string[]): Record<string, Palette> {
           problems.push(
             `${name}: ${mode} ${colour} must be a plain colour, such as "oklch(0.47 0.19 262)".`,
           )
+        }
+      }
+      for (const [colour, source] of Object.entries(SIDEBAR_FROM)) {
+        const value = palette[mode][source]
+        if (
+          wanted.includes(colour) &&
+          colours[colour] === undefined &&
+          value !== undefined
+        ) {
+          palette[mode][colour] = value
         }
       }
     }
@@ -235,17 +292,30 @@ function readings(mode: Mode, colours: Record<string, string>): Reading[] {
     under: [background, colour(on)],
     text: colour(text),
   }))
-  const percent = TINTS[mode] * 100
+  const tint = (name: string) =>
+    `color-mix(in oklab, ${colour(name)} ${TINTS[mode] * 100}%, transparent)`
+  const statuses = STATUSES.filter((name) => colours[name] !== undefined)
   return [
     ...plain,
     {
       name: 'destructive on its own tint, as in the destructive button',
-      under: [
-        background,
-        `color-mix(in oklab, ${colour('destructive')} ${percent}%, transparent)`,
-      ],
+      under: [background, tint('destructive')],
       text: colour('destructive'),
     },
+    ...statuses.flatMap((name) =>
+      ['background', 'card'].flatMap((on) => [
+        {
+          name: `${name} on ${on}`,
+          under: [background, colour(on)],
+          text: colour(name),
+        },
+        {
+          name: `${name} on its own tint on ${on}, as in a badge`,
+          under: [background, colour(on), tint(name)],
+          text: colour(name),
+        },
+      ]),
+    ),
   ]
 }
 
@@ -312,6 +382,86 @@ async function paletteProblems(
           `${name} is hard to read, ${ratio.toFixed(1)} to 1. It needs ${LEAST_CONTRAST} to 1.`,
         ]
   })
+}
+
+function chartsFrom(
+  page: Page,
+  primary: string,
+  lightness: number[],
+): Promise<string[] | null> {
+  return page.evaluate(
+    ({ colour, steps, chroma }) => {
+      if (!CSS.supports('color', colour)) {
+        return null
+      }
+      const sample = document.body.appendChild(document.createElement('i'))
+      const found = steps.map((step) => {
+        sample.style.color = `oklch(from ${colour} ${step} calc(c * ${chroma}) h)`
+        return getComputedStyle(sample).color.replaceAll(
+          /\d+\.\d{4,}/g,
+          (long) => String(Number(Number(long).toFixed(3))),
+        )
+      })
+      sample.remove()
+      return found
+    },
+    { colour: primary, steps: lightness, chroma: CHART_CHROMA },
+  )
+}
+
+async function fillChartsIn(
+  page: Page,
+  name: string,
+  mode: Mode,
+  colours: Record<string, string>,
+  open: string[],
+): Promise<string[]> {
+  if (open.length === 0) {
+    return []
+  }
+  const { primary = '', background = '', card = '' } = colours
+  const values = await chartsFrom(page, primary, CHART_LIGHTNESS[mode])
+  if (values === null) {
+    return []
+  }
+  for (const chart of open) {
+    colours[chart] = values[chartNames().indexOf(chart)] ?? primary
+  }
+  const seen = open.flatMap((chart) =>
+    Object.entries({ background, card }).map(([on, under]) => ({
+      name: `${name}, ${mode}: ${chart}, filled in from primary, on ${on}`,
+      under: [background, under],
+      text: colours[chart] ?? primary,
+    })),
+  )
+  const ratios = await measure(page, seen)
+  return seen.flatMap((reading, index) => {
+    const ratio = ratios[index] ?? null
+    return ratio === null || ratio >= LEAST_CHART_CONTRAST
+      ? []
+      : [
+          `${reading.name} is hard to see, ${ratio.toFixed(1)} to 1. It needs ${LEAST_CHART_CONTRAST} to 1. Give this palette its own chart colours.`,
+        ]
+  })
+}
+
+async function fillCharts(
+  page: Page,
+  palettes: Record<string, Palette>,
+  wanted: string[],
+): Promise<string[]> {
+  const found = await Promise.all(
+    Object.entries(palettes).flatMap(([name, palette]) =>
+      (['light', 'dark'] as const).map((mode) => {
+        const open = chartNames().filter(
+          (chart) =>
+            wanted.includes(chart) && palette[mode][chart] === undefined,
+        )
+        return fillChartsIn(page, name, mode, palette[mode], open)
+      }),
+    ),
+  )
+  return found.flat()
 }
 
 function pnpm(folder: string, ...words: string[]): string | undefined {
@@ -514,8 +664,28 @@ async function fontProblems(
   return found.flat()
 }
 
-function bar(groups: Record<string, string[]>): void {
+function bar(id: string, groups: Record<string, string[]>): void {
   const page = document.documentElement
+  const kept = new URLSearchParams(document.currentScript?.dataset['shown'])
+  const shown: Record<string, string> = {}
+  let telling = Promise.resolve()
+  const tell = () => {
+    telling = telling
+      .then(() =>
+        fetch('/@looks/shown', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, shown }),
+        }),
+      )
+      .then(({ status }) => {
+        if (status === 409) {
+          location.reload()
+        }
+        return undefined
+      })
+      .catch(() => undefined)
+  }
   const host = document.createElement('div')
   const inside = host.attachShadow({ mode: 'open' })
   const style = document.createElement('style')
@@ -534,20 +704,36 @@ function bar(groups: Record<string, string[]>): void {
       page.dataset[group] = value
     }
     sessionStorage.setItem(`look ${group}`, value)
+    shown[group] = value
   }
   for (const [group, values] of Object.entries(groups)) {
     const choice = document.createElement('select')
     choice.setAttribute('aria-label', group)
     choice.append(...values.map((value) => new Option(value)))
-    const kept = sessionStorage.getItem(`look ${group}`)
     choice.value =
-      kept !== null && values.includes(kept) ? kept : (values[0] ?? '')
-    choice.addEventListener('change', () => show(group, choice.value))
+      [sessionStorage.getItem(`look ${group}`), kept.get(group)].find(
+        (value) => value !== null && values.includes(value),
+      ) ??
+      values[0] ??
+      ''
+    choice.addEventListener('change', () => {
+      show(group, choice.value)
+      tell()
+    })
     show(group, choice.value)
     row.append(choice)
   }
   inside.append(style, row)
   document.body.append(host)
+  if (kept.size === 0) {
+    tell()
+  }
+  window.addEventListener('focus', tell)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      tell()
+    }
+  })
 }
 
 function declarations(colours: Record<string, string>): string {
@@ -556,7 +742,7 @@ function declarations(colours: Record<string, string>): string {
     .join(';')
 }
 
-function writeBar({ palettes, fonts, corners }: Options): void {
+function writeBar({ id, palettes, fonts, corners }: Options): void {
   rmSync(NEW_BAR, { recursive: true, force: true })
   mkdirSync(NEW_BAR, { recursive: true })
   const rules = ['body{padding-bottom:72px}']
@@ -597,12 +783,19 @@ function writeBar({ palettes, fonts, corners }: Options): void {
   writeFileSync(join(NEW_BAR, 'looks.css'), `${rules.join('\n')}\n`)
   writeFileSync(
     join(NEW_BAR, 'bar.js'),
-    `(${bar.toString()})(${JSON.stringify(groups)})\n`,
+    `(${bar.toString()})(${JSON.stringify(id)}, ${JSON.stringify(groups)})\n`,
+  )
+  writeFileSync(
+    join(NEW_BAR, 'groups.json'),
+    `${JSON.stringify({ id, groups }, null, 2)}\n`,
   )
   writeFileSync(
     join(NEW_BAR, 'options.json'),
-    `${JSON.stringify({ palettes, fonts, corners }, null, 2)}\n`,
+    `${JSON.stringify({ id, palettes, fonts, corners }, null, 2)}\n`,
   )
+  if (existsSync(join(BAR, SHOWN))) {
+    copyFileSync(join(BAR, SHOWN), join(NEW_BAR, SHOWN))
+  }
   rmSync(BAR, { recursive: true, force: true })
   renameSync(NEW_BAR, BAR)
 }
@@ -628,13 +821,15 @@ async function prepare(asked: string, characters: string): Promise<void> {
   if (asked.trim() === '' && !existsSync(PALETTES)) {
     throw new Refusal(USAGE)
   }
-  const palettes = readPalettes(colourNames(readFileSync(STYLES, 'utf8')))
+  const wanted = colourNames(readFileSync(STYLES, 'utf8'))
+  const palettes = readPalettes(wanted)
   try {
     const fonts = downloadFonts(asked)
     const browser = await chromium.launch()
     try {
       const page = await browser.newPage()
       const problems = [
+        ...(await fillCharts(page, palettes, wanted)),
         ...(await paletteProblems(page, palettes)),
         ...(await fontProblems(browser, fonts, characters)),
       ]
@@ -644,7 +839,11 @@ async function prepare(asked: string, characters: string): Promise<void> {
     } finally {
       await browser.close()
     }
-    const options = { palettes, fonts, corners: offeredCorners() }
+    const choices = { palettes, fonts, corners: offeredCorners() }
+    const id = createHash('sha256')
+      .update(JSON.stringify(choices))
+      .digest('hex')
+    const options = { id, ...choices }
     writeBar(options)
     say('The bar at the bottom of the app now switches between:')
     described(options).forEach((line) => say(line))
@@ -654,10 +853,13 @@ async function prepare(asked: string, characters: string): Promise<void> {
       '  1. Run `make dev`, or `make dev-web` when there is no database. Reload the page if it was open.',
     )
     say(
-      '  2. Ask the user to look at /design and at a real page, in light and dark, and to name one of each.',
+      '  2. Ask the user to look at /design and at a real page, in light and dark, and to choose in the bar.',
     )
     say(
-      `  3. Run make looks pick="${[Object.keys(palettes)[0], fonts[0]?.label, Object.keys(options.corners)[0]].filter((name) => name !== undefined).join(', ')}", with the names they chose. To keep the look as it is, run make looks pick=none.`,
+      '  3. When they like what they see, run make looks pick=shown. It keeps the look on their screen.',
+    )
+    say(
+      `     To name the look instead, run make looks pick="${[Object.keys(palettes)[0], fonts[0]?.label, Object.keys(options.corners)[0]].filter((name) => name !== undefined).join(', ')}". To keep the look as it is, run make looks pick=none.`,
     )
   } finally {
     rmSync(DOWNLOADS, { recursive: true, force: true })
@@ -714,6 +916,37 @@ function choose(options: Options, asked: string) {
     font: options.fonts.find(({ label }) => label === chosen.get('font')),
     corners: chosen.get('corners'),
   }
+}
+
+function savedLook(): z.infer<typeof shownSchema> | undefined {
+  try {
+    return shownSchema.parse(JSON.parse(readFileSync(join(BAR, SHOWN), 'utf8')))
+  } catch {
+    return undefined
+  }
+}
+
+function lookOnScreen(options: Options) {
+  const saved = savedLook()
+  if (saved === undefined) {
+    throw new Refusal(
+      'No page has shown the bar yet, so it is not known which look the user sees. Start `make dev`, ask them to open the app and choose in the bar, then run make looks pick=shown again. Or name the look, as in make looks pick="Cobalt, Mona Sans, Square".',
+    )
+  }
+  const { colour, font: label, corners, 'light or dark': mode } = saved.shown
+  const font = options.fonts.find((offered) => offered.label === label)
+  if (
+    saved.id !== options.id ||
+    (colour === undefined) !== (Object.keys(options.palettes).length === 0) ||
+    (colour !== undefined && options.palettes[colour] === undefined) ||
+    (font === undefined) !== (options.fonts.length === 0) ||
+    options.corners[corners ?? ''] === undefined
+  ) {
+    throw new Refusal(
+      'The choices have changed since the page last showed a look. Ask the user to reload the page, look again and choose, then run make looks pick=shown again.',
+    )
+  }
+  return { colour, font, corners, mode }
 }
 
 function listedPackages(): Set<string> {
@@ -776,7 +1009,9 @@ function pick(asked: string): void {
     return
   }
   const options = readOptions()
-  const { colour, font, corners } = choose(options, asked)
+  const onScreen =
+    asked.trim().toLowerCase() === AS_SHOWN ? lookOnScreen(options) : undefined
+  const { colour, font, corners } = onScreen ?? choose(options, asked)
   const before = KEPT_ON_FAILURE.map((path) => ({
     path,
     body: readFileSync(path),
@@ -806,6 +1041,11 @@ function pick(asked: string): void {
   say('Written to src/index.css. The bar and the other options are gone.')
   for (const [group, name] of Object.entries(chosen)) {
     say(`  ${group}: ${name ?? 'not offered, so it stays as it was'}`)
+  }
+  if (onScreen !== undefined) {
+    say(
+      `  seen in: ${onScreen.mode}. The light and the dark colours are both written.`,
+    )
   }
   say()
   say('Next:')

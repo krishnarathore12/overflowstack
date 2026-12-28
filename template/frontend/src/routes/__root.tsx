@@ -12,7 +12,7 @@ function Layout() {
       <AppHeader name={import.meta.env.VITE_APP_NAME}>
         <AppHeaderLink to="/notes">Notes</AppHeaderLink>
       </AppHeader>
-      <main className="mx-auto max-w-2xl px-6 py-10">
+      <main className="mx-auto max-w-5xl px-6 py-10">
         <Outlet />
       </main>
     </>

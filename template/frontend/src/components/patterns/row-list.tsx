@@ -13,7 +13,7 @@ export function Row({ children }: { children: React.ReactNode }) {
   return (
     <li data-slot="row">
       <Separator />
-      <div className="py-3 wrap-anywhere">{children}</div>
+      <div className="max-w-prose py-3 wrap-anywhere">{children}</div>
     </li>
   )
 }

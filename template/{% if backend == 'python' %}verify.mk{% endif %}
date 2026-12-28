@@ -77,7 +77,7 @@ feature: ## Create a feature on both sides from the sample: make feature name=in
 component: ## Add shadcn components to the design system, keeping your changed files: make component name="select pagination"
 	@$(FRONTEND) component $(name)
 
-looks: ## Try colours, fonts and corners in the running app, then keep one mix: make looks fonts="geist mona-sans" chars="₹", then pick="Cobalt, Mona Sans, Square"
+looks: ## Try colours, fonts and corners in the running app, then keep one mix: make looks fonts="geist mona-sans" chars="₹", then pick=shown for the look on the screen, or pick="Cobalt, Mona Sans, Square"
 	@$(FRONTEND) looks --fonts "$(fonts)" --chars "$(chars)" --pick "$(pick)"
 
 design-approved: ## The user approves the design system, so screens can be built. stock=1 keeps the plain shadcn look

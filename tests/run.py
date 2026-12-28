@@ -458,7 +458,7 @@ SHARED_CANARIES = [
     Canary(
         "coloured bar down one side",
         "frontend-design",
-        replace(ROW_LIST, 'className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 border-primary p-3"'),
+        replace(ROW_LIST, 'className="max-w-prose py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 border-primary p-3"'),
         "side-tab",
     ),
     Canary(
@@ -983,7 +983,7 @@ def command_hooks(args: argparse.Namespace) -> int:
     planted = (
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 text-gray-400"', "no-raw-colors"),
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 rounded-lg border"', "no-own-look"),
-        (ROW_LIST, 'className="py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
+        (ROW_LIST, 'className="max-w-prose py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
     )
     for relative, old, new, rule in planted:
         edited = project / relative
@@ -1341,12 +1341,78 @@ CREAM = ("    --background: oklch(1 0 0);\n", "    --background: oklch(0.975 0.0
 GRADIENT_TEXT = ('className="font-medium"', 'className="font-medium bg-gradient-to-r from-primary to-muted bg-clip-text text-transparent"')
 
 
-def guide_scan(project: Path) -> subprocess.CompletedProcess[str]:
+def guide_scan(project: Path, spec: str = "e2e/design.spec.ts") -> subprocess.CompletedProcess[str]:
     must(["make", "check", "name=database"], project)
-    spec = "e2e/design.spec.ts"
     if is_rust(project):
         return run([*script(project, "e2e"), spec], project)
     return run(["uv", "run", "--locked", "python", "../scripts/e2e.py", spec], project / "backend")
+
+
+TABLE_PAGE = """import { PageHeader } from '@/components/patterns/page-header'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+
+const columns = ['Number', 'Customer', 'For', 'Due', 'Status', 'Amount']
+const invoice = [
+  '1044',
+  'Northgate Community Library',
+  'Shelving for the reading room',
+  '15 Dec 2026',
+  'Overdue',
+  '9,870.00',
+]
+
+export function NotesPage() {
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader title="Notes" />
+      <Table>
+        <TableHeader>
+          <TableRow>
+            {columns.map((name) => (
+              <TableHead key={name}>{name}</TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow>
+            {invoice.map((value) => (
+              <TableCell key={value}>{value}</TableCell>
+            ))}
+          </TableRow>
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
+"""
+TABLE_SPEC = """import { expect } from '@playwright/test'
+
+import { test } from '../browser-test.ts'
+import { expectCleanDesign } from '../design-scan.ts'
+
+test('a table fits the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/notes')
+  await expect(page.getByRole('table')).toBeVisible()
+  const width = await page.getByRole('table').evaluate((table) => {
+    const { clientWidth, scrollWidth } = table.parentElement ?? table
+    table.style.width = 'max-content'
+    const needed = table.getBoundingClientRect().width
+    table.style.width = ''
+    return { needed, clientWidth, scrollWidth }
+  })
+  expect(width.needed, 'too wide for the old page').toBeGreaterThan(624)
+  expect(width.scrollWidth).toBe(width.clientWidth)
+  await expectCleanDesign(page)
+})
+"""
 
 
 def command_design(args: argparse.Namespace) -> int:
@@ -1382,6 +1448,13 @@ def command_design(args: argparse.Namespace) -> int:
     results.append(expect(f"Added:\n  {pagination}" in output and "src/components/ui/button.tsx" in kept and "src/components/ui/label.tsx" in kept, "it lists what it added and which of your files it kept", output))
     done = run(["make", "check", "name=frontend-design"], project)
     results.append(expect(done.returncode != 0 and "pagination.tsx: not shown in the design guide" in done.stdout, "the new component fails the design check until it is in the guide", done.stdout + done.stderr))
+    reset(project)
+
+    must(["make", "component", "name=table"], project)
+    create(NOTES_PAGE, TABLE_PAGE)(project)
+    create("frontend/e2e/table.spec.ts", TABLE_SPEC)(project)
+    done = guide_scan(project, "e2e/table.spec.ts")
+    results.append(expect(done.returncode == 0, "a table with six columns fits a new project without widening the page", done.stdout + done.stderr))
     reset(project)
 
     replace(STYLES, *CREAM)(project)
@@ -1422,6 +1495,99 @@ OFFLINE = {"npm_config_registry": "http://127.0.0.1:9", "pnpm_config_registry": 
 LOOKS = Path("frontend/.looks")
 COLOUR = re.compile(r"--([\w-]+):\s*([^;]+);")
 GREY = re.compile(r"oklch\((\S+) 0 0\)")
+FILLED_IN = re.compile(r"sidebar|chart-")
+BAR_DRIVER = """import { execFileSync } from 'node:child_process'
+import { copyFileSync, existsSync, readFileSync } from 'node:fs'
+
+import { chromium } from '@playwright/test'
+import { createServer } from 'vite'
+
+const saved = '.looks/bar/shown.json'
+const server = await createServer({ logLevel: 'error' })
+await server.listen()
+const [address] = server.resolvedUrls.local
+const browser = await chromium.launch()
+const context = await browser.newContext()
+const seen = {}
+
+const make = (...words) => {
+  try {
+    return execFileSync('make', ['looks', ...words], { cwd: '..', encoding: 'utf8' })
+  } catch (problem) {
+    return problem.stdout
+  }
+}
+const file = () => (existsSync(saved) ? JSON.parse(readFileSync(saved, 'utf8')) : {})
+const savedAs = async (colour) => {
+  for (let tries = 0; tries < 50 && file().shown?.colour !== colour; tries += 1) {
+    await new Promise((done) => setTimeout(done, 100))
+  }
+  return file().shown
+}
+const open = async () => {
+  const page = await context.newPage()
+  await page.goto(`${address}design`)
+  await page.getByLabel('Choose a look').waitFor()
+  return page
+}
+const choose = (page, group, value) => page.getByLabel(group, { exact: true }).selectOption(value)
+const look = (page) =>
+  page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement)
+    return {
+      primary: style.getPropertyValue('--primary'),
+      radius: style.getPropertyValue('--radius'),
+      font: getComputedStyle(document.body).fontFamily,
+      dark: document.documentElement.classList.contains('dark'),
+    }
+  })
+const focus = (page) => page.evaluate(() => window.dispatchEvent(new Event('focus')))
+const send = (body, type = 'application/json', method = 'POST') =>
+  fetch(`${address}@looks/shown`, { method, headers: { 'Content-Type': type }, body }).then(({ status }) => status)
+
+const first = await open()
+seen.atFirst = await savedAs('Cobalt')
+await choose(first, 'font', 'Mona Sans')
+await choose(first, 'corners', 'Round')
+await choose(first, 'light or dark', 'Dark')
+await choose(first, 'colour', 'Forest')
+seen.chosen = await savedAs('Forest')
+seen.look = await look(first)
+const second = await open()
+seen.newTab = await look(second)
+await choose(second, 'colour', 'Cobalt')
+seen.secondTab = await savedAs('Cobalt')
+await focus(first)
+seen.backInFirst = await savedAs('Forest')
+
+const good = file()
+seen.refused = [
+  await send(JSON.stringify({ ...good, shown: { ...good.shown, colour: 'Nope' } })),
+  await send(JSON.stringify({ ...good, shown: { colour: 'Cobalt' } })),
+  await send('not json'),
+  await send(JSON.stringify({ ...good, id: 'old' })),
+  await send(JSON.stringify(good), 'text/plain'),
+  await send(undefined, 'application/json', 'GET'),
+]
+seen.untouched = JSON.stringify(file()) === JSON.stringify(good)
+
+copyFileSync('test-results/changed-palettes.json', '.looks/palettes.json')
+seen.offeredAgain = make('fonts=geist mona-sans')
+seen.stale = make('pick=shown')
+const reloaded = first.waitForEvent('load')
+await focus(first)
+await reloaded
+for (let tries = 0; tries < 50 && file().id === good.id; tries += 1) {
+  await new Promise((done) => setTimeout(done, 100))
+}
+seen.afterReload = await look(first)
+seen.picked = make('pick=shown')
+seen.afterPick = await send(JSON.stringify(file()))
+seen.leftBehind = existsSync('.looks')
+await browser.close()
+await server.close()
+process.stdout.write(`\n${JSON.stringify(seen)}\n`)
+"""
 
 
 def tinted(project: Path, hue: int) -> dict[str, dict[str, str]]:
@@ -1437,6 +1603,38 @@ def offer(project: Path, palettes: dict[str, dict[str, dict[str, str]]]) -> None
     create(LOOKS / "palettes.json", json.dumps(palettes))(project)
 
 
+def shown_look(project: Path, offered: dict[str, dict[str, dict[str, str]]], changed: dict[str, dict[str, str]]) -> list[bool]:
+    offer(project, offered)
+    must(["make", "looks", "fonts=geist mona-sans"], project)
+    folder = project / "frontend/test-results"
+    folder.mkdir(exist_ok=True)
+    (folder / "changed-palettes.json").write_text(json.dumps({**offered, "Forest": changed}))
+    (folder / "drive-bar.mjs").write_text(BAR_DRIVER)
+    asked = run(["make", "looks", "pick=shown"], project)
+    results = [expect(asked.returncode != 0 and "No page has shown the bar yet" in asked.stdout and (project / LOOKS).exists(), "pick=shown is refused before any page has shown the bar", asked.stdout + asked.stderr)]
+    done = run(["node", "test-results/drive-bar.mjs"], project / "frontend", timeout=300)
+    try:
+        seen = json.loads(done.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        return [*results, expect(False, "the bar can be driven in a browser", done.stdout + done.stderr)]
+    said = json.dumps(seen, indent=1)
+    chosen = {"colour": "Forest", "font": "Mona Sans", "corners": "Round", "light or dark": "Dark"}
+    forest = offered["Forest"]["dark"]["primary"]
+    results.append(expect(seen["atFirst"] == {"colour": "Cobalt", "font": "Geist", "corners": "Soft", "light or dark": "Light"}, "the bar saves what it shows before the user touches it", said))
+    results.append(expect(seen["chosen"] == chosen and seen["look"]["primary"] == forest and seen["look"]["dark"] and "Mona Sans Variable" in seen["look"]["font"], "the bar saves the colours, font, corners and mode that the page shows", said))
+    results.append(expect(seen["newTab"] == seen["look"], "a new tab opens with the look that was chosen last", said))
+    results.append(expect(seen["secondTab"]["colour"] == "Cobalt" and seen["backInFirst"] == chosen, "with two tabs, the one used last decides", said))
+    results.append(expect(seen["refused"] == [400, 400, 400, 409, 405, 405] and seen["untouched"], "the dev server refuses choices that are not offered, out of date or not from the bar", said))
+    results.append(expect("The choices have changed since" in seen["stale"] and "Nothing was changed." in seen["stale"], "pick=shown is refused when the palettes changed after the page showed them", said))
+    results.append(expect(seen["afterReload"]["primary"] == changed["dark"]["primary"] and seen["afterReload"]["dark"], "an open page reloads to show the new palettes", said))
+    css = (project / STYLES).read_text()
+    light, dark = (dict(COLOUR.findall(css.split(f"\n{opener} {{", 1)[1].split("}", 1)[0])) for opener in (":root", ".dark"))
+    written = light["primary"] == changed["light"]["primary"] and dark["primary"] == changed["dark"]["primary"] and light["radius"] == "1rem" and "'Mona Sans Variable'" in css
+    results.append(expect(written and "seen in: Dark" in seen["picked"], "pick=shown writes the look on the screen and prints it", seen["picked"] + css[:900]))
+    results.append(expect(seen["afterPick"] not in (200, 204) and not seen["leftBehind"], "nothing can be saved once the look is picked", said))
+    return results
+
+
 def command_looks(args: argparse.Namespace) -> int:
     project = project_path(args)
     reset(project)
@@ -1444,11 +1642,11 @@ def command_looks(args: argparse.Namespace) -> int:
     results = []
     bar = project / LOOKS / "bar"
 
-    def refused(label: str, words: list[str], reason: str, env: dict[str, str] | None = None) -> None:
+    def refused(label: str, words: list[str], reason: str, env: dict[str, str] | None = None, absent: str = "(nothing)") -> None:
         had = sorted(path.name for path in bar.glob("*"))
         done = run(["make", "looks", *words], project, env=env)
         same = had == sorted(path.name for path in bar.glob("*")) and not changed_files(project)
-        results.append(expect(done.returncode != 0 and reason in done.stdout and same, label, done.stdout + done.stderr))
+        results.append(expect(done.returncode != 0 and reason in done.stdout and absent not in done.stdout and same, label, done.stdout + done.stderr))
 
     cobalt, forest = tinted(project, 262), tinted(project, 160)
     refused("make looks with nothing to choose explains itself", [], "Nothing to choose from yet")
@@ -1456,6 +1654,19 @@ def command_looks(args: argparse.Namespace) -> int:
     refused("a palette with text that is hard to read is refused", [], "Pale, light: muted-foreground on background is hard to read")
     offer(project, {"Gap": {**cobalt, "dark": {name: value for name, value in cobalt["dark"].items() if name != "secondary"}}})
     refused("a palette that leaves out a colour is refused", [], "Gap has no dark value for secondary")
+    no_warning = {mode: {name: value for name, value in colours.items() if name != "warning"} for mode, colours in cobalt.items()}
+    offer(project, {"Gap": no_warning})
+    refused("a palette that leaves out a status colour is refused", [], "Gap has no light value for warning")
+    offer(project, {"Pale": {**cobalt, "light": {**cobalt["light"], "success": "oklch(0.7 0.12 150)"}}})
+    refused("a success colour that is hard to read is refused", [], "Pale, light: success on background is hard to read")
+    offer(project, {"Pale": {**cobalt, "light": {**cobalt["light"], "warning": "oklch(0.55 0.1 65)"}}})
+    refused("a warning colour that is hard to read only on its own tint is refused", [], "Pale, light: warning on its own tint on background, as in a badge is hard to read", absent="warning on background is hard")
+    main_only = {mode: {name: value for name, value in colours.items() if not FILLED_IN.match(name)} for mode, colours in cobalt.items()}
+    offer(project, {"Dusk": {**main_only, "light": {**main_only["light"], "background": "oklch(0.8 0.01 262)"}}})
+    refused("chart colours that would be hard to see are not filled in", [], "Dusk, light: chart-1, filled in from primary, on background is hard to see")
+    offer(project, {"Shown": cobalt})
+    refused("a palette cannot be called Shown", [], "Shown: pick another name")
+    full, cobalt = cobalt, main_only
     offer(project, {"Cobalt": cobalt, "Forest": forest})
     refused("a font without the rupee sign is refused", ["fonts=golos-text", "chars=₹"], "Golos Text cannot write ₹")
     refused("a font whose numbers do not line up is refused", ["fonts=albert-sans"], "Albert Sans has numbers of different widths")
@@ -1463,11 +1674,18 @@ def command_looks(args: argparse.Namespace) -> int:
 
     done = run(["make", "looks", "fonts=geist mona-sans", "chars=₹"], project)
     results.append(expect(done.returncode == 0 and (bar / "bar.js").is_file() and not changed_files(project), "two palettes and two fonts are offered in the bar, and git sees no change", done.stdout + done.stderr))
+    offered = json.loads((bar / "options.json").read_text())["palettes"]["Cobalt"] if (bar / "options.json").is_file() else {}
+    whole = bool(offered) and all(len(cobalt[mode]) == 20 and set(offered[mode]) == set(full[mode]) for mode in ("light", "dark"))
+    results.append(expect(whole, "a palette of 18 main colours plus success and warning is accepted, and the sidebar and chart colours are filled in", json.dumps(offered)))
     refused("offline, new fonts give a clear message and the old options stay", ["fonts=inter"], "Could not reach the package registry", OFFLINE)
     refused("a pick that was not offered is refused", ["pick=Cobalt, Arial"], "'Arial' is not one of the choices")
+    offered_id = json.loads((bar / "groups.json").read_text())["id"]
+    (bar / "shown.json").write_text(json.dumps({"id": offered_id, "shown": {"colour": "Cobalt", "font": "Geist", "corners": "Soft", "light or dark": "Light"}}))
     built = run(["pnpm", "build"], project / "frontend")
-    leaked = [path.name for path in (project / "frontend/dist").rglob("*") if path.is_file() and b"/@looks/" in path.read_bytes()]
-    results.append(expect(built.returncode == 0 and not leaked, "nothing of the bar reaches the finished build", ", ".join(leaked) or built.stdout))
+    leaked = [path.name for path in (project / "frontend/dist").rglob("*") if path.is_file() and any(word in path.read_bytes() for word in (b"/@looks/", b"data-shown", offered_id.encode()))]
+    leaked += changed_files(project)
+    (bar / "shown.json").unlink()
+    results.append(expect(built.returncode == 0 and not leaked, "nothing of the bar or the saved look reaches the finished build or git", ", ".join(leaked) or built.stdout))
 
     refused("a pick that leaves out the font is refused", ["pick=Cobalt, Square"], "Also name the font")
     done = run(["make", "screen", "name=notes"], project)
@@ -1487,6 +1705,8 @@ def command_looks(args: argparse.Namespace) -> int:
     manifest = (project / "frontend/package.json").read_text()
     written = all(text in css for text in ("'Mona Sans Variable'", "--radius: 0.125rem;", f"--foreground: {cobalt['light']['foreground']};", f"--foreground: {cobalt['dark']['foreground']};"))
     results.append(expect(done.returncode == 0 and written and "mona-sans" in manifest and "geist" not in css + manifest, "make looks pick= writes the colours, font and corners and swaps the font package", done.stdout + done.stderr))
+    blocks = {mode: dict(COLOUR.findall(css.split(f"\n{opener} {{", 1)[1].split("}", 1)[0])) for mode, opener in (("light", ":root"), ("dark", ".dark"))}
+    results.append(expect(bool(offered) and all(blocks[mode].get(name) == value for mode in ("light", "dark") for name, value in offered[mode].items()), "every colour of the palette is written, in light and in dark, with the ones that were filled in", css[:3000]))
     untouched = webfont in css and "/* --primary: #111; */" in css and f"\n    --primary: {cobalt['light']['primary']};" in css
     results.append(expect(untouched, "a web font address and a commented-out colour in index.css stay whole", css[:900]))
     (project / STYLES).write_text(css.replace(webfont, "").replace("    /* --primary: #111; */\n", ""))
@@ -1495,6 +1715,9 @@ def command_looks(args: argparse.Namespace) -> int:
     results.append(expect(done.returncode == 0, "the project passes its design, format, type and unused-package checks with the new look", done.stdout + done.stderr))
     done = guide_scan(project)
     results.append(expect(done.returncode == 0, "the design guide passes the rendered scan with the new look", done.stdout + done.stderr))
+    reset(project)
+    must(["pnpm", "install", "--frozen-lockfile", "--silent"], project / "frontend")
+    results += shown_look(project, {"Cobalt": cobalt, "Forest": forest}, tinted(project, 30))
     reset(project)
     must(["pnpm", "install", "--frozen-lockfile", "--silent"], project / "frontend")
     print(f"\n{sum(results)} of {len(results)} behaviours of make looks confirmed")
