@@ -247,7 +247,7 @@ def builtin_checks() -> list[Check]:
             "frontend-build",
             full,
             FRONTEND,
-            script("bundle"),
+            script("bundle" if BASELINE.is_file() else "build"),
             "Fix the build error.",
             after=("frontend-types",),
         ),

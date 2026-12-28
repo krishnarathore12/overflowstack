@@ -2052,8 +2052,8 @@ def command_baseline(args: argparse.Namespace) -> int:
         done = ratchet(RATCHET_STRICT="1")
         record(done.returncode != 0 and "a first baseline.json" in done.stdout, "on a pull request, a first baseline needs a person", done)
         commit("baseline")
-        done = check(*CHECKS_WITH_BASELINE, "frontend-build")
-        record(done.returncode == 0, "with it, the ten checks pass, and so does the build", done)
+        done = check(*CHECKS_WITH_BASELINE, "frontend-build", "browser-tests")
+        record(done.returncode == 0, "with it, the ten checks pass, and so do the build and the browser tests", done)
 
         python, screen_file, types = (project / path for path in ("backend/app/core/old.py", "frontend/src/features/notes/components/old-screen.tsx", "frontend/src/lib/old.ts"))
         python.write_text(OLD_PYTHON + "\n\ndef worse(value):\n    # again\n    return value\n")
