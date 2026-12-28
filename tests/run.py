@@ -1411,6 +1411,20 @@ test('a table fits the page', async ({ page }) => {
   expect(width.scrollWidth).toBe(width.clientWidth)
   await expectCleanDesign(page)
 })
+
+test('a form field and a card are as wide as a line of text', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/design')
+  const row = page.getByText('Call the plumber about the kitchen sink')
+  const field = page.locator('[data-slot=field]').first()
+  await expect(field).toBeVisible()
+  const wide = (await row.boundingBox())?.width ?? 0
+  expect(wide).toBeGreaterThan(500)
+  expect(wide).toBeLessThan(800)
+  expect((await field.boundingBox())?.width).toBeCloseTo(wide, 0)
+  const card = page.locator('[data-slot=card]').first()
+  expect((await card.boundingBox())?.width).toBeCloseTo(wide, 0)
+})
 """
 
 
@@ -1453,7 +1467,7 @@ def command_design(args: argparse.Namespace) -> int:
     create(NOTES_PAGE, TABLE_PAGE)(project)
     create("frontend/e2e/table.spec.ts", TABLE_SPEC)(project)
     done = guide_scan(project, "e2e/table.spec.ts")
-    results.append(expect(done.returncode == 0, "a table with six columns fits a new project without widening the page", done.stdout + done.stderr))
+    results.append(expect(done.returncode == 0, "a table with six columns fits a new project without widening the page, and a form field and a card are as wide as a line of text", done.stdout + done.stderr))
     reset(project)
 
     replace(STYLES, *CREAM)(project)
@@ -1542,7 +1556,7 @@ const look = (page) =>
   })
 const focus = (page) => page.evaluate(() => window.dispatchEvent(new Event('focus')))
 const send = (body, type = 'application/json', method = 'POST') =>
-  fetch(`${address}@looks/shown`, { method, headers: { 'Content-Type': type }, body }).then(({ status }) => status)
+  fetch(`${address}@looks/shown`, { method, headers: { 'Content-Type': type, Connection: 'close' }, body }).then(({ status }) => status)
 
 const first = await open()
 seen.atFirst = await savedAs('Cobalt')
