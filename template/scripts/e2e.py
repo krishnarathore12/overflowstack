@@ -98,7 +98,8 @@ def after_a_freeze(frozen: list[Test], unfinished: list[Test], env: dict[str, st
 
 def browser_tests(env: dict[str, str]) -> int:
     REPORT.unlink(missing_ok=True)
-    code = run(["pnpm", "--silent", "e2e", *sys.argv[1:]], FRONTEND, env)
+    tests = "e2e-bundle" if (ROOT / "baseline.json").is_file() else "e2e"
+    code = run(["pnpm", "--silent", tests, *sys.argv[1:]], FRONTEND, env)
     if code == 0:
         return 0
     report = read_report(REPORT)

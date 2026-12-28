@@ -1,6 +1,6 @@
 _subdirectory: template
 _preserve_symlinks: true
-_min_copier_version: "9.4.0"
+_min_copier_version: "9.6.0"
 _answers_file: .copier-answers.yml
 
 _exclude:
@@ -29,6 +29,12 @@ _exclude:
   - .DS_Store
   - .env
   - .provisional-openapi.json
+  - "{% if _copier_operation == 'update' %}backend/app{% endif %}"
+  - "{% if _copier_operation == 'update' %}backend/tests{% endif %}"
+  - "{% if _copier_operation == 'update' %}backend/migrations{% endif %}"
+  - "{% if _copier_operation == 'update' %}frontend/src{% endif %}"
+  - "{% if _copier_operation == 'update' %}frontend/e2e{% endif %}"
+  - "{% if _copier_operation == 'update' %}frontend/public{% endif %}"
 
 _skip_if_exists:
   - Makefile
@@ -37,6 +43,7 @@ _skip_if_exists:
   - .env.example
   - compose.yml
   - verify.project.json
+  - baseline.json
   - design/**
   - backend/uv.lock
   - backend/app/**
@@ -67,7 +74,7 @@ _message_after_copy: |
 
 _message_after_update: |
   Template updated. Run `make relock` if dependencies changed, then `make verify`.
-  Your browser tests are your own files, so to also test what opens in the design guide, copy frontend/e2e/design.spec.ts from a new project.
+  Your app's own files were not changed. `make template-news` lists what is new for them, such as screens, tests and backend code.
   New rules apply at once, so old code may need fixing; `make check` lists every check.
   On GitHub, run `bash scripts/github_ruleset.sh` once more, so that merging also needs the diff-check job.
 

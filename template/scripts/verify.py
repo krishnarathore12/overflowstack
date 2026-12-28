@@ -19,6 +19,19 @@ STATE = ROOT / ".verify"
 PASSES = STATE / "passes.json"
 REMEMBERED_PASSES = 30
 CLOCK = STATE / "clock.json"
+BASELINE = ROOT / "baseline.json"
+WITH_BASELINE = {
+    "structure",
+    "no-comments-python",
+    "no-comments-typescript",
+    "backend-lint",
+    "backend-types",
+    "backend-unused-packages",
+    "frontend-lint",
+    "frontend-design",
+    "frontend-types",
+    "frontend-unused",
+}
 BACKEND = ROOT / "backend"
 FRONTEND = ROOT / "frontend"
 PY = [sys.executable]
@@ -234,7 +247,7 @@ def builtin_checks() -> list[Check]:
             "frontend-build",
             full,
             FRONTEND,
-            script("build"),
+            script("bundle" if BASELINE.is_file() else "build"),
             "Fix the build error.",
             after=("frontend-types",),
         ),
@@ -252,7 +265,15 @@ def builtin_checks() -> list[Check]:
             tell=FROZE,
         ),
     ]
-    return [replace(check, inputs=INPUTS.get(check.name, ())) for check in checks]
+    checks = [replace(check, inputs=INPUTS.get(check.name, ())) for check in checks]
+    return [against_baseline(check) for check in checks] if BASELINE.is_file() else checks
+
+
+def against_baseline(check: Check) -> Check:
+    if check.name not in WITH_BASELINE:
+        return check
+    inputs = (*check.inputs, BASELINE.name) if check.inputs else ()
+    return replace(check, cwd=ROOT, command=[*PY, "scripts/baseline.py", "check", check.name], inputs=inputs)
 
 
 def project_checks() -> list[Check]:

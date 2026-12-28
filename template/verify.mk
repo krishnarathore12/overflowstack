@@ -10,7 +10,7 @@ FRONTEND := cd frontend && pnpm --silent
 
 export API_PORT WEB_PORT
 
-.PHONY: help setup doctor verify-fast verify check fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature remove-notes component looks design-approved canvas screen screen-approved format relock secrets
+.PHONY: help setup doctor verify-fast verify check baseline debt pictures fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature remove-notes component looks design-approved canvas screen screen-approved format relock template-news secrets
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -29,6 +29,15 @@ verify: ## Every check, including database, API fuzzing and browser tests
 
 check: ## Run one check by name: make check name=backend-lint
 	@$(PY) scripts/verify.py $(if $(name),full --only "$(name)",list)
+
+baseline: ## Allow the problems this project already has, and lower the count after you fix some. update=1 after a template update
+	@$(PY) scripts/baseline.py write $(if $(update),--update)
+
+debt: ## The old problems that are left, by area: make debt name=leads
+	@$(PY) scripts/baseline.py debt $(if $(name),--name "$(name)")
+
+pictures: db-up ## Pictures of a feature from its browser test, to compare a refactor: make pictures name=leads save=before, later save=after
+	@$(PY) scripts/pictures.py "$(name)" "$(save)"
 
 fingerprint:
 	@$(PY) scripts/verify.py fingerprint
@@ -97,6 +106,9 @@ format: ## Format every file
 relock: ## Rebuild both lockfiles after a dependency change
 	@cd backend && uv lock
 	@cd frontend && pnpm install --lockfile-only
+
+template-news: ## After `copier update`: what is new in the template for files that are yours. from=<version> compares with an older one
+	@$(PY) scripts/template_news.py $(if $(from),--from "$(from)")
 
 secrets: ## Scan for committed credentials
 	@bash scripts/secrets.sh

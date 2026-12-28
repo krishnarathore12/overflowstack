@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from harness import REPO, copier_copy, generate, hook, make_stub, must, reset, run, script
 
@@ -299,6 +300,7 @@ DESIGN_SYSTEM_CANARIES = [
 ]
 
 SHARED_CANARIES = [
+    Canary("stylesheet beside a screen", "frontend-design", create(NOTES_FRONTEND / "components/notes.css", ".row { color: red; }\n"), "styled outside the design system"),
     Canary("made-up data left behind a screen", "no-sample-data", create(NOTES_FRONTEND / "sample.ts", "export const notes = []\n"), "still feeds made-up data"),
     Canary(
         "button in the guide that says it opens something and does not",
@@ -643,7 +645,7 @@ def project_path(args: argparse.Namespace) -> Path:
 
 def command_generate(args: argparse.Namespace) -> int:
     project = generate(project_path(args))
-    for name in ("add-check", "build-feature", "design-system", "design-taste", "product-ux", "review-ui"):
+    for name in ("add-check", "build-feature", "design-system", "design-taste", "product-ux", "refactor", "review-ui"):
         codex = project / ".agents" / "skills" / name / "SKILL.md"
         claude = project / ".claude" / "skills" / name / "SKILL.md"
         if not codex.is_file() or not codex.samefile(claude):
@@ -1982,18 +1984,380 @@ def command_cache(args: argparse.Namespace) -> int:
     return 0 if all(results) else 1
 
 
+OLD_PYTHON = "import os\n\nimport starlette\n\n\ndef old(value):\n    # why\n    return starlette, value\n"
+OLD_TYPESCRIPT = "export function old(value) {\n  // why\n  return value == 1\n}\n"
+OLD_SCREEN = "export function OldScreen() {\n  return <p className=\"text-red-500\">Old</p>\n}\n"
+WORSE_SCREEN = OLD_SCREEN + "\nexport function WorseScreen() {\n  return <p className=\"text-red-500\">Worse</p>\n}\n"
+OLD_STYLES = ".old-row {\n  color: red;\n}\n"
+OLD_PLACES = {
+    "backend/app/core/old.py": OLD_PYTHON,
+    "backend/app/helpers.py": "VALUE = 1\n",
+    "frontend/src/lib/old.ts": OLD_TYPESCRIPT,
+    "frontend/src/features/notes/components/old-screen.tsx": OLD_SCREEN,
+    "frontend/src/features/notes/components/old.css": OLD_STYLES,
+}
+CHECKS_WITH_BASELINE = (
+    "structure",
+    "no-comments-python",
+    "no-comments-typescript",
+    "backend-lint",
+    "backend-types",
+    "backend-unused-packages",
+    "frontend-lint",
+    "frontend-design",
+    "frontend-types",
+    "frontend-unused",
+)
+
+
+def command_baseline(args: argparse.Namespace) -> int:
+    project = project_path(args)
+    reset(project)
+    started_at = must(["git", "rev-parse", "HEAD"], project).strip()
+    file = project / "baseline.json"
+    results = []
+
+    def check(*names: str) -> subprocess.CompletedProcess[str]:
+        return run(["make", "check", f"name={','.join(names)}"], project)
+
+    def make(*words: str) -> subprocess.CompletedProcess[str]:
+        return run(["make", *words], project)
+
+    def record(condition: bool, label: str, done: subprocess.CompletedProcess[str] | None = None) -> None:
+        results.append(expect(condition, label, done.stdout + done.stderr if done else ""))
+
+    def commit(message: str) -> None:
+        must(["git", "add", "-A"], project)
+        must(["git", "commit", "-q", "--no-verify", "-m", message], project)
+
+    def ratchet(**extra: str) -> subprocess.CompletedProcess[str]:
+        return run(script(project, "ratchet"), project, extra)
+
+    try:
+        done = make("baseline")
+        record(done.returncode == 0 and not file.exists(), "a clean project gets no baseline", done)
+
+        for path, text in OLD_PLACES.items():
+            create(path, text)(project)
+        commit("a project with old problems")
+        done = check(*CHECKS_WITH_BASELINE)
+        failed = {name for name in CHECKS_WITH_BASELINE if f"FAIL   {name} " in done.stdout}
+        record(failed == set(CHECKS_WITH_BASELINE), "without a baseline, each of the ten checks fails on an old problem", done)
+
+        done = make("baseline")
+        held = set(json.loads(file.read_text())["checks"]) if file.is_file() else set()
+        record(done.returncode == 0 and held == set(CHECKS_WITH_BASELINE), "make baseline counts old problems for all ten checks", done)
+        done = ratchet()
+        record(done.returncode == 0 and "a first baseline.json" in done.stdout, "a first baseline is listed for a person", done)
+        done = ratchet(RATCHET_STRICT="1")
+        record(done.returncode != 0 and "a first baseline.json" in done.stdout, "on a pull request, a first baseline needs a person", done)
+        commit("baseline")
+        done = check(*CHECKS_WITH_BASELINE, "frontend-build", "browser-tests")
+        record(done.returncode == 0, "with it, the ten checks pass, and so do the build and the browser tests", done)
+
+        python, screen_file, types = (project / path for path in ("backend/app/core/old.py", "frontend/src/features/notes/components/old-screen.tsx", "frontend/src/lib/old.ts"))
+        python.write_text(OLD_PYTHON + "\n\ndef worse(value):\n    # again\n    return value\n")
+        screen_file.write_text(WORSE_SCREEN)
+        types.write_text(OLD_TYPESCRIPT + "\nexport function worse(other) {\n  return other\n}\n")
+        worse = ("no-comments-python", "backend-lint", "backend-types", "frontend-design", "frontend-types")
+        done = check(*worse)
+        record(all(f"FAIL   {name} " in done.stdout for name in worse) and "allows 1" in done.stdout, "one more problem in the same file fails", done)
+        done = make("baseline")
+        record(done.returncode != 0 and "got worse" in done.stdout and not run(["git", "diff", "--name-only", "--", "baseline.json"], project).stdout, "make baseline refuses to raise a count", done)
+        reset(project)
+
+        create("backend/app/core/fresh.py", "import os\n")(project)
+        create("frontend/src/features/notes/components/fresh.css", OLD_STYLES)(project)
+        done = check("backend-lint", "frontend-design")
+        record("FAIL   backend-lint " in done.stdout and "FAIL   frontend-design " in done.stdout and "allows 0" in done.stdout, "the first problem in a new file fails", done)
+        reset(project)
+
+        python.write_text(OLD_PYTHON.replace("    # why\n", ""))
+        done = make("baseline")
+        lowered = "no-comments-python" not in json.loads(file.read_text())["checks"]
+        python.write_text(OLD_PYTHON)
+        again = check("no-comments-python")
+        record(done.returncode == 0 and lowered and again.returncode != 0, "a problem that was fixed cannot come back", again)
+        reset(project)
+
+        text = file.read_text()
+        file.write_text(text.replace('"comment": 1', '"comment": 2', 1))
+        done = ratchet()
+        record(done.returncode != 0 and "allows more than on the base branch" in done.stdout, "raising a count by hand fails the diff check", done)
+        file.write_text("{}\n")
+        done = check("backend-lint")
+        record(done.returncode != 0 and "cannot be read" in done.stdout, "a damaged baseline fails", done)
+        reset(project)
+
+        must(["git", "switch", "-q", "-c", "moving"], project)
+        moved = project / "backend/app/core/older.py"
+        python.rename(moved)
+        done = check("backend-lint")
+        record(done.returncode != 0 and "run `make baseline`" in done.stdout, "a renamed file fails, and the message says what to run", done)
+        done = make("baseline")
+        after = check("backend-lint", "ratchet")
+        record(done.returncode == 0 and after.returncode == 0 and "older.py" in file.read_text() and "core/old.py" not in file.read_text(), "after make baseline, its count has moved with it", after)
+        reset(project)
+
+        health, inside, outside = (project / path for path in ("backend/tests/test_health.py", "backend/app/core/tests/test_health.py", "docs/test_health.py"))
+        for target in (inside, outside):
+            target.parent.mkdir(parents=True, exist_ok=True)
+        health.rename(inside)
+        done = ratchet()
+        record(done.returncode == 0, "a test that only moved is not a deleted test", done)
+        weaker = inside.read_text()
+        inside.write_text(re.sub(r"^    assert .*\n(?=    assert)", "", weaker, count=1, flags=re.MULTILINE))
+        done = ratchet()
+        record("tests that check less than before" in done.stdout, "a moved test that checks less is listed", done)
+        inside.rename(outside)
+        done = ratchet()
+        record(done.returncode != 0 and "test file deleted" in done.stdout, "a test moved to where it never runs is still a deleted test", done)
+        reset(project)
+        must(["git", "switch", "-q", "main"], project)
+
+        create("backend/app/core/broken.py", "def broken(:\n")(project)
+        done = check("backend-lint", "backend-types")
+        wrote = make("baseline")
+        record("FAIL   backend-lint " in done.stdout and "FAIL   backend-types " in done.stdout and wrote.returncode != 0, "a tool that cannot finish fails the check, and nothing is counted", wrote)
+        reset(project)
+        create("app.json", '{"name": "x", "design": "maybe"}\n')(project)
+        create("frontend/src/lib/conflict.ts", "<<<<<<< before updating\n")(project)
+        done = check("structure")
+        wrote = make("baseline")
+        record(done.returncode != 0 and wrote.returncode != 0, "a baseline cannot hold a merge conflict or a broken design setting", wrote)
+        reset(project)
+
+        def edit(path: Path) -> subprocess.CompletedProcess[str]:
+            return hook(project, "post-edit.sh", {"tool_input": {"file_path": str(path)}})
+
+        done = edit(python)
+        python.write_text(python.read_text() + "\n\n# another\n")
+        after = edit(python)
+        record(done.returncode == 0 and after.returncode == 2 and "Comments" in after.stderr, "the edit hook allows the old problems in a Python file and reports a new one", after)
+        done = edit(screen_file)
+        screen_file.write_text(WORSE_SCREEN)
+        after = edit(screen_file)
+        record(done.returncode == 0 and after.returncode == 2 and "Design problems" in after.stderr, "the same for a screen", after)
+        styles = project / "frontend/src/features/notes/components/old.css"
+        done = edit(styles)
+        styles.write_text(OLD_STYLES * 2)
+        after = edit(styles)
+        record(done.returncode == 0 and after.returncode == 2, "the same for a stylesheet", after)
+        reset(project)
+
+        done = make("verify-fast")
+        file.write_text(file.read_text().replace('"F401": 1', '"F401": 0', 1))
+        after = make("verify-fast")
+        record(done.returncode == 0 and "FAIL   backend-lint " in after.stdout, "the quick checks pass, and notice a lower count after a skipped run", after)
+        reset(project)
+
+        answers = project / ".copier-answers.yml"
+        python.write_text(OLD_PYTHON + "\n\n# another\n")
+        done = make("baseline", "update=1")
+        record(done.returncode != 0 and "no new rules have arrived" in done.stdout, "update=1 is refused while the template is the same", done)
+        answers.write_text(re.sub(r"^_commit:.*$", "_commit: v9.9.9", answers.read_text(), flags=re.MULTILINE))
+        done = make("baseline", "update=1")
+        listed = ratchet()
+        strict = ratchet(RATCHET_STRICT="1")
+        record(done.returncode == 0 and listed.returncode == 0 and strict.returncode != 0 and "came from its new rules" not in strict.stdout, "after a template update it is accepted, and a person has to agree", strict)
+        reset(project)
+
+        done = make("debt")
+        one = make("debt", "name=notes")
+        record("notes" in done.stdout and "old problem" in done.stdout and "old-screen.tsx" in one.stdout, "make debt lists what is left, by area and by file", done)
+        done = run(script(project, "doctor"), project)
+        record("baseline.json allows" in done.stdout, "make doctor says how many are left", done)
+
+        for path in OLD_PLACES:
+            (project / path).unlink()
+        done = make("baseline")
+        record(done.returncode == 0 and not file.exists(), "when everything is fixed, the baseline goes away", done)
+    finally:
+        must(["git", "switch", "-q", "main"], project)
+        must(["git", "reset", "-q", "--hard", started_at], project)
+        reset(project)
+        run(["git", "branch", "-q", "-D", "moving"], project)
+    print(f"\n{sum(results)} of {len(results)} baseline behaviours confirmed")
+    return 0 if all(results) else 1
+
+
+def edit_json(path: Path, change: Callable[[Any], None]) -> None:
+    document = json.loads(path.read_text())
+    change(document)
+    path.write_text(json.dumps(document, indent=2) + "\n")
+
+
+def command_refactor(args: argparse.Namespace) -> int:
+    project = project_path(args)
+    reset(project)
+    started_at = must(["git", "rev-parse", "HEAD"], project).strip()
+    results = []
+    spec, service = project / NOTES_E2E, project / SERVICE
+    api_test = project / NOTES_BACKEND / "tests/test_api.py"
+    contract = project / "backend/openapi.json"
+    before = project / "design/notes/before"
+
+    def record(condition: bool, label: str, done: subprocess.CompletedProcess[str] | None = None) -> None:
+        results.append(expect(condition, label, done.stdout + done.stderr if done else ""))
+
+    def commit(message: str) -> None:
+        must(["git", "add", "-A"], project)
+        must(["git", "commit", "-q", "--no-verify", "-m", message], project)
+
+    def ratchet(**extra: str) -> subprocess.CompletedProcess[str]:
+        return run(script(project, "ratchet"), project, {"GITHUB_HEAD_REF": "", **extra})
+
+    def allowed(label: str) -> None:
+        done = ratchet()
+        record(done.returncode == 0, label, done)
+        reset(project)
+
+    def refused(why: str, label: str) -> None:
+        done = ratchet()
+        record(done.returncode != 0 and "on a refactor/ branch" in done.stdout and why in done.stdout, label, done)
+        reset(project)
+
+    def pictures(save: str, name: str = "notes") -> subprocess.CompletedProcess[str]:
+        return run(["make", "pictures", f"name={name}", f"save={save}"], project)
+
+    def read_note(document: Any) -> Any:
+        return document["components"]["schemas"]["NoteRead"]
+
+    def create_note(document: Any) -> Any:
+        return document["components"]["schemas"]["NoteCreate"]
+
+    try:
+        spec.write_text(spec.read_text().replace("expectCleanDesign", "keepPicture"))
+        commit("record what notes does")
+        if not args.quick:
+            done = pictures("before", "nothing")
+            record(done.returncode != 0 and "There are:" in done.stdout, "make pictures names the browser tests there are", done)
+            done = pictures("after")
+            record(done.returncode != 0 and "no pictures from before" in done.stdout, "save=after needs pictures from before", done)
+            done = pictures("before")
+            taken = {path.name: path.read_bytes() for path in before.glob("*.png")}
+            record(done.returncode == 0 and any("-1280" in name for name in taken) and any("-390" in name for name in taken), "save=before keeps pictures at both widths", done)
+            commit("pictures")
+            done = pictures("before")
+            record(done.returncode == 0 and not run(["git", "status", "--porcelain"], project).stdout, "taking them again gives the same pictures", done)
+        else:
+            create("design/notes/before/list--screen-1280.png", "a picture")(project)
+            commit("pictures")
+
+        must(["git", "switch", "-q", "-c", "refactor/notes"], project)
+        service.write_text(service.read_text().replace("def list_notes(", "def helper() -> int:\n    return 1\n\n\ndef list_notes(", 1))
+        spec.write_text(spec.read_text().replace("keepPicture", "expectCleanDesign") + "\ntest('something new', async ({ page }) => {\n  await page.goto('/notes')\n  await expect(page.getByRole('main')).toBeVisible()\n})\n")
+        edit_json(contract, lambda document: read_note(document)["properties"].update(pinned={"type": "boolean"}))
+        allowed("changed code, a new test, a new field and expectCleanDesign for keepPicture are fine")
+
+        folder = project / "backend/app/features/notes/tests/api"
+        folder.mkdir()
+        api_test.rename(folder / "test_api.py")
+        moved = folder / "test_api.py"
+        moved.write_text("from app.core.base import Base as Base\n" + moved.read_text())
+        allowed("an API test may move and change its imports")
+
+        spec.write_text(spec.read_text().replace("'No notes yet.'", "'Nothing here.'"))
+        refused("notes.spec.ts was edited", "a changed browser test is refused")
+        text = spec.read_text()
+        spec.write_text(text.replace("  await expect(page.getByLabel('Title')).toHaveValue('')\n", "", 1))
+        refused("notes.spec.ts was edited", "a browser test that checks less is refused")
+        spec.write_text(spec.read_text().replace("  await page.goto('/notes')\n", "  await page.goto('/notes')\n  await page.reload()\n", 1))
+        refused("notes.spec.ts was edited", "a step added inside a browser test is refused")
+        api_test.write_text(api_test.read_text().replace("201", "200", 1))
+        refused("test_api.py was edited", "a changed API test is refused")
+
+        edit_json(contract, lambda document: read_note(document)["properties"].pop("created_at"))
+        refused("created_at is gone", "a field that left the API is refused")
+        edit_json(contract, lambda document: read_note(document)["properties"]["id"].update(type="string"))
+        refused(".id was", "a field of another type is refused")
+        edit_json(contract, lambda document: document["paths"].pop("/api/notes"))
+        refused("GET /api/notes is gone", "an address that left the API is refused")
+        edit_json(contract, lambda document: (create_note(document)["properties"].update(owner={"type": "string"}), create_note(document)["required"].append("owner")))
+        refused(".owner is now needed", "a new field that callers must send is refused")
+        edit_json(contract, lambda document: create_note(document)["properties"].update(owner={"type": "string"}))
+        allowed("a new field that callers may leave out is fine")
+        edit_json(contract, lambda document: document["components"]["schemas"].update(Renamed=document["components"]["schemas"].pop("NoteRead")))
+        contract.write_text(contract.read_text().replace("schemas/NoteRead", "schemas/Renamed"))
+        allowed("a type in the API may get another name")
+
+        create("backend/migrations/versions/20990101_0000_aaaaaaaaaaaa_more.py", "def upgrade() -> None:\n    pass\n")(project)
+        refused("changes the database", "a migration is refused")
+        next(before.glob("*.png")).write_bytes(b"other")
+        refused("how the page looked before", "a changed picture from before is refused")
+
+        spec.write_text(spec.read_text().replace("'No notes yet.'", "'Nothing here.'"))
+        must(["git", "switch", "-q", "-c", "copy-change"], project)
+        done = ratchet()
+        elsewhere = ratchet(GITHUB_HEAD_REF="refactor/notes")
+        record(done.returncode == 0 and elsewhere.returncode != 0, "other branches may edit tests, and on GitHub the pull request's branch counts", done)
+        reset(project)
+        must(["git", "switch", "-q", "refactor/notes"], project)
+
+        if not args.quick:
+            done = pictures("before")
+            record(done.returncode != 0 and "before the refactor" in done.stdout, "save=before is refused on a refactor/ branch", done)
+            empty = project / NOTES_EMPTY
+            empty.write_text(empty.read_text().replace("No notes yet.", "Nothing here."))
+            done = pictures("after")
+            record(done.returncode != 0 and "No picture was saved" in done.stdout and not (project / "design/notes/after").exists(), "nothing is saved when the browser test fails", done)
+            reset(project)
+            header = project / PAGE_HEADER
+            header.write_text(header.read_text().replace("<h1", '<h1 className="text-destructive"', 1))
+            done = pictures("after")
+            page = project / "design/notes/compare.html"
+            compared = page.read_text() if page.is_file() else ""
+            names = [path.name for path in before.glob("*.png")]
+            record(done.returncode == 0 and len(names) > 1 and all(f'src="{side}/{name}"' in compared for name in names for side in ("before", "after")) and "<h2>The empty list looks right, 1280 pixels wide</h2>" in compared, "save=after puts every changed picture beside the one from before", done)
+            reset(project)
+            done = pictures("after")
+            record(done.returncode == 0 and "0 of " in done.stdout, "without a change in the page, no picture differs", done)
+    finally:
+        reset(project)
+        must(["git", "switch", "-q", "main"], project)
+        must(["git", "reset", "-q", "--hard", started_at], project)
+        for branch in ("refactor/notes", "copy-change"):
+            run(["git", "branch", "-q", "-D", branch], project)
+    print(f"\n{sum(results)} of {len(results)} refactor behaviours confirmed")
+    return 0 if all(results) else 1
+
+
+def copy_template(target: Path) -> None:
+    excluded = ["node_modules", ".venv", "__pycache__", ".verify", "dist", ".git", "*.tsbuildinfo", ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage", "test-results"]
+    must(["rsync", "-a", "--delete", *[f"--exclude={name}" for name in excluded], f"{REPO}/", f"{target}/"], REPO)
+
+
+def before_app_files_were_safe(template: Path) -> None:
+    questions = template / "copier.yml"
+    asked = re.sub(r"^backend:\n(?:[ \t]+.*\n)+", "", questions.read_text(), flags=re.MULTILINE)
+    questions.write_text("".join(line for line in asked.splitlines(keepends=True) if "_copier_operation" not in line))
+    shutil.rmtree(template / SAMPLE)
+
+
+def release(template: Path, version: str) -> None:
+    must(["git", "add", "-A"], template)
+    must(["git", "commit", "-q", "--allow-empty", "-m", version], template)
+    must(["git", "tag", version], template)
+
+
+def update_from_template(project: Path) -> subprocess.CompletedProcess[str]:
+    done = run(["uvx", "copier", "update", "--defaults"], project)
+    must(["git", "add", "-A"], project)
+    must(["git", "commit", "-q", "--no-verify", "--allow-empty", "-m", "updated"], project)
+    return done
+
+
 def command_update(args: argparse.Namespace) -> int:
     results = []
-    stack = PYTHON
     with tempfile.TemporaryDirectory() as scratch:
         template = Path(scratch) / "template-repo"
         project = Path(scratch) / "project"
-        excluded = ["node_modules", ".venv", "__pycache__", ".verify", "dist", ".git", "*.tsbuildinfo", ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage", "test-results"]
-        must(["rsync", "-a", *[f"--exclude={name}" for name in excluded], f"{REPO}/", f"{template}/"], REPO)
+        copy_template(template)
+        before_app_files_were_safe(template)
+        source = template / "template" / "frontend" / "src"
+        (source / "lib" / "leaving.ts").write_text("export const leaving = 1\n")
         must(["git", "init", "-q", "-b", "main"], template)
-        must(["git", "add", "-A"], template)
-        must(["git", "commit", "-q", "-m", "first release"], template)
-        must(["git", "tag", "v0.1.0"], template)
+        release(template, "v0.1.0")
 
         copier_copy(template, project, name="Update Probe")
         must(["git", "init", "-q", "-b", "main"], project)
@@ -2004,31 +2368,66 @@ def command_update(args: argparse.Namespace) -> int:
 
         makefile = project / "Makefile"
         makefile.write_text(makefile.read_text() + "\nhello: ## A project-owned command\n\t@echo hello\n")
-        service = project / stack.service
-        service.write_text(service.read_text() + "\nPROJECT_CHANGE\n")
-        must(["git", "commit", "-qa", "--no-verify", "-m", "project changes"], project)
+        entry = Path("backend/app/main.py")
+        mine = project / entry
+        mine.write_text(mine.read_text() + "\nPROJECT_CHANGE\n")
+        leaving = project / "frontend/src/lib/leaving.ts"
+        leaving.write_text(leaving.read_text() + "export const mine = 2\n")
+        for folder in (NOTES_BACKEND, NOTES_FRONTEND):
+            shutil.rmtree(project / folder)
+        for file in ("frontend/src/routes/notes.tsx", NOTES_E2E):
+            (project / file).unlink()
+        must(["git", "add", "-A"], project)
+        must(["git", "commit", "-q", "--no-verify", "-m", "project changes"], project)
 
+        copy_template(template)
         owned = template / "template/verify.mk"
         owned.write_text(owned.read_text() + "\nnew-in-v2: ## Added by the template\n\t@echo new\n")
-        sample = template / "template" / stack.service
-        sample.write_text(sample.read_text() + "\nTEMPLATE_CHANGE\n")
-        copied = template / "template/scripts/sample" / stack.service
+        theirs = template / "template" / entry
+        theirs.write_text(theirs.read_text() + "\nTEMPLATE_CHANGE\n")
+        copied = template / SAMPLE / SERVICE
         copied.write_text(copied.read_text() + "\nBETTER_SAMPLE\n")
-        must(["git", "commit", "-qa", "-m", "second release"], template)
-        must(["git", "tag", "v0.2.0"], template)
+        (source / "lib" / "arriving.ts").write_text("export const arriving = 1\n")
+        (source / "features/notes/components/note-arriving.tsx").write_text("export const arriving = 1\n")
+        release(template, "v0.2.0")
 
-        updated = run(["uvx", "copier", "update", "--defaults"], project)
+        updated = update_from_template(project)
         results.append(expect(updated.returncode == 0, "copier update runs", updated.stdout + updated.stderr))
         results.append(expect("new-in-v2" in (project / "verify.mk").read_text(), "a template-owned file receives the new rule"))
         results.append(expect("hello:" in makefile.read_text(), "the project-owned Makefile keeps its own command"))
-        after = service.read_text()
+        after = mine.read_text() if mine.is_file() else ""
         results.append(expect("PROJECT_CHANGE" in after and "TEMPLATE_CHANGE" not in after, "application code is left alone"))
-        results.append(expect("BETTER_SAMPLE" in (project / "scripts/sample" / stack.service).read_text(), "the sample that make feature copies is improved"))
+        results.append(expect("BETTER_SAMPLE" in (project / "scripts/sample" / SERVICE).read_text(), "the sample that make feature copies is improved"))
         results.append(expect("v0.2.0" in (project / ".copier-answers.yml").read_text(), "the recorded template version moves forward"))
         structure = run(script(project, "structure"), project)
         results.append(expect("merge conflict marker" not in structure.stdout, "no merge conflict markers after the update", structure.stdout))
         rejects = [str(p) for p in project.rglob("*.rej")]
         results.append(expect(not rejects, "no rejected hunks left behind", "\n".join(rejects)))
+
+        lost = must(["git", "diff", "--name-only", "--diff-filter=D", "HEAD~1", "HEAD", "--", "backend/app", "frontend/src"], project)
+        results.append(expect(not lost, "no app file is deleted, even from before the template asked about the backend", lost))
+        results.append(expect(not (project / NOTES_FRONTEND).exists(), "a sample the project deleted stays deleted"))
+        results.append(expect(leaving.is_file() and "mine" in leaving.read_text(), "a changed app file stays when the template removes it"))
+        results.append(expect(not (project / "frontend/src/lib/arriving.ts").exists(), "a new app file does not appear by itself"))
+
+        news = run(["make", "template-news"], project)
+        said = news.stdout + news.stderr
+        results.append(expect(news.returncode == 0 and "v0.1.0" in said and "v0.2.0" in said, "make template-news names both versions", said))
+        results.append(expect("frontend/src/lib/arriving.ts" in said, "make template-news lists a new app file", said))
+        results.append(expect(str(entry) in said, "make template-news lists an app file the template changed", said))
+        results.append(expect("frontend/src/lib/leaving.ts" in said, "make template-news lists an app file the template removed", said))
+        results.append(expect("notes" not in said, "make template-news is silent about what the project deleted", said))
+        results.append(expect((project / ".verify/template/new/frontend/src/lib/arriving.ts").is_file(), "make template-news keeps the new version to copy from"))
+        results.append(expect(not run(["git", "status", "--porcelain"], project).stdout, "make template-news changes nothing in the project"))
+
+        (source / "lib" / "arriving.ts").write_text("export const arriving = 2\n")
+        release(template, "v0.3.0")
+        again = update_from_template(project)
+        kept = not (project / NOTES_FRONTEND).exists() and leaving.is_file() and not (project / "frontend/src/lib/arriving.ts").exists()
+        results.append(expect(again.returncode == 0 and kept, "the next update leaves the app alone too", again.stdout + again.stderr))
+        news = run(["make", "template-news", "from=v0.1.0"], project)
+        results.append(expect("v0.1.0" in news.stdout and "v0.3.0" in news.stdout, "make template-news from=<version> compares with that version", news.stdout + news.stderr))
+
         answers_file = project / ".copier-answers.yml"
         answers_file.write_text(answers_file.read_text() + "backend: rust\n")
         must(["git", "add", "-A"], project)
@@ -2081,10 +2480,12 @@ def command_isolation(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Self-tests for the overflowstack template.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design), ("looks", command_looks), ("screens", command_screens), ("canvas", command_canvas), ("freezes", command_freezes), ("gates", command_gates), ("features", command_features), ("remove", command_remove)):
+    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design), ("looks", command_looks), ("screens", command_screens), ("canvas", command_canvas), ("freezes", command_freezes), ("gates", command_gates), ("features", command_features), ("remove", command_remove), ("baseline", command_baseline), ("refactor", command_refactor)):
         sub = commands.add_parser(name)
         sub.add_argument("project")
         sub.set_defaults(handler=handler)
+        if name == "refactor":
+            sub.add_argument("--quick", action="store_true", help="Leave out the parts that need a browser and a database.")
         if name == "green":
             sub.add_argument("--target", default="verify")
         if name == "canaries":

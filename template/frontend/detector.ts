@@ -58,11 +58,25 @@ export function detect(targets: string[]): Promise<Finding[]> {
 }
 
 if (import.meta.main) {
-  const findings = await detect(process.argv.slice(2))
-  for (const { antipattern, description, file, line, snippet } of findings) {
+  const given = process.argv.slice(2)
+  const findings = await detect(given.filter((word) => word !== '--json'))
+  if (given.includes('--json')) {
     process.stdout.write(
-      `${relative(frontend, file)}:${line} [${antipattern}] ${snippet}\n  ${description}\n`,
+      JSON.stringify(
+        findings.map(({ antipattern, description, file, line, snippet }) => ({
+          rule: antipattern,
+          path: relative(frontend, file),
+          line,
+          message: `${snippet} ${description}`,
+        })),
+      ),
     )
+  } else {
+    for (const { antipattern, description, file, line, snippet } of findings) {
+      process.stdout.write(
+        `${relative(frontend, file)}:${line} [${antipattern}] ${snippet}\n  ${description}\n`,
+      )
+    }
   }
   process.exitCode = findings.length === 0 ? 0 : 1
 }

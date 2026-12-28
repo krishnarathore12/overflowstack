@@ -8,6 +8,8 @@ import sys
 import tokenize
 from pathlib import Path
 
+from findings import Finding, as_json
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ROOTS = ("backend/app", "backend/tests", "backend/conftest.py", "scripts")
 EXEMPT_PARTS = ("migrations", ".venv", "node_modules", "__pycache__")
@@ -124,6 +126,7 @@ def main() -> int:
         description="Fail on code comments and stray docstrings in hand-written Python."
     )
     parser.add_argument("paths", nargs="*", default=list(DEFAULT_ROOTS))
+    parser.add_argument("--json", action="store_true", help="Print the findings as data.")
     args = parser.parse_args()
     files = python_files(args.paths)
     sources = {path: path.read_text() for path in files}
@@ -131,16 +134,17 @@ def main() -> int:
     scan_for_models = python_files(list(DEFAULT_ROOTS))
     model_trees = [trees[p] if p in trees else ast.parse(p.read_text()) for p in scan_for_models]
     models = model_class_names([*trees.values(), *model_trees])
-    failures = 0
+    findings = []
     for path in files:
-        relative = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
-        for line in comment_findings(sources[path]):
-            print(f"{relative}:{line}: {MESSAGE}")
-            failures += 1
-        for line in string_findings(trees[path], models):
-            print(f"{relative}:{line}: {DOCSTRING_MESSAGE}")
-            failures += 1
-    return 1 if failures else 0
+        relative = str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
+        findings.extend(Finding("comment", relative, MESSAGE, line) for line in comment_findings(sources[path]))
+        findings.extend(Finding("docstring", relative, DOCSTRING_MESSAGE, line) for line in string_findings(trees[path], models))
+    if args.json:
+        print(as_json(findings))
+    else:
+        for finding in findings:
+            print(f"{finding.path}:{finding.line}: {finding.message}")
+    return 1 if findings else 0
 
 
 if __name__ == "__main__":
