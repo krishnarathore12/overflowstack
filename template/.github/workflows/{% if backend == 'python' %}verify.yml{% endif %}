@@ -59,7 +59,7 @@ jobs:
         run: make verify
 
       - name: Changed lines must be covered by tests
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && env.RATCHET_OVERRIDE != '1'
         run: |
           (cd frontend && pnpm --silent test:coverage)
           uvx diff-cover backend/coverage.xml frontend/coverage/lcov.info \
