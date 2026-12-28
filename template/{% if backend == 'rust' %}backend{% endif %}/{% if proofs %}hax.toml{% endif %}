@@ -1,4 +1,0 @@
-[scenario.rules]
-backend = "lean"
-package = "rules"
-output-dir = "proofs"

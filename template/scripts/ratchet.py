@@ -18,7 +18,7 @@ from baseline import parse as parse_baseline
 from checks_in_tests import compare
 from moves import moved_files
 from refactor_rules import refactor_findings
-from sample_files import is_sample, sample_note
+from sample_files import MODELS, SAMPLE_FOLDER, SAMPLE_PLURAL, is_from_the_sample, left_in_the_app
 
 HOME = Path(__file__).resolve().parent.parent
 ROOT = Path(os.environ.get("RATCHET_ROOT") or HOME).resolve()
@@ -106,6 +106,7 @@ CHECKER_CONFIG = (
     "frontend/design-system.ts",
     "frontend/add-component.ts",
     "frontend/looks.ts",
+    "frontend/canvas.ts",
     "frontend/screen-approved.ts",
     "frontend/browser-test.ts",
     "frontend/sgconfig.design.yml",
@@ -332,13 +333,32 @@ def drops_in_upgrade(source: str) -> list[int]:
     )
 
 
-def data_loss_findings(changes: dict[str, str]) -> list[str]:
+def sample_was_removed(base: str) -> bool:
+    ours = HOME / SAMPLE_FOLDER / MODELS
+    return ours.is_file() and before(base, str(MODELS)) == ours.read_text() and not left_in_the_app(ROOT)
+
+
+def tests_to_judge(changes: dict[str, str], *, removed: bool) -> dict[str, str]:
+    return {
+        path: status
+        for path, status in changes.items()
+        if not Path(path).is_relative_to(SAMPLE_FOLDER) and not (removed and is_from_the_sample(path))
+    }
+
+
+def only_drops_the_sample(source: str) -> bool:
+    [upgrade] = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == "upgrade"]
+    steps = [ast.unparse(step) for step in upgrade.body if not (isinstance(step, ast.Expr) and isinstance(step.value, ast.Constant))]
+    return steps == [f"op.drop_table({SAMPLE_PLURAL!r})"]
+
+
+def data_loss_findings(changes: dict[str, str], *, removed: bool) -> list[str]:
     findings = []
     for path, status in changes.items():
         if status != "A" or not path.endswith(".py") or not matches(path, MIGRATIONS):
             continue
         drops = drops_in_upgrade(after(path))
-        if drops:
+        if drops and not (removed and only_drops_the_sample(after(path))):
             findings.append(
                 f"new migration deletes stored data: {path}, line {', '.join(map(str, drops))}. "
                 "If this is a rename, use op.alter_column(..., new_column_name=...) or op.rename_table(...). "
@@ -430,14 +450,13 @@ def baseline_findings(base: str, changes: dict[str, str]) -> tuple[list[str], li
     return [f"{listed}. The number can only go down: fix the code instead"], []
 
 
-def notes(base: str, changes: dict[str, str]) -> list[str]:
+def notes(base: str, changes: dict[str, str], *, removed: bool) -> list[str]:
     listed = []
     edited = sorted(p for p, status in changes.items() if status == "M" and matches(p, TEST_FILES))
     if edited:
         listed.append("existing tests edited, check that they still prove the same thing: " + ", ".join(edited))
-    sample = [p for p in changes if is_sample(p)]
-    if sample:
-        listed.append(sample_note(sample))
+    if removed:
+        listed.append(f"the sample feature was removed, with its table '{SAMPLE_PLURAL}'. Check that nobody keeps real data in that table")
     design = sorted(p for p in changes if matches(p, DESIGN_SYSTEM))
     if design:
         listed.append("design system changed, look at /design in light and dark before merging: " + ", ".join(design))
@@ -474,22 +493,24 @@ def main() -> int:
         print("ratchet: no commits yet, nothing to compare")
         return 0
     changes = changed_files(base)
-    moved = moved_tests(base, changes)
-    empty_tests, weaker_tests = emptied_findings(base, changes, moved)
+    removed = sample_was_removed(base)
+    judged = tests_to_judge(changes, removed=removed)
+    moved = moved_tests(base, judged)
+    empty_tests, weaker_tests = emptied_findings(base, judged, moved)
     raised, to_accept = baseline_findings(base, changes)
     findings = [
         *marker_findings(base, changes),
-        *test_findings(base, changes, moved),
+        *test_findings(base, judged, moved),
         *empty_tests,
         *lint_findings(base, changes),
         *config_findings(base, changes),
         *path_findings(changes),
-        *data_loss_findings(changes),
+        *data_loss_findings(changes, removed=removed),
         *design_findings(base, changes),
         *raised,
         *refactor_findings(branch_name(), changes, moved, lambda path: before(base, path), after),
     ]
-    listed = notes(base, changes)
+    listed = notes(base, changes, removed=removed)
     if weaker_tests:
         listed.append("tests that check less than before: " + ", ".join(weaker_tests))
     checkers = changed_checker_files(base, changes)

@@ -212,7 +212,7 @@ function Controls() {
         A button, an input and a select of the default size share their height,
         corners and text size. A browser test measures them.
       </Hint>
-      <div className="flex gap-2">
+      <div className="flex max-w-prose gap-2">
         <Input aria-label="Side by side input" placeholder="Search" />
         <Button>Save</Button>
         <Button variant="outline">Cancel</Button>
@@ -263,7 +263,7 @@ function Buttons() {
 function Inputs() {
   return (
     <Section title="Input">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid max-w-prose gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-2">
           <Label htmlFor="guide-input">Default</Label>
           <Input id="guide-input" placeholder="Placeholder" />
@@ -288,7 +288,7 @@ function Inputs() {
 function Labels() {
   return (
     <Section title="Label">
-      <div className="flex flex-col gap-2">
+      <div className="flex max-w-prose flex-col gap-2">
         <Label htmlFor="guide-label">A label names a control</Label>
         <Input id="guide-label" />
       </div>

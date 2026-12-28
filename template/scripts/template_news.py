@@ -8,7 +8,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from sample_files import SOURCES, is_sample
+from sample_files import is_from_the_sample, left_in_the_app
 
 ROOT = Path(__file__).resolve().parent.parent
 ANSWERS = ".copier-answers.yml"
@@ -77,7 +77,7 @@ def owned_files(folder: Path) -> dict[str, bytes]:
 
 def compare(old: dict[str, bytes], new: dict[str, bytes]) -> dict[str, list[str]]:
     news: dict[str, list[str]] = {name: [] for name, _ in HEADINGS}
-    has_sample = any((ROOT / source).exists() for source in SOURCES)
+    has_sample = bool(left_in_the_app(ROOT))
     for path in sorted({*old, *new}):
         mine = (ROOT / path).read_bytes() if (ROOT / path).is_file() else None
         if path not in new:
@@ -87,7 +87,7 @@ def compare(old: dict[str, bytes], new: dict[str, bytes]) -> dict[str, list[str]
             continue
         elif mine is not None:
             news["changed"].append(path)
-        elif path not in old and (has_sample or not is_sample(path)):
+        elif path not in old and (has_sample or not is_from_the_sample(path)):
             news["new"].append(path)
     return news
 

@@ -11,23 +11,17 @@ import { expect, test, vi } from 'vitest'
 
 import { ErrorScreen } from '@/components/error-screen'
 import { ApiError } from '@/lib/api/client'
-import { installFakeApi } from '@/test/fake-api'
 import { renderPage } from '@/test/render'
 
 test('an unknown address says so and leads back to the start page', async () => {
-  const user = userEvent.setup()
-  installFakeApi().on('GET', '/api/notes', () =>
-    Response.json({ items: [], pages: 0 }),
-  )
-
-  const router = renderPage('/nowhere')
+  renderPage('/nowhere')
 
   expect(
     await screen.findByRole('heading', { name: 'Page not found' }),
   ).toBeVisible()
-  await user.click(screen.getByRole('link', { name: 'Go to the start page' }))
-  expect(await screen.findByRole('heading', { name: 'Notes' })).toBeVisible()
-  expect(router.state.location.pathname).toBe('/notes')
+  expect(
+    screen.getByRole('link', { name: 'Go to the start page' }),
+  ).toHaveAttribute('href', '/')
 })
 
 test('a page that crashes shows the request ID and can be tried again', async () => {

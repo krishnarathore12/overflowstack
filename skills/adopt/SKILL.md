@@ -28,11 +28,9 @@ The old app keeps working, from two folders named `old`. Its problems are counte
 
 ## 3. Take the sample out
 
-Delete Notes on both sides: `backend/app/features/notes`, its migration, `frontend/src/features/notes`, `frontend/src/routes/notes.tsx` and `frontend/e2e/notes.spec.ts`.
+Delete Notes on both sides: `backend/app/features/notes`, its migration, `frontend/src/features/notes`, `frontend/src/routes/notes.tsx` and `frontend/e2e/notes.spec.ts`. Take its link out of `__root.tsx`. `make remove-notes` does this later in a project's life, but it needs another page to open first.
 
-These tests use Notes as their example: `test_contract.py`, `test_health.py` and `test_request_log.py` in `backend/tests`, `screens.test.tsx`, and `e2e/app.spec.ts`. Point the backend ones at `/api/health` now, and the others at an old page after step 5. Keep what each one proves.
-
-`make feature` copies the sample, so until the project has a feature of its own to copy, new ones are made by hand.
+`make feature` still works: it copies from `scripts/sample/`. If a test of the shell still uses Notes, point it at `/api/health`, or at an old page after step 5. Keep what it proves.
 
 ## 4. Move the backend
 

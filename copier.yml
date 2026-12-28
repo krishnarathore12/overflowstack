@@ -29,28 +29,12 @@ _exclude:
   - .DS_Store
   - .env
   - .provisional-openapi.json
-  - target
-  - .lake
-  - coverage.lcov
-  - "{% if backend == 'rust' %}scripts/*.py{% endif %}"
-  - "{% if backend == 'rust' %}backend/app{% endif %}"
-  - "{% if backend == 'rust' %}backend/tests{% endif %}"
-  - "{% if backend == 'rust' %}backend/migrations/versions{% endif %}"
-  - "{% if backend == 'rust' %}backend/migrations/env.py{% endif %}"
-  - "{% if backend == 'rust' %}backend/migrations/script.py.mako{% endif %}"
-  - "{% if backend == 'rust' %}backend/conftest.py{% endif %}"
-  - "{% if backend == 'rust' %}backend/alembic.ini{% endif %}"
-  - "{% if backend == 'rust' %}backend/pyproject.toml{% endif %}"
-  - "{% if backend == 'rust' %}backend/ruff-base.toml{% endif %}"
-  - "{% if backend == 'rust' %}backend/uv.lock{% endif %}"
-  - "{% if backend == 'rust' %}backend/.python-version{% endif %}"
-  - "{% if backend == 'rust' %}backend/.gitignore{% endif %}"
-  - "{% if _copier_operation == 'update' and backend != 'rust' %}backend/app{% endif %}"
-  - "{% if _copier_operation == 'update' and backend != 'rust' %}backend/tests{% endif %}"
-  - "{% if _copier_operation == 'update' and backend != 'rust' %}backend/migrations{% endif %}"
-  - "{% if _copier_operation == 'update' and backend != 'rust' %}frontend/src{% endif %}"
-  - "{% if _copier_operation == 'update' and backend != 'rust' %}frontend/e2e{% endif %}"
-  - "{% if _copier_operation == 'update' and backend != 'rust' %}frontend/public{% endif %}"
+  - "{% if _copier_operation == 'update' %}backend/app{% endif %}"
+  - "{% if _copier_operation == 'update' %}backend/tests{% endif %}"
+  - "{% if _copier_operation == 'update' %}backend/migrations{% endif %}"
+  - "{% if _copier_operation == 'update' %}frontend/src{% endif %}"
+  - "{% if _copier_operation == 'update' %}frontend/e2e{% endif %}"
+  - "{% if _copier_operation == 'update' %}frontend/public{% endif %}"
 
 _skip_if_exists:
   - Makefile
@@ -66,9 +50,6 @@ _skip_if_exists:
   - backend/tests/**
   - backend/migrations/**
   - backend/openapi.json
-  - backend/Cargo.lock
-  - backend/crates/**
-  - backend/.sqlx/**
   - frontend/pnpm-lock.yaml
   - frontend/.oxlintrc.json
   - frontend/index.html
@@ -93,11 +74,7 @@ _message_after_copy: |
 
 _message_after_update: |
   Template updated. Run `make relock` if dependencies changed, then `make verify`.
-  {% if backend != 'rust' -%}
   Your app's own files were not changed. `make template-news` lists what is new for them, such as screens, tests and backend code.
-  {%- else -%}
-  Your browser tests are your own files, so to also test what opens in the design guide, copy frontend/e2e/design.spec.ts from a new project.
-  {%- endif %}
   New rules apply at once, so old code may need fixing; `make check` lists every check.
   On GitHub, run `bash scripts/github_ruleset.sh` once more, so that merging also needs the diff-check job.
 
@@ -109,17 +86,10 @@ project_name:
 
 backend:
   type: str
-  help: Which language is the backend written in?
-  choices:
-    "Python: FastAPI, SQLAlchemy": python
-    "Rust: Axum, SQLx": rust
+  help: The backend is Python. Rust was removed on 29 December 2026.
   default: python
-
-proofs:
-  type: bool
-  help: Prove the business rules in Lean? Needs about 8 GB of disk space, once for all projects, and a slower first setup.
-  default: false
-  when: "{{ backend == 'rust' }}"
+  when: "{{ backend is defined and backend != 'python' }}"
+  validator: "{% if backend != 'python' %}The Rust backend was removed on 29 December 2026. Commit 2af2b73 of the template is the last one that has it. Leave out -d backend, or use -d backend=python.{% endif %}"
 
 template_repository:
   type: str

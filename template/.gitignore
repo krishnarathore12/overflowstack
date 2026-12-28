@@ -3,9 +3,6 @@
 .verify/
 .logs/
 .DS_Store
-target/
-.lake/
-coverage.lcov
 .claude/skills/fastapi
 design/*.design/
 

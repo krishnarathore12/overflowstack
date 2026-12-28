@@ -1,6 +1,6 @@
 # {{ project_name }}
 
-Started from the [overflowstack](https://github.com/{{ template_repository }}) template: a React and TypeScript frontend, {% if backend == 'rust' %}a Rust backend (Axum, SQLx){% else %}a FastAPI backend{% endif %} and Postgres, with checks a coding agent has to pass before its work counts as done.
+Started from the [overflowstack](https://github.com/{{ template_repository }}) template: a React and TypeScript frontend, a FastAPI backend and Postgres, with checks a coding agent has to pass before its work counts as done.
 
 ## Start
 
@@ -12,7 +12,7 @@ make dev       # API and frontend dev server
 
 `make help` lists every command.
 
-Open Claude Code in this folder, because its hooks run only from here. If a session started somewhere else, type `/cd` and the path of this folder; that needs Claude Code 2.1.345 or later.{% if backend == 'python' %} `make doctor` warns when the hooks have not run in the current session.{% endif %}
+Open Claude Code in this folder, because its hooks run only from here. If a session started somewhere else, type `/cd` and the path of this folder; that needs Claude Code 2.1.345 or later. `make doctor` warns when the hooks have not run in the current session.
 
 Before the first feature, ask the agent for a design system and approve it. `make feature` refuses until you do. See [The design system](#the-design-system).
 
@@ -62,6 +62,7 @@ make design-approved stock=1              # keep the plain shadcn look on purpos
 A new page starts with its purpose, then the real screen with made-up data. You approve that before the agent builds the database and API.
 
 ```bash
+make canvas name=refunds            # a design to draw layouts in, in Sutra, with this project's styles and components
 make screen name=refunds            # pictures of the screen with data, empty and failed, on a desktop and a phone
 make screen-approved name=refunds   # you approved it: keep those pictures in design/refunds/, beside the brief
 ```
@@ -79,46 +80,24 @@ The made-up data is in the feature's `sample.ts`. `make verify` fails until the 
 | Pull request | `make verify`, changed-line coverage, and the diff check from `main`'s own copy |
 
 - `make verify-fast` needs no database: structure, no-comments, the diff check against `main`, lint, design, types, unit tests, the API contract and the route tree.
-- `make verify` adds database tests, migration tests, {% if backend == 'rust' %}a check of every SQL query against the schema, {% endif %}API fuzzing, unused-code checks, the production build and browser tests, which also scan the rendered design.
+- `make verify` adds database tests, migration tests, API fuzzing, unused-code checks, the production build and browser tests, which also scan the rendered design.
 - On a pull request, any change to a check fails the `diff-check` job. Read it, then add the `ratchet-override` label to accept it. The label stays on for later pushes, so read those too.
 - `make check name=<check>` runs one check. `make check` lists them.
 - Each run records its result in `.verify/last.json`.
-{% if backend == 'python' %}- If the browser itself freezes, while it takes a picture or while it closes, `make verify` runs only those tests once more, in a new browser, and says so: "The browser froze in 2 tests, and they passed the second time". If anything else failed too, nothing is run again. The first try stays in `frontend/test-results/froze/` until the next run.
-{% endif %}- Checks run side by side. `VERIFY_JOBS=1 make verify` runs them one at a time, which is easier to read when debugging.
-- `make verify-fast` does not rerun a check whose files are the same as the last time it passed, and says so. `VERIFY_NO_CACHE=1 make verify-fast` runs them all. `make verify`, `make check` and CI always run everything{% if proofs %}, except that `make verify` does not prove unchanged rules again; CI does{% endif %}.
+- If the browser itself freezes, while it takes a picture or while it closes, `make verify` runs only those tests once more, in a new browser, and says so: "The browser froze in 2 tests, and they passed the second time". If anything else failed too, nothing is run again. The first try stays in `frontend/test-results/froze/` until the next run.
+- Checks run side by side. `VERIFY_JOBS=1 make verify` runs them one at a time, which is easier to read when debugging.
+- `make verify-fast` does not rerun a check whose files are the same as the last time it passed, and says so. `VERIFY_NO_CACHE=1 make verify-fast` runs them all. `make verify`, `make check` and CI always run everything.
 
 The project's rules are not written in a document. Each one is a check, and the failure message says what to do.
 
-Claude Code and Codex share {% if proofs %}seven{% else %}six{% endif %} skills. Use `add-check` to prevent a repeated mistake, `build-feature` to implement a feature, `design-system` to build or change the look, `design-taste` to apply the rules in `design/taste.md`, which you can change, `product-ux` to decide what a page is for,{% if proofs %} `prove` to prove a business rule for every input,{% endif %} and `review-ui` to inspect a rendered screen. In Codex, type `$` to pick a skill. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
+Claude Code and Codex share six skills. Use `add-check` to prevent a repeated mistake, `build-feature` to implement a feature, `design-system` to build or change the look, `design-taste` to apply the rules in `design/taste.md`, which you can change, `product-ux` to decide what a page is for, and `review-ui` to inspect a rendered screen. In Codex, type `$` to pick a skill. Each folder under `.agents/skills/` links to its source in `.claude/skills/`.
 
-{% if proofs -%}
-## Proofs
-
-The rules in `backend/crates/rules/` are translated to Lean by Hax, and three claims about them are proved for every possible input.
-
-- `backend/crates/rules/proofs/Rules/acceptance/` holds the claims. A person writes and changes them; the diff check refuses any other change.
-- `backend/crates/rules/proofs/Rules/Verification/` holds the proofs. An agent may write these.
-- `backend/crates/rules/proofs/Rules/Extraction/` is the translation. `make proofs` writes it and then checks every claim.
-
-What this means: the claims are proved for Hax's translation of the Rust rules. The translation itself is trusted, and the rest of the app is tested, not proved.
-
-{% endif -%}
 ## Layout
 
 ```
-{% if backend == 'rust' -%}
-backend/crates/api/                the program: start-up, routes of every feature, API description
-backend/crates/shared/             shared code: settings, database, logging, pages
-backend/crates/rules/              pure business rules: no database, web or async
-backend/crates/features/<name>/    routes, schemas, service, tests
-backend/migrations/                SQL migrations, one up and one down file each
-backend/.sqlx/                     saved query details, written by `make queries`
-scripts/                           the checks, a Rust program of its own
-{%- else -%}
 backend/app/core/                  shared code: settings, database, logging, pages
 backend/app/features/<name>/       router, schemas, models, service, tests
 backend/migrations/                Alembic migrations, one shared folder
-{%- endif %}
 frontend/src/routes/               one file per address; `__root.tsx` is the header
 frontend/src/features/<name>/      api, hooks, schema, components, tests
 frontend/src/components/           the loading, error and not-found screens every route uses, and the design guide
@@ -130,11 +109,13 @@ design/taste.md                    what good looks like in this project
 design/<name>/                     what a page is for, and pictures of the screen you approved
 ```
 
-`make feature name=invoices` creates a feature on both sides from the sample `notes` feature.{% if backend == 'python' %} So a change to `notes`, its browser test included, reaches every later feature. The diff check lists such a change, and `make feature` names the sample files that differ from the first commit.{% endif %}
+`make feature name=invoices` creates a feature on both sides from the sample in `scripts/sample/`. The template owns that folder, so `copier update` improves it.
+
+The `notes` feature in the app is that same sample, there to show how things fit together. Once you have a real feature, `make remove-notes` deletes it: the page, the API, the table, its link in the header and its tests. The app then opens your feature. `make feature` keeps working.
 
 ## Before you rely on it
 
 - There is no login. Anyone who can open the app can read and change everything in it. Add a login before you put it online or store real data.
 - Read the "Diff check" section in each pull request summary: it lists new suppressions, skipped or deleted tests, changed checker configuration and new packages. You merge; the agent does not.
 - After adding a GitHub remote, run `bash scripts/github_ruleset.sh` so that `main` requires a pull request and a passing `verify` job. `make doctor` reports whether the rule exists.
-- `copier update` pulls template improvements. Files the template owns (`verify.mk`, `scripts/`, `.claude/`, `.githooks/`, the workflows, {% if backend == 'rust' %}`backend/clippy.toml`, `backend/deny.toml`{% else %}`backend/ruff-base.toml`{% endif %}, `frontend/.oxlintrc.base.json`) are replaced; your application code, `Makefile`, `app.json` and lockfiles are left alone. Run `make relock` and `make verify` afterwards.
+- `copier update` pulls template improvements. Files the template owns (`verify.mk`, `scripts/`, `.claude/`, `.githooks/`, the workflows, `backend/ruff-base.toml`, `frontend/.oxlintrc.base.json`) are replaced; your application code, `Makefile`, `app.json` and lockfiles are left alone. Run `make relock` and `make verify` afterwards.

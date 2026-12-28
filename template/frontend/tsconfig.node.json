@@ -26,6 +26,7 @@
     "design-system.ts",
     "add-component.ts",
     "looks.ts",
+    "canvas.ts",
     "screen-approved.ts",
     "e2e"
   ]
