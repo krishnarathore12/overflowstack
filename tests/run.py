@@ -2205,7 +2205,7 @@ def command_refactor(args: argparse.Namespace) -> int:
         must(["git", "commit", "-q", "--no-verify", "-m", message], project)
 
     def ratchet(**extra: str) -> subprocess.CompletedProcess[str]:
-        return run(script(project, "ratchet"), project, extra)
+        return run(script(project, "ratchet"), project, {"GITHUB_HEAD_REF": "", **extra})
 
     def allowed(label: str) -> None:
         done = ratchet()
