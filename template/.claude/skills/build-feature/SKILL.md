@@ -5,7 +5,7 @@ description: Build a new feature end to end, from the request to a working scree
 
 # Build a feature
 
-`make feature` copies the notes sample. The sample only lists and creates things with a title, so most of the work is making the copy describe the real thing.
+`make feature` copies a small sample, notes, from `scripts/sample/`. The sample only lists and creates things with a title, so most of the work is making the copy describe the real thing.
 
 ## 1. Say what it is for
 
@@ -19,7 +19,7 @@ Run `make feature name=<plural>`, with `_` between words, such as `line_items`. 
 
 Then run `make api-types`, and link to the page in the header, in `frontend/src/routes/__root.tsx`.
 
-Read the header test in `frontend/e2e/<plural>.spec.ts`, called "<plural> can be opened from the header". It must find a link to this page in the main navigation, by the exact text you gave the link, click it and see this page's heading. It is a copy of the project's own notes test, so if somebody changed that one, for example because Notes left the header, the copy proves the wrong thing. Fix the copy, not the notes test. `make feature` prints a NOTE that names the sample files that changed since the project's first commit: check the copy of each one.
+Read the header test in `frontend/e2e/<plural>.spec.ts`, called "<plural> can be opened from the header". It must find a link to this page in the main navigation, by the exact text you gave the link, click it and see this page's heading. If `make feature` printed a NOTE, the sample uses a part this project no longer has: use what replaced it.
 
 Leave the rest of the backend as it was copied until the user has approved the screen.
 
@@ -73,3 +73,4 @@ Run `make logs errors=1` for what the backend did, or `make logs request=<id>` w
 1. Delete what is left of the sample: fields, messages and tests that make no sense for this feature.
 2. Use the `review-ui` skill, which also compares the screen with the pictures the user approved.
 3. Run `make verify`. Verified means it passed. If the database or browser tests could not run, say "not verified" and why.
+4. If this is the first real feature and Notes is still in the app, offer to delete it with `make remove-notes`. Only do it when the user agrees.

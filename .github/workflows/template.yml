@@ -21,6 +21,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version-file: template/frontend/.node-version
+      - name: The sample is the same as Notes in the app
+        run: uv run --no-project --python 3.13 python tests/run.py sample
       - name: Generate a project
         run: uv run --no-project --python 3.13 python tests/run.py generate "$RUNNER_TEMP/project"
       - name: Browser for the browser tests
@@ -45,6 +47,8 @@ jobs:
         run: uv run --no-project --python 3.13 python tests/run.py gates "$RUNNER_TEMP/project"
       - name: Features with ordinary names work
         run: uv run --no-project --python 3.13 python tests/run.py features "$RUNNER_TEMP/project"
+      - name: Notes can be deleted, and make feature still works
+        run: uv run --no-project --python 3.13 python tests/run.py remove "$RUNNER_TEMP/project"
       - name: Two projects never share a database or a port
         run: uv run --no-project --python 3.13 python tests/run.py isolation
       - name: Updating a project leaves no conflicts

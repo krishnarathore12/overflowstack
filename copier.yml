@@ -77,6 +77,13 @@ project_name:
   default: My App
   validator: "{% if not project_name.strip() %}Give the project a name.{% endif %}"
 
+backend:
+  type: str
+  help: The backend is Python. Rust was removed on 29 December 2026.
+  default: python
+  when: "{{ backend is defined and backend != 'python' }}"
+  validator: "{% if backend != 'python' %}The Rust backend was removed on 29 December 2026. Commit 2af2b73 of the template is the last one that has it. Leave out -d backend, or use -d backend=python.{% endif %}"
+
 template_repository:
   type: str
   help: GitHub owner/name of the overflowstack template (used for links only)

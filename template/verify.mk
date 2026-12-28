@@ -10,7 +10,7 @@ FRONTEND := cd frontend && pnpm --silent
 
 export API_PORT WEB_PORT
 
-.PHONY: help setup doctor verify-fast verify check fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature component looks design-approved canvas screen screen-approved format relock secrets
+.PHONY: help setup doctor verify-fast verify check fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature remove-notes component looks design-approved canvas screen screen-approved format relock secrets
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -67,6 +67,9 @@ dev: migrate ## Run the API and the frontend dev server together
 
 feature: ## Create a feature on both sides from the sample: make feature name=invoices
 	@$(PY) scripts/new_feature.py "$(name)" $(if $(singular),--singular "$(singular)")
+
+remove-notes: ## Delete the sample feature, once the app has a real one: make remove-notes, or start=invoices to choose the page that opens
+	@$(PY) scripts/remove_notes.py --start "$(start)"
 
 component: ## Add shadcn components to the design system, keeping your changed files: make component name="select pagination"
 	@$(FRONTEND) component $(name)

@@ -24,7 +24,7 @@ You need `git`, `make`, [`uv`](https://docs.astral.sh/uv/), Node 26 with `pnpm`,
 
 Later, `uvx copier update` pulls new checks into the project. It needs this repository to have tagged releases.
 
-The backend is Python. An earlier version also offered Rust, with proofs in Lean. It was removed on 29 December 2026, and commit `2af2b73` is the last one that has it. Do not run `copier update` in a Rust project: the checks it needs are gone.
+The backend is Python. An earlier version also offered Rust, with proofs in Lean. It was removed on 29 December 2026, and commit `2af2b73` is the last one that has it. Copier refuses to make or update a Rust project now.
 
 ## What a generated project contains
 
@@ -52,10 +52,11 @@ Claude Code runs the first two only when its session is in the project's folder.
 
 `make verify-fast` runs 16 checks and needs no database. `make verify` runs 22, including database tests, migration tests, API fuzzing and browser tests.
 
-## Three ideas that shape it
+## Four ideas that shape it
 
 - **Rules live in checks, not documents.** `AGENTS.md` is two lines and a check fails if it grows. A new rule becomes a lint rule, a type, a test, or a script's failure message.
-- **Folders are named by feature.** `backend/app/features/notes/` and `frontend/src/features/notes/` hold everything about notes. `make feature name=invoices` creates both sides from the sample. Names can have several words, such as `line_items`. `make feature` and the diff check print a note when the sample has changed, because every new feature is copied from it.
+- **Folders are named by feature.** `backend/app/features/notes/` and `frontend/src/features/notes/` hold everything about notes. `make feature name=invoices` creates both sides from the sample. Names can have several words, such as `line_items`. The sample is in `scripts/sample/`, apart from the app, so changing the app's own notes changes no later feature, and `copier update` can improve it.
+- **The sample does not have to stay.** Once a project has a real feature, `make remove-notes` deletes notes: the page, the API, the table, the header link and the tests. The app then opens the real feature, and `make feature` keeps working. It refuses while something still uses notes, or while a change would be lost.
 - **The agent cannot lower the bar unnoticed.** The diff check compares a change with `main` and fails on new suppressions, skipped, deleted or emptied tests, lint rules turned off, looser limits, edited old migrations and new migrations that delete data. On a pull request it runs a second time from `main`'s own copy, so a change cannot rewrite its own judge, and there any change to a check fails too. A person accepts an exception with the `ratchet-override` label. GitHub cannot tell you from an agent that uses your account, so Claude Code is told not to touch that label.
 
 ## The design system
@@ -144,6 +145,8 @@ tests/run.py     self-tests for the template
 site/            the companion website (Vite, React, TypeScript, shadcn/ui); `pnpm --dir site install && pnpm --dir site dev`
 ```
 
+After a change to notes in `template/`, run `tests/run.py sample --write`, so that `make feature` copies the same thing.
+
 Do not install dependencies inside `template/`. Copier copies that folder as it is on disk, so a stray `node_modules` or `.venv` breaks generation. Work in a generated copy instead.
 
 ## Self-tests
@@ -161,27 +164,30 @@ uv run --no-project --python 3.13 python tests/run.py canvas /tmp/probe     # `m
 uv run --no-project --python 3.13 python tests/run.py freezes /tmp/probe    # a frozen browser is told apart from a broken app
 uv run --no-project --python 3.13 python tests/run.py gates /tmp/probe      # the commit, push, stop and pull request gates cannot be walked around
 uv run --no-project --python 3.13 python tests/run.py features /tmp/probe   # `make feature` with two-word, irregular and refused names
+uv run --no-project --python 3.13 python tests/run.py remove /tmp/probe     # notes can be deleted, and `make feature` still works
+uv run --no-project --python 3.13 python tests/run.py sample                # the sample is the same as notes in the app; --write copies it over
 uv run --no-project --python 3.13 python tests/run.py isolation             # two projects never share a database or a port
 uv run --no-project --python 3.13 python tests/run.py update                # an update leaves no conflicts
 ```
 
-Results on 29 December 2026, after `make canvas` was added, on an Apple-silicon Mac against a local Postgres 17. Rows marked * are from 23 December, rows marked ** from 15 December and rows marked † from 27 December; they were not run again:
+Results on 29 December 2026, after `make remove-notes` was added, on an Apple-silicon Mac against a local Postgres 17. Rows marked * are from 23 December, rows marked ** from 15 December and rows marked † from 27 December; they were not run again:
 
 | Test | Result |
 |---|---|
 | Fresh project, `make verify-fast` † | 16 checks pass; 14.5 s with every check run, 2 s after a backend edit, 4.8 s after a frontend edit, 0.3 s when nothing changed |
-| Fresh project, `make verify` | 22 checks pass in 46 s, most of it browser tests, which include the design guide; it never skips a check |
+| Fresh project, `make verify` | 22 checks pass in 56 s, most of it browser tests, which include the design guide; it never skips a check |
 | Skipping unchanged checks | 9 of 9 behaviours: every planted mistake in the quick checks still fails right after a skipped, passing run |
 | Planted mistakes | 94 of 94 caught, each by the check that owns it. |
-| Commit, push, stop and pull request gates (`gates`) | 22 of 22 behaviours: hidden changes are refused, a draft brief does not block a commit, a change that switches off its own diff check is still caught, and a changed sample file is named in a note |
-| Feature names (`features`) | 11 of 11 behaviours: `line_items` and `categories` pass every check once the header links to them, and `returns`, `cases`, `links` and `news` are refused. It names the sample files that changed |
+| Commit, push, stop and pull request gates (`gates`) | 18 of 18 behaviours: hidden changes are refused, a draft brief does not block a commit, and a change that switches off its own diff check is still caught |
+| Feature names (`features`) | 8 of 8 behaviours: `line_items` and `categories` pass every check once the header links to them, and `returns`, `cases`, `links` and `news` are refused. |
 | Hook scripts, fed sample input | 32 of 32 behaviours, with `make doctor` noticing that they have not run |
 | The design system (`design`) | 18 of 18 behaviours: layout and plain words pass, `make component` keeps your files and reports the type check, `make feature` waits for approval, a cream background passes the rendered scan, a table with six columns fits a new project, and form fields and cards are as wide as a line of text |
 | Choosing a look (`looks`) | 35 of 35 behaviours: hard-to-read palettes, missing colours and unsuitable fonts are refused, being offline changes nothing, a pick is written without harming a customised `index.css`, and nothing of the bar reaches the build. A palette of 20 colours is enough, hard-to-read status colours are refused, and `pick=shown`, driven through the real bar in a browser, writes the look on the screen |
 | Screen first (`screens`) | 9 of 9 behaviours: a screen on made-up data passes the quick checks and fails `make verify`, six pictures are kept, and every check passes after the switch to the real API |
+| Deleting notes (`remove`) | 14 of 14 behaviours: every check passes without notes, `make feature` then makes a feature that passes every check, and notes that became a real feature, or a migration that drops more than its table, are still refused |
 | Drawing screens (`canvas`) | 9 of 9 behaviours: classes the app has never used show up in a drawing, a class without a style is named, an open dialog, menu and select are saved as HTML, and running it again changes no drawing |
 | A frozen browser (`freezes`) | 11 of 11 behaviours: a page that locks up once passes the second time and `make verify` says so; one that locks up every time, a design problem, and a freeze beside a real failure all fail. The freezes were planted |
-| `copier update` from v0.1.0 to v0.2.0 | 8 of 8 behaviours, no conflict markers. A Python project made before Rust was removed also updates without a conflict |
+| `copier update` from v0.1.0 to v0.2.0 | 10 of 10 behaviours: no conflict markers, the sample that `make feature` copies is improved, and a Rust project is refused and left as it is. A Python project made before Rust was removed also updates without a conflict |
 | Two projects side by side | 7 of 7 isolation behaviours |
 | Two projects, each with its own Docker Postgres * | both pass all 21 checks at the same time, and a note saved in one does not appear in the other |
 | `make setup` then `make doctor` * | works, and is safe to run again |

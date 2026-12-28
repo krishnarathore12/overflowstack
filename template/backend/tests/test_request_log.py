@@ -7,7 +7,9 @@ import pytest
 import structlog
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
+from app.core.db import SessionDep
 from app.core.logs import configure_logging
 from app.main import create_app
 
@@ -88,7 +90,14 @@ def test_an_unknown_path_is_logged_without_a_route(
 
 @pytest.mark.db
 def test_the_request_line_counts_database_queries(read_log: ReadLog, client: TestClient) -> None:
-    client.get("/api/notes")
+    assert isinstance(client.app, FastAPI)
+
+    @client.app.get("/api/twice")
+    def ask_twice(session: SessionDep) -> None:
+        session.execute(text("SELECT 1"))
+        session.execute(text("SELECT 2"))
+
+    client.get("/api/twice")
 
     [line] = read_log()
-    assert (line["route"], line["queries"]) == ("/api/notes", 2)
+    assert (line["route"], line["queries"]) == ("/api/twice", 2)
