@@ -109,6 +109,17 @@ def conflict_markers() -> Result:
     return OK, "no merge conflict markers"
 
 
+def baseline() -> Result:
+    path = ROOT / "baseline.json"
+    if not path.is_file():
+        return OK, "every check is strict: there is no baseline of old problems"
+    listed = run(sys.executable, "scripts/baseline.py", "debt").stdout.splitlines()
+    left = next((line.split(".")[0] for line in reversed(listed) if "old problem" in line), "")
+    if not left:
+        return FAIL, "baseline.json cannot be read. Restore it from git."
+    return OK, f"baseline.json allows {left}, and no new ones. `make debt` lists them"
+
+
 def merge_rule() -> Result:
     remote = run("git", "remote", "get-url", "origin").stdout.strip()
     if "github.com" not in remote:
@@ -134,6 +145,7 @@ CHECKS: tuple[Callable[[], Result], ...] = (
     environment,
     database,
     conflict_markers,
+    baseline,
     merge_rule,
 )
 

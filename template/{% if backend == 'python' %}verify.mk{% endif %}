@@ -10,7 +10,7 @@ FRONTEND := cd frontend && pnpm --silent
 
 export API_PORT WEB_PORT
 
-.PHONY: help setup doctor verify-fast verify check fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature component looks design-approved screen screen-approved format relock template-news secrets
+.PHONY: help setup doctor verify-fast verify check baseline debt fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature component looks design-approved screen screen-approved format relock template-news secrets
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -29,6 +29,12 @@ verify: ## Every check, including database, API fuzzing and browser tests
 
 check: ## Run one check by name: make check name=backend-lint
 	@$(PY) scripts/verify.py $(if $(name),full --only "$(name)",list)
+
+baseline: ## Allow the problems this project already has, and lower the count after you fix some. update=1 after a template update
+	@$(PY) scripts/baseline.py write $(if $(update),--update)
+
+debt: ## The old problems that are left, by area: make debt name=leads
+	@$(PY) scripts/baseline.py debt $(if $(name),--name "$(name)")
 
 fingerprint:
 	@$(PY) scripts/verify.py fingerprint

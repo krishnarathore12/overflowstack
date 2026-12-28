@@ -12,7 +12,11 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
+from baseline import NAME as BASELINE
+from baseline import BaselineError, after_moves, problems, worse
+from baseline import parse as parse_baseline
 from checks_in_tests import compare
+from moves import moved_files
 from sample_files import is_sample, sample_note
 
 HOME = Path(__file__).resolve().parent.parent
@@ -72,6 +76,7 @@ KEEPS_DATA = {
 }
 LINT_OFF = r"\"[\w@/-]+\"\s*:\s*(?:\[\s*)?\"(?:off|allow|warn)\""
 WEAKER_MYPY = {"ignore_errors": True, "ignore_missing_imports": True, "strict": False, "follow_imports": "skip"}
+TEST_FOLDERS = ("backend/app/", "backend/tests/", "frontend/src/", "frontend/e2e/")
 HUMAN_OWNED = ("*/acceptance/*", "acceptance/*")
 CHECKER_CONFIG = (
     "Makefile",
@@ -180,10 +185,20 @@ def marker_findings(base: str, changes: dict[str, str]) -> list[str]:
     return findings
 
 
-def test_findings(base: str, changes: dict[str, str]) -> list[str]:
+def moved_tests(base: str, changes: dict[str, str]) -> dict[str, str]:
+    if not any(status == "D" and matches(path, TEST_FILES) for path, status in changes.items()):
+        return {}
+    return {
+        old: new
+        for old, new in moved_files(ROOT, base).items()
+        if matches(old, TEST_FILES) and matches(new, TEST_FILES) and new.startswith(TEST_FOLDERS)
+    }
+
+
+def test_findings(base: str, changes: dict[str, str], moved: dict[str, str]) -> list[str]:
     findings = []
     tests = [p for p in changes if matches(p, TEST_FILES)]
-    findings.extend(f"test file deleted: {p}" for p in tests if changes[p] == "D")
+    findings.extend(f"test file deleted: {p}" for p in tests if changes[p] == "D" and p not in moved)
     removed = 0
     shrunk = []
     for path in tests:
@@ -199,11 +214,12 @@ def test_findings(base: str, changes: dict[str, str]) -> list[str]:
     return findings
 
 
-def emptied_findings(base: str, changes: dict[str, str]) -> tuple[list[str], list[str]]:
+def emptied_findings(base: str, changes: dict[str, str], moved: dict[str, str]) -> tuple[list[str], list[str]]:
     empty, fewer = [], []
+    came_from = {new: old for old, new in moved.items()}
     for path in changes:
-        if matches(path, TEST_FILES):
-            now_empty, now_fewer = compare(path, before(base, path), after(path))
+        if matches(path, TEST_FILES) and path not in moved:
+            now_empty, now_fewer = compare(path, before(base, came_from.get(path, path)), after(path))
             empty.extend(f"test that checks nothing: {test}. Assert what the code should do" for test in now_empty)
             fewer.extend(now_fewer)
     return empty, fewer
@@ -386,6 +402,28 @@ def design_findings(base: str, changes: dict[str, str]) -> list[str]:
     ]
 
 
+def baseline_findings(base: str, changes: dict[str, str]) -> tuple[list[str], list[str]]:
+    if BASELINE not in changes or not after(BASELINE):
+        return [], []
+    try:
+        version, now = parse_baseline(after(BASELINE))
+        old_version, old = parse_baseline(before(base, BASELINE)) if before(base, BASELINE) else (None, None)
+    except BaselineError as broken:
+        return [str(broken)], []
+    if old is None:
+        return [], [f"a first {BASELINE} allows {problems(now.total())}. A person must agree to start from these"]
+    grown = [
+        f"{key.path} {key.rule} {allowed} -> {number}"
+        for key, (allowed, number) in worse(now, after_moves(old, moved_files(ROOT, base))).items()
+    ]
+    if not grown:
+        return [], []
+    listed = f"{BASELINE} allows more than on the base branch: {', '.join(grown)}"
+    if version != old_version:
+        return [], [f"{listed}. The template changed as well: a person must check that these come from its new rules"]
+    return [f"{listed}. The number can only go down: fix the code instead"], []
+
+
 def notes(base: str, changes: dict[str, str]) -> list[str]:
     listed = []
     edited = sorted(p for p, status in changes.items() if status == "M" and matches(p, TEST_FILES))
@@ -430,24 +468,27 @@ def main() -> int:
         print("ratchet: no commits yet, nothing to compare")
         return 0
     changes = changed_files(base)
-    empty_tests, weaker_tests = emptied_findings(base, changes)
+    moved = moved_tests(base, changes)
+    empty_tests, weaker_tests = emptied_findings(base, changes, moved)
+    raised, to_accept = baseline_findings(base, changes)
     findings = [
         *marker_findings(base, changes),
-        *test_findings(base, changes),
+        *test_findings(base, changes, moved),
         *empty_tests,
         *lint_findings(base, changes),
         *config_findings(base, changes),
         *path_findings(changes),
         *data_loss_findings(changes),
         *design_findings(base, changes),
+        *raised,
     ]
     listed = notes(base, changes)
     if weaker_tests:
         listed.append("tests that check less than before: " + ", ".join(weaker_tests))
     checkers = changed_checker_files(base, changes)
     if checkers:
-        changed = "checker configuration changed, a person must read and accept these before merging: " + ", ".join(checkers)
-        (findings if os.environ.get("RATCHET_STRICT") == "1" else listed).append(changed)
+        to_accept.append("checker configuration changed, a person must read and accept these before merging: " + ", ".join(checkers))
+    (findings if os.environ.get("RATCHET_STRICT") == "1" else listed).extend(to_accept)
     short = git("rev-parse", "--short", base).stdout.strip() or base
     lines = [f"ratchet: {len(changes)} changed files compared with {short}"]
     lines.extend(f"FAIL  {finding}" for finding in findings)

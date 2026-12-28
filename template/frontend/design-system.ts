@@ -103,10 +103,16 @@ const ALLOWED_EXPORT = /^use[A-Z]|Variants$/
 
 const frontend = fileURLToPath(new URL('.', import.meta.url))
 
-type Problem = { path: string; text: string; guide?: boolean }
+type Problem = {
+  rule: string
+  path: string
+  text: string
+  line?: number
+  guide?: boolean
+}
 
-function problem(path: string, text: string): Problem {
-  return { path, text }
+function problem(rule: string, path: string, text: string): Problem {
+  return { rule, path, text }
 }
 
 function read(path: string): string {
@@ -206,6 +212,7 @@ function exportProblems(path: string, name: string): Problem[] {
   }
   return [
     problem(
+      'stray-export',
       path,
       `exports ${stray.join(', ')} besides the parts of ${name}. A file in ${UI} exports only the parts of its shadcn component, named after the file, such as Card and CardHeader in card.tsx. Make a new piece from these components as a pattern in ${PATTERNS}, or as a variant of the component.`,
     ),
@@ -220,6 +227,7 @@ function uiProblems(): Problem[] {
       if (entry.name !== HOOKS) {
         problems.push(
           problem(
+            'not-a-shadcn-component',
             path,
             `only shadcn components and their hooks folder belong in ${UI}. Move this folder out, or make it a pattern in ${PATTERNS}.`,
           ),
@@ -230,6 +238,7 @@ function uiProblems(): Problem[] {
         if (hook.folder || !/^use-[\w-]+\.ts$/.test(hook.name)) {
           problems.push(
             problem(
+              'not-a-shadcn-component',
               `${path}/${hook.name}`,
               `${UI}/${HOOKS} holds only the hooks shadcn adds, one use-<name>.ts file each. Move this somewhere else, such as src/lib, or make it a pattern in ${PATTERNS}.`,
             ),
@@ -242,6 +251,7 @@ function uiProblems(): Problem[] {
     if (!entry.name.endsWith('.tsx') || !SHADCN_COMPONENTS.has(name)) {
       problems.push(
         problem(
+          'not-a-shadcn-component',
           path,
           `not a shadcn component. ${UI} holds only stock shadcn components, tuned to your design. Build this from shadcn components as a pattern in ${PATTERNS}, or add the shadcn one with \`make component name=<component>\`.`,
         ),
@@ -262,6 +272,7 @@ function patternProblems(): Problem[] {
     )
     .map((entry) =>
       problem(
+        'not-a-pattern',
         `${PATTERNS}/${entry.name}`,
         `${PATTERNS} holds only pattern components, one .tsx file each. Move this file somewhere else.`,
       ),
@@ -273,6 +284,7 @@ function guideProblems(): Problem[] {
   if (guide === '') {
     return [
       problem(
+        'no-design-guide',
         GUIDE,
         `the design guide is missing. Create it with a DesignGuide component that shows every component in ${UI} and every pattern in ${PATTERNS}, and show it at /design from ${ROUTE}. The design-system skill has the steps.`,
       ),
@@ -282,6 +294,7 @@ function guideProblems(): Problem[] {
   if (!read(ROUTE).includes('@/components/design-guide')) {
     problems.push(
       problem(
+        'no-design-guide',
         ROUTE,
         `the /design page must show the design guide. Import DesignGuide from '@/components/design-guide' there.`,
       ),
@@ -308,6 +321,7 @@ function guideProblems(): Problem[] {
         continue
       }
       problems.push({
+        rule: 'not-in-the-guide',
         path: `${folder}/${entry.name}`,
         text: `not shown in the design guide. Import it in ${GUIDE} from '${from}/${name}' and show it in each of its variants, sizes and states.`,
         guide: true,
@@ -356,6 +370,7 @@ function selectorProblems(css: string): Problem[] {
     if (own || classes.length > 0) {
       problems.push(
         problem(
+          'own-class',
           STYLES,
           `\`${shown}\` makes a class of its own. ${STYLES} holds tokens, and element styles in @layer base; the only class it styles is .dark. Put the look in a component or a variant in ${UI}, or a pattern in ${PATTERNS}.`,
         ),
@@ -368,7 +383,9 @@ function selectorProblems(css: string): Problem[] {
 function colourProblems(): Problem[] {
   const css = withoutComments(read(STYLES))
   if (css === '') {
-    return [problem(STYLES, 'missing. It holds the design tokens.')]
+    return [
+      problem('colour-missing', STYLES, 'missing. It holds the design tokens.'),
+    ]
   }
   const light = blocks(css, /(^|[\s,}]):root\s*\{/g)
   const dark = blocks(css, /(^|[\s,}])\.dark\s*\{/g)
@@ -381,6 +398,7 @@ function colourProblems(): Problem[] {
     if (missing.length > 0) {
       problems.push(
         problem(
+          'colour-missing',
           STYLES,
           `--${name} has no ${missing.join(' and no ')} value. Give every main colour a value in both :root and .dark.`,
         ),
@@ -391,6 +409,7 @@ function colourProblems(): Problem[] {
   if (!/--color-\*\s*:\s*initial\b/.test(theme)) {
     problems.push(
       problem(
+        'tailwind-colours',
         STYLES,
         `Tailwind's own colours are switched on, so screens could use bg-pink-500. Add \`${PALETTE_OFF}\` after the imports.`,
       ),
@@ -400,6 +419,7 @@ function colourProblems(): Problem[] {
   if (brought !== null) {
     problems.push(
       problem(
+        'tailwind-colours',
         STYLES,
         `${brought[0].replace(/\s*:$/, '')} brings back one of Tailwind's own colours. Name the colour for its role instead, such as --color-success, and set it in :root and .dark.`,
       ),
@@ -408,18 +428,51 @@ function colourProblems(): Problem[] {
   return [...problems, ...selectorProblems(css)]
 }
 
+function stylesheets(folder: string): string[] {
+  return entries(folder).flatMap((entry) => {
+    const path = `${folder}/${entry.name}`
+    if (entry.folder) {
+      return stylesheets(path)
+    }
+    return entry.name.endsWith('.css') && path !== STYLES ? [path] : []
+  })
+}
+
+function stylesheetProblems(): Problem[] {
+  return stylesheets('src').flatMap((path) => {
+    const css = read(path).replaceAll(/\/\*[\s\S]*?\*\//g, (comment) =>
+      comment.replaceAll(/[^\n]/g, ' '),
+    )
+    const styled = [...css.matchAll(/([^;{}]+)\{/g)]
+      .map(({ 1: prelude = '', index }) => ({
+        shown: prelude.trim().replaceAll(/\s+/g, ' '),
+        line: css.slice(0, index + prelude.search(/\S|$/)).split('\n').length,
+      }))
+      .filter(({ shown }) => !shown.startsWith('@'))
+    const found = styled.length > 0 ? styled : [{ shown: 'this file', line: 1 }]
+    return found.map(({ shown, line }) => ({
+      rule: 'own-stylesheet',
+      path,
+      line,
+      text: `${shown} is styled outside the design system. ${STYLES} is the only stylesheet. Put the look in a component or a variant in ${UI}, or a pattern in ${PATTERNS}, and the layout in the screen's own classes.`,
+    }))
+  })
+}
+
 function designSystemProblems(): Problem[] {
   return [
     ...uiProblems(),
     ...patternProblems(),
     ...guideProblems(),
     ...colourProblems(),
+    ...stylesheetProblems(),
   ]
 }
 
 if (import.meta.main) {
-  const edited = process.argv
-    .slice(2)
+  const given = process.argv.slice(2)
+  const edited = given
+    .filter((word) => word !== '--json')
     .map((path) => resolve(path))
     .map((path) =>
       relative(frontend, existsSync(path) ? realpathSync(path) : path),
@@ -428,10 +481,26 @@ if (import.meta.main) {
     ({ path, guide }) =>
       edited.length === 0 || (edited.includes(path) && guide !== true),
   )
-  if (problems.length > 0) {
+  if (given.includes('--json')) {
     process.stdout.write(
-      problems.map(({ path, text }) => `${path}: ${text}\n`).join(''),
+      JSON.stringify(
+        problems.map(({ rule, path, text, line = 0 }) => ({
+          rule,
+          path,
+          line,
+          message: text,
+        })),
+      ),
     )
-    process.exitCode = 1
+  } else {
+    process.stdout.write(
+      problems
+        .map(
+          ({ path, text, line }) =>
+            `${path}${line === undefined ? '' : `:${line}`}: ${text}\n`,
+        )
+        .join(''),
+    )
   }
+  process.exitCode = problems.length === 0 ? 0 : 1
 }

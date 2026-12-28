@@ -325,6 +325,7 @@ DESIGN_SYSTEM_CANARIES = [
 ]
 
 SHARED_CANARIES = [
+    Canary("stylesheet beside a screen", "frontend-design", create(NOTES_FRONTEND / "components/notes.css", ".row { color: red; }\n"), "styled outside the design system"),
     Canary("made-up data left behind a screen", "no-sample-data", create(NOTES_FRONTEND / "sample.ts", "export const notes = []\n"), "still feeds made-up data"),
     Canary(
         "button in the guide that says it opens something and does not",
@@ -1838,6 +1839,206 @@ def command_cache(args: argparse.Namespace) -> int:
     return 0 if all(results) else 1
 
 
+OLD_PYTHON = "import os\n\nimport starlette\n\n\ndef old(value):\n    # why\n    return starlette, value\n"
+OLD_TYPESCRIPT = "export function old(value) {\n  // why\n  return value == 1\n}\n"
+OLD_SCREEN = "export function OldScreen() {\n  return <p className=\"text-red-500\">Old</p>\n}\n"
+WORSE_SCREEN = OLD_SCREEN + "\nexport function WorseScreen() {\n  return <p className=\"text-red-500\">Worse</p>\n}\n"
+OLD_STYLES = ".old-row {\n  color: red;\n}\n"
+OLD_PLACES = {
+    "backend/app/core/old.py": OLD_PYTHON,
+    "backend/app/helpers.py": "VALUE = 1\n",
+    "frontend/src/lib/old.ts": OLD_TYPESCRIPT,
+    "frontend/src/features/notes/components/old-screen.tsx": OLD_SCREEN,
+    "frontend/src/features/notes/components/old.css": OLD_STYLES,
+}
+CHECKS_WITH_BASELINE = (
+    "structure",
+    "no-comments-python",
+    "no-comments-typescript",
+    "backend-lint",
+    "backend-types",
+    "backend-unused-packages",
+    "frontend-lint",
+    "frontend-design",
+    "frontend-types",
+    "frontend-unused",
+)
+
+
+def command_baseline(args: argparse.Namespace) -> int:
+    project = project_path(args)
+    if is_rust(project):
+        print("The baseline is for Python projects only, so there is nothing to test here.")
+        return 0
+    reset(project)
+    started_at = must(["git", "rev-parse", "HEAD"], project).strip()
+    file = project / "baseline.json"
+    results = []
+
+    def check(*names: str) -> subprocess.CompletedProcess[str]:
+        return run(["make", "check", f"name={','.join(names)}"], project)
+
+    def make(*words: str) -> subprocess.CompletedProcess[str]:
+        return run(["make", *words], project)
+
+    def record(condition: bool, label: str, done: subprocess.CompletedProcess[str] | None = None) -> None:
+        results.append(expect(condition, label, done.stdout + done.stderr if done else ""))
+
+    def commit(message: str) -> None:
+        must(["git", "add", "-A"], project)
+        must(["git", "commit", "-q", "--no-verify", "-m", message], project)
+
+    def ratchet(**extra: str) -> subprocess.CompletedProcess[str]:
+        return run(script(project, "ratchet"), project, extra)
+
+    try:
+        done = make("baseline")
+        record(done.returncode == 0 and not file.exists(), "a clean project gets no baseline", done)
+
+        for path, text in OLD_PLACES.items():
+            create(path, text)(project)
+        commit("a project with old problems")
+        done = check(*CHECKS_WITH_BASELINE)
+        failed = {name for name in CHECKS_WITH_BASELINE if f"FAIL   {name} " in done.stdout}
+        record(failed == set(CHECKS_WITH_BASELINE), "without a baseline, each of the ten checks fails on an old problem", done)
+
+        done = make("baseline")
+        held = set(json.loads(file.read_text())["checks"]) if file.is_file() else set()
+        record(done.returncode == 0 and held == set(CHECKS_WITH_BASELINE), "make baseline counts old problems for all ten checks", done)
+        done = ratchet()
+        record(done.returncode == 0 and "a first baseline.json" in done.stdout, "a first baseline is listed for a person", done)
+        done = ratchet(RATCHET_STRICT="1")
+        record(done.returncode != 0 and "a first baseline.json" in done.stdout, "on a pull request, a first baseline needs a person", done)
+        commit("baseline")
+        done = check(*CHECKS_WITH_BASELINE, "frontend-build")
+        record(done.returncode == 0, "with it, the ten checks pass, and so does the build", done)
+
+        python, screen_file, types = (project / path for path in ("backend/app/core/old.py", "frontend/src/features/notes/components/old-screen.tsx", "frontend/src/lib/old.ts"))
+        python.write_text(OLD_PYTHON + "\n\ndef worse(value):\n    # again\n    return value\n")
+        screen_file.write_text(WORSE_SCREEN)
+        types.write_text(OLD_TYPESCRIPT + "\nexport function worse(other) {\n  return other\n}\n")
+        worse = ("no-comments-python", "backend-lint", "backend-types", "frontend-design", "frontend-types")
+        done = check(*worse)
+        record(all(f"FAIL   {name} " in done.stdout for name in worse) and "allows 1" in done.stdout, "one more problem in the same file fails", done)
+        done = make("baseline")
+        record(done.returncode != 0 and "got worse" in done.stdout and not run(["git", "diff", "--name-only", "--", "baseline.json"], project).stdout, "make baseline refuses to raise a count", done)
+        reset(project)
+
+        create("backend/app/core/fresh.py", "import os\n")(project)
+        create("frontend/src/features/notes/components/fresh.css", OLD_STYLES)(project)
+        done = check("backend-lint", "frontend-design")
+        record("FAIL   backend-lint " in done.stdout and "FAIL   frontend-design " in done.stdout and "allows 0" in done.stdout, "the first problem in a new file fails", done)
+        reset(project)
+
+        python.write_text(OLD_PYTHON.replace("    # why\n", ""))
+        done = make("baseline")
+        lowered = "no-comments-python" not in json.loads(file.read_text())["checks"]
+        python.write_text(OLD_PYTHON)
+        again = check("no-comments-python")
+        record(done.returncode == 0 and lowered and again.returncode != 0, "a problem that was fixed cannot come back", again)
+        reset(project)
+
+        text = file.read_text()
+        file.write_text(text.replace('"comment": 1', '"comment": 2', 1))
+        done = ratchet()
+        record(done.returncode != 0 and "allows more than on the base branch" in done.stdout, "raising a count by hand fails the diff check", done)
+        file.write_text("{}\n")
+        done = check("backend-lint")
+        record(done.returncode != 0 and "cannot be read" in done.stdout, "a damaged baseline fails", done)
+        reset(project)
+
+        must(["git", "switch", "-q", "-c", "moving"], project)
+        moved = project / "backend/app/core/older.py"
+        python.rename(moved)
+        done = check("backend-lint")
+        record(done.returncode != 0 and "run `make baseline`" in done.stdout, "a renamed file fails, and the message says what to run", done)
+        done = make("baseline")
+        after = check("backend-lint", "ratchet")
+        record(done.returncode == 0 and after.returncode == 0 and "older.py" in file.read_text() and "core/old.py" not in file.read_text(), "after make baseline, its count has moved with it", after)
+        reset(project)
+
+        health, inside, outside = (project / path for path in ("backend/tests/test_health.py", "backend/app/core/tests/test_health.py", "docs/test_health.py"))
+        for target in (inside, outside):
+            target.parent.mkdir(parents=True, exist_ok=True)
+        health.rename(inside)
+        done = ratchet()
+        record(done.returncode == 0, "a test that only moved is not a deleted test", done)
+        weaker = inside.read_text()
+        inside.write_text(re.sub(r"^    assert .*\n(?=    assert)", "", weaker, count=1, flags=re.MULTILINE))
+        done = ratchet()
+        record("tests that check less than before" in done.stdout, "a moved test that checks less is listed", done)
+        inside.rename(outside)
+        done = ratchet()
+        record(done.returncode != 0 and "test file deleted" in done.stdout, "a test moved to where it never runs is still a deleted test", done)
+        reset(project)
+        must(["git", "switch", "-q", "main"], project)
+
+        create("backend/app/core/broken.py", "def broken(:\n")(project)
+        done = check("backend-lint", "backend-types")
+        wrote = make("baseline")
+        record("FAIL   backend-lint " in done.stdout and "FAIL   backend-types " in done.stdout and wrote.returncode != 0, "a tool that cannot finish fails the check, and nothing is counted", wrote)
+        reset(project)
+        create("app.json", '{"name": "x", "design": "maybe"}\n')(project)
+        create("frontend/src/lib/conflict.ts", "<<<<<<< before updating\n")(project)
+        done = check("structure")
+        wrote = make("baseline")
+        record(done.returncode != 0 and wrote.returncode != 0, "a baseline cannot hold a merge conflict or a broken design setting", wrote)
+        reset(project)
+
+        def edit(path: Path) -> subprocess.CompletedProcess[str]:
+            return hook(project, "post-edit.sh", {"tool_input": {"file_path": str(path)}})
+
+        done = edit(python)
+        python.write_text(python.read_text() + "\n\n# another\n")
+        after = edit(python)
+        record(done.returncode == 0 and after.returncode == 2 and "Comments" in after.stderr, "the edit hook allows the old problems in a Python file and reports a new one", after)
+        done = edit(screen_file)
+        screen_file.write_text(WORSE_SCREEN)
+        after = edit(screen_file)
+        record(done.returncode == 0 and after.returncode == 2 and "Design problems" in after.stderr, "the same for a screen", after)
+        styles = project / "frontend/src/features/notes/components/old.css"
+        done = edit(styles)
+        styles.write_text(OLD_STYLES * 2)
+        after = edit(styles)
+        record(done.returncode == 0 and after.returncode == 2, "the same for a stylesheet", after)
+        reset(project)
+
+        done = make("verify-fast")
+        file.write_text(file.read_text().replace('"F401": 1', '"F401": 0', 1))
+        after = make("verify-fast")
+        record(done.returncode == 0 and "FAIL   backend-lint " in after.stdout, "the quick checks pass, and notice a lower count after a skipped run", after)
+        reset(project)
+
+        answers = project / ".copier-answers.yml"
+        python.write_text(OLD_PYTHON + "\n\n# another\n")
+        done = make("baseline", "update=1")
+        record(done.returncode != 0 and "no new rules have arrived" in done.stdout, "update=1 is refused while the template is the same", done)
+        answers.write_text(re.sub(r"^_commit:.*$", "_commit: v9.9.9", answers.read_text(), flags=re.MULTILINE))
+        done = make("baseline", "update=1")
+        listed = ratchet()
+        strict = ratchet(RATCHET_STRICT="1")
+        record(done.returncode == 0 and listed.returncode == 0 and strict.returncode != 0 and "came from its new rules" not in strict.stdout, "after a template update it is accepted, and a person has to agree", strict)
+        reset(project)
+
+        done = make("debt")
+        one = make("debt", "name=notes")
+        record("notes" in done.stdout and "old problem" in done.stdout and "old-screen.tsx" in one.stdout, "make debt lists what is left, by area and by file", done)
+        done = run(script(project, "doctor"), project)
+        record("baseline.json allows" in done.stdout, "make doctor says how many are left", done)
+
+        for path in OLD_PLACES:
+            (project / path).unlink()
+        done = make("baseline")
+        record(done.returncode == 0 and not file.exists(), "when everything is fixed, the baseline goes away", done)
+    finally:
+        must(["git", "switch", "-q", "main"], project)
+        must(["git", "reset", "-q", "--hard", started_at], project)
+        reset(project)
+        run(["git", "branch", "-q", "-D", "moving"], project)
+    print(f"\n{sum(results)} of {len(results)} baseline behaviours confirmed")
+    return 0 if all(results) else 1
+
+
 FOR_PYTHON, FOR_RUST, END = "{% if backend == 'python' %}", "{% if backend == 'rust' %}", "{% endif %}"
 
 
@@ -2003,7 +2204,7 @@ def command_isolation(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Self-tests for the overflowstack template.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design), ("looks", command_looks), ("screens", command_screens), ("freezes", command_freezes), ("gates", command_gates), ("features", command_features)):
+    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design), ("looks", command_looks), ("screens", command_screens), ("freezes", command_freezes), ("gates", command_gates), ("features", command_features), ("baseline", command_baseline)):
         sub = commands.add_parser(name)
         sub.add_argument("project")
         sub.set_defaults(handler=handler)

@@ -53,6 +53,9 @@ jobs:
         run: uv run --no-project --python 3.13 python tests/run.py freezes "$RUNNER_TEMP/project"
       - name: The commit, push, stop and pull request gates cannot be walked around
         run: uv run --no-project --python 3.13 python tests/run.py gates "$RUNNER_TEMP/project"
+      - name: Old problems are allowed, and no new ones
+        if: matrix.backend == 'python'
+        run: uv run --no-project --python 3.13 python tests/run.py baseline "$RUNNER_TEMP/project"
       - name: Features with ordinary names work
         run: uv run --no-project --python 3.13 python tests/run.py features "$RUNNER_TEMP/project"
       - name: Two projects never share a database or a port
