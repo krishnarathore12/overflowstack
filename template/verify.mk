@@ -10,7 +10,7 @@ FRONTEND := cd frontend && pnpm --silent
 
 export API_PORT WEB_PORT
 
-.PHONY: help setup doctor verify-fast verify check fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature component looks design-approved screen screen-approved format relock secrets
+.PHONY: help setup doctor verify-fast verify check fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature component looks design-approved canvas screen screen-approved format relock secrets
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -76,6 +76,9 @@ looks: ## Try colours, fonts and corners in the running app, then keep one mix: 
 
 design-approved: ## The user approves the design system, so screens can be built. stock=1 keeps the plain shadcn look
 	@$(PY) scripts/design.py $(if $(stock),--stock)
+
+canvas: ## A design to draw layouts of a page in, with the design system's styles and parts: make canvas name=visits
+	@$(FRONTEND) canvas "$(name)"
 
 screen: ## Pictures of a screen that still uses made-up data: with data, empty and failed: make screen name=refunds
 	@$(FRONTEND) screen "$(name)"

@@ -25,7 +25,7 @@ Leave the rest of the backend as it was copied until the user has approved the s
 
 ## 3. Show the screen first, with made-up data
 
-1. **Layouts, only in Sutra.** You are in Sutra when `SUTRA_PANEL_HANDLE` is set or you have its tools. Draw two or three layouts as screens of one design, `design/<plural>.design`, which git ignores, and let the user pick. Run `pnpm --dir frontend build`, then copy `dist/assets/*.css` and the fonts into the design, with `/assets/` removed from the addresses in the CSS. Copy the markup of buttons and other parts from the rendered `/design` page. Use inline styles for layout only. Anywhere else, draw nothing: if there is a real choice, describe the layouts in a few lines and ask.
+1. **Layouts, only in Sutra.** You are in Sutra when `SUTRA_PANEL_HANDLE` is set or you have its tools. Run `make canvas name=<plural>`. It makes `design/<plural>.design`, which git ignores, with one empty screen and, in `parts/`, the HTML of every component and pattern in the design guide, with each dialog, menu and select open. Draw two or three layouts as screens of that design from those parts and the design system's classes, and let the user pick. Run it again after each drawing: it adds the style of the classes you used, changes no drawing, and names a class that has no style. If a part is missing, add it with `make component` and to the guide, delete `parts/` and run it again. Anywhere else, draw nothing: if there is a real choice, describe the layouts in a few lines and ask.
 2. **Made-up data.** Put the types, the data and the functions of `api.ts` in one file, `frontend/src/features/<plural>/sample.ts`, and import them from there in `hooks.ts` and the components. Include one very long name.
 
    ```ts

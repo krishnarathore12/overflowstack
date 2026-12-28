@@ -37,6 +37,8 @@ jobs:
         run: uv run --no-project --python 3.13 python tests/run.py looks "$RUNNER_TEMP/project"
       - name: A screen comes first with made-up data and keeps what you approved
         run: uv run --no-project --python 3.13 python tests/run.py screens "$RUNNER_TEMP/project"
+      - name: make canvas styles every class in a drawing and leaves the drawing alone
+        run: uv run --no-project --python 3.13 python tests/run.py canvas "$RUNNER_TEMP/project"
       - name: A frozen browser is told apart from a broken app
         run: uv run --no-project --python 3.13 python tests/run.py freezes "$RUNNER_TEMP/project"
       - name: The commit, push, stop and pull request gates cannot be walked around

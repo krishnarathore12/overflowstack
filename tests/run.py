@@ -1591,6 +1591,109 @@ def command_screens(args: argparse.Namespace) -> int:
     return 0 if all(results) else 1
 
 
+OVERLAY_IMPORTS = """import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+"""
+OVERLAYS = """      <Section title="Dialog">
+        <Dialog>
+          <DialogTrigger>Remove</DialogTrigger>
+          <DialogContent aria-describedby={undefined}>
+            <DialogTitle>Remove this note?</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      </Section>
+      <Section title="Dropdown menu">
+        <DropdownMenu>
+          <DropdownMenuTrigger>More</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Rename</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </Section>
+      <Section title="Select">
+        <Select>
+          <SelectTrigger aria-label="Doctor">
+            <SelectValue placeholder="Choose" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="a">Dr Iyer</SelectItem>
+          </SelectContent>
+        </Select>
+      </Section>
+"""
+DRAWN = '<main><div class="grid grid-cols-7 border-l-4 border-warning [&amp;_p]:mt-7 group/row"><p class="bg-red-500 bordr-l">Drawn</p></div></main>'
+MEASURE_DRAWING = """import { chromium } from '@playwright/test'
+import { pathToFileURL } from 'node:url'
+
+const browser = await chromium.launch()
+const page = await browser.newPage()
+await page.goto(pathToFileURL(process.argv[2]).href)
+const seen = await page.evaluate(async () => {
+  await document.fonts.load('16px "Geist Variable"')
+  const box = getComputedStyle(document.querySelector('main div'))
+  return {
+    border: box.borderLeftWidth,
+    columns: box.gridTemplateColumns.split(' ').length,
+    margin: getComputedStyle(document.querySelector('main p')).marginTop,
+    font: [...document.fonts].some(({ status }) => status === 'loaded'),
+  }
+})
+await browser.close()
+process.stdout.write(JSON.stringify(seen))
+"""
+
+
+def command_canvas(args: argparse.Namespace) -> int:
+    project = project_path(args)
+    reset(project)
+    design = project / "design/visits.design"
+    shutil.rmtree(design, ignore_errors=True)
+    results = []
+
+    def canvas(name: str = "visits") -> subprocess.CompletedProcess[str]:
+        return run(["make", "canvas", f"name={name}"], project)
+
+    def drawings() -> dict[str, bytes]:
+        return {str(path.relative_to(design)): path.read_bytes() for path in design.rglob("*") if path.suffix in (".html", ".json")}
+
+    done = canvas("Visits page")
+    results.append(expect(done.returncode != 0 and "Name the page in lowercase" in done.stdout and not list((project / "design").glob("*.design")), "a name that is not a feature name is refused", done.stdout + done.stderr))
+    must(["make", "component", "name=dialog dropdown-menu select"], project)
+    guide = COMPONENTS / "design-guide.tsx"
+    prepend(guide, OVERLAY_IMPORTS)(project)
+    replace(guide, "      <Hints />\n    </div>", f"      <Hints />\n{OVERLAYS}    </div>")(project)
+    done = canvas()
+    made = drawings() if design.is_dir() else {}
+    screens = json.loads(made.get("design.json", b"{}")).get("screens", [])
+    page = made.get("screen.html", b"").decode()
+    results.append(expect(done.returncode == 0 and [screen["file"] for screen in screens] == ["screen.html"] and "Canary App" in page and 'href="styles.css"' in page and any(design.glob("*.woff2")), "make canvas makes one empty screen with the app's header, the stylesheet and the fonts", done.stdout + done.stderr))
+    opened = {"parts/dialog-open.html": "Remove this note?", "parts/dropdown-menu-open.html": "Rename", "parts/select-open.html": "Dr Iyer"}
+    results.append(expect("parts/button.html" in made and all(text in made.get(path, b"").decode() for path, text in opened.items()), "the parts of the design guide are saved, with the dialog, menu and select open", "\n".join(made)))
+    results.append(expect(not [path for path in changed_files(project) if ".design/" in path], "git ignores the design", "\n".join(changed_files(project))))
+
+    (design / "layout.html").write_text(re.sub(r"<main.*?</main>", lambda _: DRAWN, page, flags=re.DOTALL))
+    screens.append({**screens[0], "id": "layout", "name": "Layout", "file": "layout.html", "x": 1400})
+    (design / "design.json").write_text(json.dumps({"version": 1, "screens": screens}))
+    before = drawings()
+    done = canvas()
+    results.append(expect(done.returncode == 0 and drawings() == before, "running it again changes no drawing, no part and no screen", done.stdout + done.stderr))
+    create("frontend/test-results/measure.mjs", MEASURE_DRAWING)(project)
+    seen = json.loads(must(["node", "test-results/measure.mjs", str(design / "layout.html")], project / "frontend"))
+    results.append(expect(seen == {"border": "4px", "columns": 7, "margin": "28px", "font": True}, "classes the app has never used show up in the drawing, in the project's font", str(seen)))
+    results.append(expect("have no style: bg-red-500, bordr-l\n" in done.stdout, "a colour outside the design system and a misspelled class are named", done.stdout))
+    shutil.rmtree(design / "parts")
+    done = canvas()
+    results.append(expect(done.returncode == 0 and set(drawings()) == set(before) and drawings()["layout.html"] == before["layout.html"], "deleted parts are made again, and the drawings stay", done.stdout + done.stderr))
+    (design / "styles.css").write_text("p { color: red }\n")
+    done = canvas()
+    results.append(expect(done.returncode != 0 and "was not written by this command" in done.stdout and (design / "styles.css").read_text() == "p { color: red }\n", "a stylesheet somebody else wrote is never replaced", done.stdout + done.stderr))
+    shutil.rmtree(design)
+    reset(project)
+    print(f"\n{sum(results)} of {len(results)} behaviours of make canvas confirmed")
+    return 0 if all(results) else 1
+
+
 FREEZE_SPEC = "frontend/e2e/freeze.spec.ts"
 FREEZE_HELPERS = """import { existsSync, writeFileSync } from 'node:fs'
 
@@ -1902,7 +2005,7 @@ def command_isolation(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Self-tests for the overflowstack template.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design), ("looks", command_looks), ("screens", command_screens), ("freezes", command_freezes), ("gates", command_gates), ("features", command_features)):
+    for name, handler in (("generate", command_generate), ("green", command_green), ("canaries", command_canaries), ("hooks", command_hooks), ("cache", command_cache), ("design", command_design), ("looks", command_looks), ("screens", command_screens), ("canvas", command_canvas), ("freezes", command_freezes), ("gates", command_gates), ("features", command_features)):
         sub = commands.add_parser(name)
         sub.add_argument("project")
         sub.set_defaults(handler=handler)

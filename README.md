@@ -104,7 +104,7 @@ A new page starts with what it is for, then the real screen with made-up data. T
 
 `make verify` fails while a `sample.ts` is left, so made-up data cannot ship. The quick checks allow it, so the agent can stop and wait for you. The brief and the pictures are ordinary files in git, and the pull request summary lists new pictures. Small changes skip all of this, and you can say "skip the brief".
 
-If the agent runs inside Sutra, a terminal app with a design canvas, it draws two or three layouts there first. Anywhere else it skips that step.
+If the agent runs inside Sutra, a terminal app with a design canvas, it draws two or three layouts there first. `make canvas name=refunds` prepares `design/refunds.design`: one empty screen with the app's header, the project's stylesheet and fonts, and the HTML of every component in the design guide, with each dialog, menu and select open. Running it again adds the style of every class the drawings use, also ones the app has never used, and names any class that has no style. It never changes a drawing. Outside Sutra the agent skips that step.
 
 ## When something breaks
 
@@ -157,6 +157,7 @@ uv run --no-project --python 3.13 python tests/run.py cache /tmp/probe      # sk
 uv run --no-project --python 3.13 python tests/run.py design /tmp/probe     # the design gate and `make component`; needs the network for shadcn
 uv run --no-project --python 3.13 python tests/run.py looks /tmp/probe      # `make looks`: what it refuses, and what a pick writes; needs the network for fonts
 uv run --no-project --python 3.13 python tests/run.py screens /tmp/probe    # a screen with made-up data, its approval, and the switch to real data
+uv run --no-project --python 3.13 python tests/run.py canvas /tmp/probe     # `make canvas`: styles for new classes, open parts, and drawings that stay as they are; needs the network for shadcn
 uv run --no-project --python 3.13 python tests/run.py freezes /tmp/probe    # a frozen browser is told apart from a broken app
 uv run --no-project --python 3.13 python tests/run.py gates /tmp/probe      # the commit, push, stop and pull request gates cannot be walked around
 uv run --no-project --python 3.13 python tests/run.py features /tmp/probe   # `make feature` with two-word, irregular and refused names
@@ -164,12 +165,12 @@ uv run --no-project --python 3.13 python tests/run.py isolation             # tw
 uv run --no-project --python 3.13 python tests/run.py update                # an update leaves no conflicts
 ```
 
-Results on 29 December 2026, after the Rust backend was removed, on an Apple-silicon Mac against a local Postgres 17. Rows marked * are from 23 December, rows marked ** from 15 December and rows marked † from 27 December; they were not run again:
+Results on 29 December 2026, after `make canvas` was added, on an Apple-silicon Mac against a local Postgres 17. Rows marked * are from 23 December, rows marked ** from 15 December and rows marked † from 27 December; they were not run again:
 
 | Test | Result |
 |---|---|
 | Fresh project, `make verify-fast` † | 16 checks pass; 14.5 s with every check run, 2 s after a backend edit, 4.8 s after a frontend edit, 0.3 s when nothing changed |
-| Fresh project, `make verify` | 22 checks pass in 42 s, most of it browser tests, which include the design guide; it never skips a check |
+| Fresh project, `make verify` | 22 checks pass in 46 s, most of it browser tests, which include the design guide; it never skips a check |
 | Skipping unchanged checks | 9 of 9 behaviours: every planted mistake in the quick checks still fails right after a skipped, passing run |
 | Planted mistakes | 94 of 94 caught, each by the check that owns it. |
 | Commit, push, stop and pull request gates (`gates`) | 22 of 22 behaviours: hidden changes are refused, a draft brief does not block a commit, a change that switches off its own diff check is still caught, and a changed sample file is named in a note |
@@ -178,6 +179,7 @@ Results on 29 December 2026, after the Rust backend was removed, on an Apple-sil
 | The design system (`design`) | 18 of 18 behaviours: layout and plain words pass, `make component` keeps your files and reports the type check, `make feature` waits for approval, a cream background passes the rendered scan, a table with six columns fits a new project, and form fields and cards are as wide as a line of text |
 | Choosing a look (`looks`) | 35 of 35 behaviours: hard-to-read palettes, missing colours and unsuitable fonts are refused, being offline changes nothing, a pick is written without harming a customised `index.css`, and nothing of the bar reaches the build. A palette of 20 colours is enough, hard-to-read status colours are refused, and `pick=shown`, driven through the real bar in a browser, writes the look on the screen |
 | Screen first (`screens`) | 9 of 9 behaviours: a screen on made-up data passes the quick checks and fails `make verify`, six pictures are kept, and every check passes after the switch to the real API |
+| Drawing screens (`canvas`) | 9 of 9 behaviours: classes the app has never used show up in a drawing, a class without a style is named, an open dialog, menu and select are saved as HTML, and running it again changes no drawing |
 | A frozen browser (`freezes`) | 11 of 11 behaviours: a page that locks up once passes the second time and `make verify` says so; one that locks up every time, a design problem, and a freeze beside a real failure all fail. The freezes were planted |
 | `copier update` from v0.1.0 to v0.2.0 | 8 of 8 behaviours, no conflict markers. A Python project made before Rust was removed also updates without a conflict |
 | Two projects side by side | 7 of 7 isolation behaviours |
@@ -194,6 +196,7 @@ Results on 29 December 2026, after the Rust backend was removed, on an Apple-sil
 - The `product-ux` and `design-taste` skills, and the new steps in `design-system`, `build-feature` and `review-ui`, in a real Claude Code or Codex session. The commands they use are tested; whether an agent picks and follows them is not. The step for Sutra was tried by hand once.
 - The `design-system` skill as it was before that, beyond one trial project, which used Claude Code and Python.
 - `/cd` in a real Claude Code session: that `make doctor` warns before it and stops warning after it. The hooks and `make doctor` were tested with sample session IDs.
+- `make canvas` as an agent would use it. Two layouts and a dialog were drawn by hand from its parts, and they looked right in Sutra.
 - A real browser freeze, as opposed to a planted one, being recognised and run again. None happened during the tests after this was built. The words of the one real freeze that was kept are recognised.
 - The logo step and `pick=shown` as an agent would use them. A logo was put in the header, the guide and the browser tab by hand once, and every frontend check passed.
 - The skills beyond one request each, and the edit hook in a real session. The edit hook was run by hand with sample input.

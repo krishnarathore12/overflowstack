@@ -100,6 +100,7 @@ CHECKER_CONFIG = (
     "frontend/design-system.ts",
     "frontend/add-component.ts",
     "frontend/looks.ts",
+    "frontend/canvas.ts",
     "frontend/screen-approved.ts",
     "frontend/browser-test.ts",
     "frontend/sgconfig.design.yml",
