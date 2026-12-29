@@ -1,14 +1,18 @@
 <p align="center">
-  <img src="assets/logo.svg" width="88" alt="The overflowstack logo: three dark bars fanned out on an orange tile">
+  <img src="assets/logo.svg" width="88" alt="The overflowstack logo: three white lines on a blue tile, stacked and bending up in the middle">
 </p>
 
 <h1 align="center">overflowstack</h1>
+
+<p align="center"><a href="https://overflowstack.vercel.app">overflowstack.vercel.app</a></p>
 
 A [Copier](https://copier.readthedocs.io) template for a new web project: React and TypeScript on the front, FastAPI with Postgres on the back, and a set of checks that a coding agent has to pass before its work counts as done.
 
 The idea is simple. An agent saying "done" and a green test run are both weak evidence. So every rule in this template is a check that runs by itself, fails with a message that says what to do, and cannot be switched off without a person seeing it.
 
 ## Start a project
+
+Copy the prompt on [the website](https://overflowstack.vercel.app) into your coding agent, or do it yourself:
 
 ```bash
 uvx copier copy gh:krishnarathore12/overflowstack my-app   # or a local path to this folder
@@ -22,9 +26,23 @@ Then ask the agent for a design system and approve it, before the first feature.
 
 You need `git`, `make`, [`uv`](https://docs.astral.sh/uv/), Node 26 with `pnpm`, `jq`, `gitleaks`, and Postgres (Docker Compose, or any server at `DATABASE_URL`).
 
-Later, `uvx copier update` pulls new checks into the project. It needs this repository to have tagged releases.
+Copier uses the newest [release](https://github.com/krishnarathore12/overflowstack/releases). Add `--vcs-ref=HEAD` for changes that are not released yet.
+
+Later, `uvx copier update` pulls the checks of a newer release into the project. It leaves your app's own files alone, and `make template-news` lists what is new for them.
 
 The backend is Python. An earlier version also offered Rust, with proofs in Lean. It was removed on 29 December 2026, and commit `2af2b73` is the last one that has it. Copier refuses to make or update a Rust project now.
+
+## Bring in a project you already have
+
+The old app keeps working while you clean it up, one feature at a time.
+
+| Step | What happens |
+|---|---|
+| 1. Move it in | The [`adopt`](skills/adopt/SKILL.md) skill puts the old app in folders named `old`, beside the new structure. It needs FastAPI, React with Vite, and Postgres. Give your agent the link, or use the prompt on the website |
+| 2. Count the old problems | `make baseline` records the problems the project already has. Ten checks then fail only on new ones, and the counts can only go down. `make debt` lists what is left |
+| 3. Refactor one feature | The `refactor` skill first records what the feature does, with browser tests, API tests and pictures, in one pull request. The next one changes the code. On a `refactor/` branch, the diff check fails if a recorded test, an answer of the API or the database changes |
+
+The first baseline, or a higher one after a template update, needs the `ratchet-override` label from a person.
 
 ## What a generated project contains
 
@@ -130,9 +148,10 @@ Claude Code and Codex share these skills in every generated project. Each folder
 | `design-system` | Lets you choose colours, font and corners in the running app, builds the design system before the first screen, and puts every later change of look, and every missing component, into it |
 | `design-taste` | Applies the rules in `design/taste.md` to every look and screen, and adds to them when you say "learn from this". Fifteen rules come with it; they are yours to change |
 | `product-ux` | Finds out who opens a page and what they decide there, writes it on one page, and waits for your approval |
+| `refactor` | Cleans up a feature that already works, without changing what it does: one pull request records it, the next changes the code |
 | `review-ui` | Opens pictures of the rendered screens, compares them with the ones you approved, and fixes what no detector sees |
 
-Both agents can select a skill from the request. In Codex, you can also name one directly with `$add-check`, `$build-feature`, `$design-system`, `$design-taste`, `$product-ux`, or `$review-ui`. A check keeps the skills short and confirms that the commands they mention exist. The edit and end-of-turn hooks are specific to Claude Code. `make setup` also links the skill that ships inside FastAPI for Claude Code.
+Both agents can select a skill from the request. In Codex, you can also name one directly with `$add-check`, `$build-feature`, `$design-system`, `$design-taste`, `$product-ux`, `$refactor`, or `$review-ui`. A check keeps the skills short and confirms that the commands they mention exist. The edit and end-of-turn hooks are specific to Claude Code. `make setup` also links the skill that ships inside FastAPI for Claude Code.
 
 Two more are worth installing for yourself, in `~/.claude/skills`: [shadcn/ui](https://ui.shadcn.com/docs/skills) and [Supabase's Postgres practices](https://github.com/supabase/agent-skills).
 
@@ -141,9 +160,12 @@ Two more are worth installing for yourself, in `~/.claude/skills`: [shadcn/ui](h
 ```
 copier.yml       questions, and which files a project owns after the first copy
 template/        the project that gets generated
+skills/adopt/    the skill that brings an existing project in
 tests/run.py     self-tests for the template
 site/            the companion website (Vite, React, TypeScript, shadcn/ui); `pnpm --dir site install && pnpm --dir site dev`
 ```
+
+The words on the website are drawn as shapes, so that they bend with the lines. After changing them in `site/scripts/hero_art.py`, run `uv run site/scripts/hero_art.py`.
 
 After a change to notes in `template/`, run `tests/run.py sample --write`, so that `make feature` copies the same thing.
 
@@ -163,6 +185,8 @@ uv run --no-project --python 3.13 python tests/run.py screens /tmp/probe    # a 
 uv run --no-project --python 3.13 python tests/run.py canvas /tmp/probe     # `make canvas`: styles for new classes, open parts, and drawings that stay as they are; needs the network for shadcn
 uv run --no-project --python 3.13 python tests/run.py freezes /tmp/probe    # a frozen browser is told apart from a broken app
 uv run --no-project --python 3.13 python tests/run.py gates /tmp/probe      # the commit, push, stop and pull request gates cannot be walked around
+uv run --no-project --python 3.13 python tests/run.py baseline /tmp/probe   # old problems are allowed, and no new ones
+uv run --no-project --python 3.13 python tests/run.py refactor /tmp/probe   # a refactor keeps what the feature did
 uv run --no-project --python 3.13 python tests/run.py features /tmp/probe   # `make feature` with two-word, irregular and refused names
 uv run --no-project --python 3.13 python tests/run.py remove /tmp/probe     # notes can be deleted, and `make feature` still works
 uv run --no-project --python 3.13 python tests/run.py sample                # the sample is the same as notes in the app; --write copies it over
@@ -170,14 +194,14 @@ uv run --no-project --python 3.13 python tests/run.py isolation             # tw
 uv run --no-project --python 3.13 python tests/run.py update                # an update leaves no conflicts
 ```
 
-Results on 29 December 2026, after `make remove-notes` was added, on an Apple-silicon Mac against a local Postgres 17. Rows marked * are from 23 December, rows marked ** from 15 December and rows marked † from 27 December; they were not run again:
+Results on 29 December 2026, after `make remove-notes` was added, on an Apple-silicon Mac against a local Postgres 17. Rows marked * are from 23 December, rows marked ** from 15 December and rows marked † from 27 December; they were not run again. Rows marked ‡ are from the run of that day on GitHub, on Linux:
 
 | Test | Result |
 |---|---|
 | Fresh project, `make verify-fast` † | 16 checks pass; 14.5 s with every check run, 2 s after a backend edit, 4.8 s after a frontend edit, 0.3 s when nothing changed |
 | Fresh project, `make verify` | 22 checks pass in 56 s, most of it browser tests, which include the design guide; it never skips a check |
 | Skipping unchanged checks | 9 of 9 behaviours: every planted mistake in the quick checks still fails right after a skipped, passing run |
-| Planted mistakes | 94 of 94 caught, each by the check that owns it. |
+| Planted mistakes ‡ | 95 of 95 caught, each by the check that owns it |
 | Commit, push, stop and pull request gates (`gates`) | 18 of 18 behaviours: hidden changes are refused, a draft brief does not block a commit, and a change that switches off its own diff check is still caught |
 | Feature names (`features`) | 8 of 8 behaviours: `line_items` and `categories` pass every check once the header links to them, and `returns`, `cases`, `links` and `news` are refused. |
 | Hook scripts, fed sample input | 32 of 32 behaviours, with `make doctor` noticing that they have not run |
@@ -187,7 +211,9 @@ Results on 29 December 2026, after `make remove-notes` was added, on an Apple-si
 | Deleting notes (`remove`) | 14 of 14 behaviours: every check passes without notes, `make feature` then makes a feature that passes every check, and notes that became a real feature, or a migration that drops more than its table, are still refused |
 | Drawing screens (`canvas`) | 9 of 9 behaviours: classes the app has never used show up in a drawing, a class without a style is named, an open dialog, menu and select are saved as HTML, and running it again changes no drawing |
 | A frozen browser (`freezes`) | 11 of 11 behaviours: a page that locks up once passes the second time and `make verify` says so; one that locks up every time, a design problem, and a freeze beside a real failure all fail. The freezes were planted |
-| `copier update` from v0.1.0 to v0.2.0 | 10 of 10 behaviours: no conflict markers, the sample that `make feature` copies is improved, and a Rust project is refused and left as it is. A Python project made before Rust was removed also updates without a conflict |
+| Old problems (`baseline`) ‡ | 28 of 28 behaviours: the problems a project already has are allowed, a new one fails, and the counts only go down |
+| Refactoring (`refactor`) ‡ | 23 of 23 behaviours: on a `refactor/` branch, a change to a recorded test, an answer of the API, a picture from before or the database is refused |
+| `copier update` between made-up versions (`update`) ‡ | 23 of 23 behaviours: no conflict markers, the app's own files are left alone, the sample that `make feature` copies is improved, and a Rust project is refused and left as it is. A Python project made before Rust was removed also updates without a conflict |
 | Two projects side by side | 7 of 7 isolation behaviours |
 | Two projects, each with its own Docker Postgres * | both pass all 21 checks at the same time, and a note saved in one does not appear in the other |
 | `make setup` then `make doctor` * | works, and is safe to run again |
@@ -202,6 +228,7 @@ Results on 29 December 2026, after `make remove-notes` was added, on an Apple-si
 - The `product-ux` and `design-taste` skills, and the new steps in `design-system`, `build-feature` and `review-ui`, in a real Claude Code or Codex session. The commands they use are tested; whether an agent picks and follows them is not. The step for Sutra was tried by hand once.
 - The `design-system` skill as it was before that, beyond one trial project, which used Claude Code and Python.
 - `/cd` in a real Claude Code session: that `make doctor` warns before it and stops warning after it. The hooks and `make doctor` were tested with sample session IDs.
+- The `refactor` skill in a real session, and the `adopt` skill from start to end in its present form. An agent followed an earlier version of `adopt` on a small project and all 22 checks passed; the gaps it found were fixed after that.
 - `make canvas` as an agent would use it. Two layouts and a dialog were drawn by hand from its parts, and they looked right in Sutra.
 - A real browser freeze, as opposed to a planted one, being recognised and run again. None happened during the tests after this was built. The words of the one real freeze that was kept are recognised.
 - The logo step and `pick=shown` as an agent would use them. A logo was put in the header, the guide and the browser tab by hand once, and every frontend check passed.
