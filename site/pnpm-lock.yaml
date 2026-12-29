@@ -8,13 +8,7 @@ importers:
 
   .:
     dependencies:
-      '@fontsource-variable/geist':
-        specifier: ^5.3.1
-        version: 5.3.1
-      '@fontsource-variable/host-grotesk':
-        specifier: ^6.0.0
-        version: 6.0.0
-      '@fontsource-variable/mona-sans':
+      '@fontsource-variable/instrument-sans':
         specifier: ^6.0.0
         version: 6.0.0
       '@tailwindcss/vite':
@@ -226,14 +220,8 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@fontsource-variable/geist@5.3.1':
-    resolution: {integrity: sha512-s87HOQJ5W0CjbcUleorSPFCZHs/P8i/a3Pl/OWU6U0LAKJAY01HuwVe2JRshu0agZCQnuf8SYDZDp0RuBWN38w==}
-
-  '@fontsource-variable/host-grotesk@6.0.0':
-    resolution: {integrity: sha512-BIO11AJH0lXGrXncMfbYgnuOhUuu64aiYlIEyf7gTbxu7IUvg8guq1WSX+CtT53ytFTkL+JTeEEHWlKC5UdvgQ==}
-
-  '@fontsource-variable/mona-sans@6.0.0':
-    resolution: {integrity: sha512-Ym78L9bxle4Laf1Z4KNo+5hnuaRxOnOaJZaTzz9la6V4lpOx3mvSHOonSnXLlXN6OzV2ljHpffazIzTxOTWWHw==}
+  '@fontsource-variable/instrument-sans@6.0.0':
+    resolution: {integrity: sha512-UJWJYFz3JCywONO20dGkJZKIUUgQqQ0RmjMrI57pbz+YbujPUWU1bwyvLo+/mNy/e0Hi6H7qJwVdtkD0zrQn2A==}
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
     resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
@@ -2691,11 +2679,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@fontsource-variable/geist@5.3.1': {}
-
-  '@fontsource-variable/host-grotesk@6.0.0': {}
-
-  '@fontsource-variable/mona-sans@6.0.0': {}
+  '@fontsource-variable/instrument-sans@6.0.0': {}
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
