@@ -52,7 +52,7 @@ The first baseline, or a higher one after a template update, needs the `ratchet-
 | Backend | Python 3.13, FastAPI, Pydantic 2, SQLAlchemy 2 (typed), psycopg 3, Alembic, structlog, uv |
 | Database | Postgres 17 |
 | Frontend checks | oxlint (type-aware, with accessibility rules), `tsc -b`, Prettier, Vitest, Testing Library, Playwright, knip, ast-grep |
-| Design checks | fourteen ast-grep rules, a check of the design system itself, [impeccable](https://github.com/pbakaus/impeccable)'s detector on the source and on the rendered page |
+| Design checks | thirteen ast-grep rules, a short list of the layout classes a screen may use, a check of the design system itself, [impeccable](https://github.com/pbakaus/impeccable)'s detector on the source and on the rendered page, and a check that measures the rendered page for broken layout |
 | Backend checks | Ruff, mypy strict, import-linter, pytest, pytest-alembic, Schemathesis, deptry |
 | Across both | generated API types (openapi-typescript), a route tree check, a layout check, a no-comments check, a diff check |
 
@@ -68,7 +68,9 @@ The first baseline, or a higher one after a template update, needs the `ratchet-
 
 Claude Code runs the first two only when its session is in the project's folder. A session that started somewhere else, such as the one that created the project, needs `/cd <folder>` first, and only you can type that. It needs Claude Code 2.1.345 or later. `make doctor` warns when the hooks have not run in the current session.
 
-`make verify-fast` runs 16 checks and needs no database. `make verify` runs 22, including database tests, migration tests, API fuzzing and browser tests.
+`make verify-fast` runs 16 checks and needs no database. `make verify` runs 24, including database tests, migration tests, API fuzzing, browser tests and the design guide. The guide needs no database, so it runs beside the other browser tests, on the same build.
+
+When everything passes, `make verify` ends with "No check can tell if a screen is good", and names the pages that changed since you approved them. That is a note, not a failure.
 
 ## Four ideas that shape it
 
@@ -76,6 +78,20 @@ Claude Code runs the first two only when its session is in the project's folder.
 - **Folders are named by feature.** `backend/app/features/notes/` and `frontend/src/features/notes/` hold everything about notes. `make feature name=invoices` creates both sides from the sample. Names can have several words, such as `line_items`. The sample is in `scripts/sample/`, apart from the app, so changing the app's own notes changes no later feature, and `copier update` can improve it.
 - **The sample does not have to stay.** Once a project has a real feature, `make remove-notes` deletes notes: the page, the API, the table, the header link and the tests. The app then opens the real feature, and `make feature` keeps working. It refuses while something still uses notes, or while a change would be lost.
 - **The agent cannot lower the bar unnoticed.** The diff check compares a change with `main` and fails on new suppressions, skipped, deleted or emptied tests, lint rules turned off, looser limits, edited old migrations and new migrations that delete data. On a pull request it runs a second time from `main`'s own copy, so a change cannot rewrite its own judge, and there any change to a check fails too. A person accepts an exception with the `ratchet-override` label. GitHub cannot tell you from an agent that uses your account, so Claude Code is told not to touch that label.
+
+## When you want the exception
+
+Sometimes you want what a check refuses: an old test can go, or a card may have outlined rows. Say so, and the agent writes it down:
+
+```bash
+make accept rule=nested-cards where="#answers" reason="Outlined answer rows, approved in the drawing"
+```
+
+- Each failure of the diff check prints its own `make accept` command. A design problem on a page is named with its rule and its place. `make accept` alone lists what can be accepted now.
+- It adds one entry to `accepted.json`: one rule, in one place on one page or in one file, with your reason and the date. The diff check and the design scan of the rendered pages read that file. The same problem in a second place still fails, and so does a second suppression in the same file.
+- Claude Code asks you before it runs the command or edits the file. On a pull request, a new entry needs the `ratchet-override` label once. After the merge it needs none.
+- An entry that no longer matches anything fails, so old excuses do not pile up. An exception for a deleted test or a suppression is used up by its merge: it allows nothing later, and the next `make accept` clears it.
+- Credentials, migrations that lose data and edited old migrations are never accepted this way, not even by hand.
 
 ## The design system
 
@@ -88,7 +104,7 @@ Each project builds its own design system from shadcn components before it build
 | Patterns | `frontend/src/components/patterns/` | What the product repeats, such as a page header |
 | Screens | `frontend/src/features/`, `frontend/src/routes/` | Arrangement only: flex, grid, gap, padding and width. No colour, font, border, radius or shadow |
 
-The design guide, at `/design` in the running app, shows every component and pattern in each state. Nothing links to it. A check fails when a component or pattern is missing from it. The browser tests scan it at both widths, in light and dark, and also open each dialog, menu and select in it.
+The design guide, at `/design` in the running app, shows every component and pattern in each state, and each pattern a second time inside a card, unless it is as wide as the page. Nothing links to it. A check fails when a component or pattern is missing from it. The guide has a check of its own, `design-guide`. It scans the whole guide at both widths, in light and dark, and opens each dialog, menu and select on a desktop in light and on a phone in dark. A menu that is wrong only on a phone in light, or only on a desktop in dark, is missed. The template owns this test, in `frontend/guide-test.ts`, so an update improves it.
 
 Building it starts with a choice you make by looking, not by reading names of colours:
 
@@ -104,9 +120,10 @@ The first command puts a small bar at the bottom of the running app. It switches
 - `make design-approved` records in `app.json` that you approved the design system. Until then, `make feature` refuses. `make design-approved stock=1` keeps the starting look on purpose. Claude Code asks you before running it, and the pull request summary lists the change.
 - A new project has `success` and `warning` colours beside `destructive`, readable as text and on their own tint, in light and dark. A palette needs 20 colours for each; the 13 for sidebars and charts are filled in from them. Pages are 1024 px wide, enough for a table, and paragraphs, list rows, form fields and cards stop at a readable width.
 - Depth has four levels: fields are sunk in, then the page, raised panels, and floating menus. Each has its own shade and shadow, mixed from the palette, so a new palette keeps them. In the dark, a higher level is lighter.
-- Icons come from [Lucide](https://lucide.dev). Buttons, search fields, field errors, statuses, and empty and error states have them, and so does the sample that `make feature` copies.
+- Icons come from `src/components/icons.tsx`, which passes on the [Lucide](https://lucide.dev) icons the app uses. Everything else takes them from there, and a check says so, so another icon set means changing one file. shadcn's own components keep the icons they come with. Buttons, search fields, field errors, statuses, and empty and error states have them, and so does the sample that `make feature` copies.
 - If you have a logo, the `design-system` skill puts it in the header, the guide and the browser tab. It never draws one unless you ask.
-- Lint rules stop hand-made controls, UI libraries, inline styles and look classes in screens. Their messages say which layer to change instead.
+- Lint rules stop hand-made controls, UI libraries, inline styles and look classes in screens. Their messages say which layer to change instead. A screen may use only the classes on a list of layout classes, in `frontend/own-look.ts`.
+- The scan of the rendered page says where each problem is, such as `nested-cards: Card inside card, at #answers`. It also measures the page, and fails on a drawing shown much smaller than it asks for, text that runs out of its box, text cut off without an ellipsis, and text on top of other text.
 - A project made before this has no `"design"` value in `app.json`, and is never blocked.
 
 The `design-system` skill covers the judgment: agreeing a direction with you, tuning the components, and showing you pictures before the first screen.
@@ -119,9 +136,11 @@ A new page starts with what it is for, then the real screen with made-up data. T
 |---|---|---|
 | 1. Purpose | Writes who opens the page, what they decide and what to leave out, in `design/refunds/brief.md` | Approve |
 | 2. Screen | Builds the real screen from your design system, fed by one file, `sample.ts` | Open `/refunds`, `/refunds#empty` and `/refunds#error`, then approve |
-| 3. Keep it | `make screen-approved name=refunds` saves six pictures beside the brief: with data, empty and failed, on a desktop and a phone | Claude Code asks you first |
+| 3. Keep it | `make screen-approved name=refunds` saves the pictures beside the brief: with data, empty and failed, on a desktop and a phone | Claude Code asks you first |
 | 4. The rest | Builds the database and API, and deletes `sample.ts` | |
-| 5. Compare | Puts the finished screen beside those pictures and lists what differs | See any difference |
+| 5. Compare | `make screen name=refunds` puts the finished screen beside those pictures and lists what differs | See any difference |
+
+The pictures come from the page's own browser test, at full height. So a finished page can be approved in the same way, without going back to made-up data, and the next change shows old and new side by side. While a page is on made-up data, its test needs no database and no API. Pictures taken on another computer or in another browser are not compared, and `make verify` says so.
 
 `make verify` fails while a `sample.ts` is left, so made-up data cannot ship. The quick checks allow it, so the agent can stop and wait for you. The brief and the pictures are ordinary files in git, and the pull request summary lists new pictures. Small changes skip all of this, and you can say "skip the brief".
 
@@ -129,7 +148,7 @@ If the agent runs inside Sutra, a terminal app with a design canvas, it draws tw
 
 ## When something breaks
 
-Every response carries a request ID. The error screens show it, and the backend logs one line per request under it: route, status, time and number of database queries. `make logs errors=1` or `make logs request=<id>` shows what happened, with library frames cut from the traceback. A failed browser test prints the backend's side of that test, so an agent sees the line that crashed and not only the button that did nothing. The output ends with one line for each failed test.
+Every response carries a request ID. The error screens show it, and the backend logs one line per request under it: route, status, time and number of database queries. `make logs errors=1` or `make logs request=<id>` shows what happened, with library frames cut from the traceback. A failed browser test prints the backend's side of that test, so an agent sees the line that crashed and not only the button that did nothing. The output ends with one line for each failed test, and one for each place the design scan complained about.
 
 Sometimes Chrome itself freezes, and that looks like a broken app. `make verify` tells the two apart. If every failed test froze, while taking a picture or while closing the browser, only those tests run once more, in a new browser. A pass then says "The browser froze in 2 tests, and they passed the second time". A second freeze fails with "The browser froze. This is not a design problem". If anything else failed too, nothing is run again.
 

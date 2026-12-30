@@ -544,7 +544,7 @@ SHARED_CANARIES = [
     Canary(
         "browser test that hides the backend log",
         "frontend-lint",
-        replace(NOTES_E2E, "import { expect } from '@playwright/test'\n\nimport { test } from '../browser-test.ts'\n", "import { expect, test } from '@playwright/test'\n\n"),
+        replace(NOTES_E2E, "import { expect, type Page } from '@playwright/test'\n\nimport { test } from '../browser-test.ts'\n", "import { expect, type Page, test } from '@playwright/test'\n\n"),
         "'test' import from '@playwright/test'",
     ),
     Canary(
@@ -1468,6 +1468,7 @@ test('the guide names the project', async ({ page }) => {
 
 
 def guide_runs_once(project: Path) -> list[bool]:
+    must(["make", "check", "name=database"], project)
     done = run(["make", "check", "name=browser-tests,design-guide"], project)
     builds = re.findall(r"^ok +frontend-build ", done.stdout, flags=re.MULTILINE)
     results = [expect(done.returncode == 0 and len(builds) == 1, "the guide and the other browser tests run side by side on one build", done.stdout + done.stderr)]
