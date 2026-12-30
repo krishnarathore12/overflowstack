@@ -113,26 +113,30 @@
   max-width: none;
   pointer-events: none;
 }
-.wide { width: calc(1440 * var(--unit)); height: calc(900 * var(--unit)); }
-.tall { display: none; width: calc(390 * var(--unit)); height: calc(844 * var(--unit)); }
-.hero .copy-prompt {
+.drawing.wide { width: calc(1440 * var(--unit)); height: calc(900 * var(--unit)); }
+.drawing.tall { width: calc(390 * var(--unit)); height: calc(844 * var(--unit)); }
+.tall { display: none; }
+
+/* Its size and middle are the button's box in hero-art.json. It stays readable when the drawing is small. */
+.copy-prompt {
+  --button: max(var(--unit), .85px);
   position: absolute;
-  top: calc(50% + 25 * var(--unit));
+  top: calc(50% + 30.5 * var(--unit));
   left: 50%;
   translate: -50% -50%;
-  width: 11.75rem;
-  height: 3.125rem;
-  gap: .625rem;
-  font-size: 1.0625rem;
-  font-weight: 600;
-  letter-spacing: -.01em;
+  outline: 2px solid transparent;
 }
-.copy-prompt:hover { background: #dfe8ff; }
-.hero .copy-prompt svg { width: 1.125rem; height: 1.125rem; }
+.copy-prompt svg { overflow: visible; }
+.copy-prompt .wide { width: calc(208 * var(--button)); height: calc(79 * var(--button)); }
+.copy-prompt .tall { width: calc(188 * var(--button)); height: calc(70 * var(--button)); }
+.copy-prompt .shape { fill: #fff; }
+.copy-prompt:hover .shape { fill: #dfe8ff; }
+.copy-prompt .focus-ring { visibility: hidden; }
+.copy-prompt:focus-visible .focus-ring { visibility: visible; }
 
 @media (max-aspect-ratio: 11/10), (max-width: 899px) {
   .hero { --unit: min(100vw / 390, var(--height) / 844, 1.5px); }
   .wide { display: none; }
   .tall { display: block; }
-  .hero .copy-prompt { top: calc(50% - 4 * var(--unit)); }
+  .copy-prompt { top: calc(50% - 13 * var(--unit)); }
 }

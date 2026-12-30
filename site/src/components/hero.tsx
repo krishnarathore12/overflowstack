@@ -6,13 +6,11 @@ import { agentPrompt } from '@/data/site'
 export function Hero() {
   return (
     <main className="hero">
-      <h1 className="sr-only">It’s done, bro.</h1>
-      <p className="sr-only">
-        One prompt for your coding agent. Start a new project, or strengthen the one you have.
-      </p>
+      <h1 className="sr-only">Slop sinks here.</h1>
+      <p className="sr-only">Paste one prompt, and your agent cleans up its own mess before you see it.</p>
       <Drawing art={art.wide} className="drawing wide" />
       <Drawing art={art.tall} className="drawing tall" />
-      <CopyButton text={agentPrompt} label="Copy prompt" className="copy-prompt" />
+      <CopyButton text={agentPrompt} label="Copy prompt" wide={art.wide.button} tall={art.tall.button} />
     </main>
   )
 }
