@@ -63,6 +63,12 @@ INPUTS = {
 }
 TAIL_LINES = 40
 DEFAULT_JOBS = 8
+BUILD = "frontend-build"
+OPEN_THE_BUILD = {"browser-tests", "design-guide"}
+AFTER_A_FREEZE = {
+    FROZE_EXIT: "The browser froze. This is not a design problem, so do not change the design or the test. "
+    "Run the check again. If it freezes every time, look for code in the page that never ends."
+}
 STOP_AND_TELL = "If the check itself is wrong, stop and tell the user instead of working around it."
 
 
@@ -244,7 +250,7 @@ def builtin_checks() -> list[Check]:
             "Delete the unused file, export or package, or start using it.",
         ),
         Check(
-            "frontend-build",
+            BUILD,
             full,
             FRONTEND,
             script("bundle" if BASELINE.is_file() else "build"),
@@ -256,12 +262,19 @@ def builtin_checks() -> list[Check]:
             full,
             BACKEND,
             [*UV, "python", "../scripts/e2e.py"],
-            "Fix the user flow. The trace is in frontend/test-results.",
-            after=("database", "frontend-build"),
-            hint_by_exit={
-                FROZE_EXIT: "The browser froze. This is not a design problem, so do not change the design or the test. "
-                "Run the check again. If it freezes every time, look for code in the page that never ends."
-            },
+            "Fix the user flow. The trace is in frontend/test-results/pages.",
+            after=("database", BUILD),
+            hint_by_exit=AFTER_A_FREEZE,
+            tell=FROZE,
+        ),
+        Check(
+            "design-guide",
+            full,
+            BACKEND,
+            [*UV, "python", "../scripts/e2e.py", "--guide"],
+            "Fix the component or the pattern, or how the guide shows it. The pictures are in frontend/test-results/guide.",
+            after=(BUILD,),
+            hint_by_exit=AFTER_A_FREEZE,
             tell=FROZE,
         ),
     ]
@@ -297,6 +310,16 @@ def project_checks() -> list[Check]:
         )
         earlier = [*earlier, entry["name"]]
     return checks
+
+
+def with_one_build(available: list[Check], selected: list[Check]) -> list[Check]:
+    names = {check.name for check in selected}
+    if names >= OPEN_THE_BUILD:
+        names.add(BUILD)
+    chosen = [check for check in available if check.name in names]
+    if BUILD not in names:
+        return chosen
+    return [replace(check, command=[*check.command, "--built"]) if check.name in OPEN_THE_BUILD else check for check in chosen]
 
 
 def git(*args: str) -> subprocess.CompletedProcess[bytes]:
@@ -447,6 +470,7 @@ def run(mode: str, only: list[str]) -> int:
         names = ", ".join(c.name for c in available)
         print(f"Unknown check: {', '.join(unknown) or '(none given)'}. Available: {names}")
         return 2
+    selected = with_one_build(available, selected)
     STATE.mkdir(exist_ok=True)
     tree = fingerprint()
     started = time.monotonic()

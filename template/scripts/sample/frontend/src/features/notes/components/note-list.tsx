@@ -1,6 +1,6 @@
 import { getRouteApi } from '@tanstack/react-router'
-import { CircleAlert, RotateCw } from 'lucide-react'
 
+import { CircleAlert, RotateCw } from '@/components/icons'
 import { Row, RowList } from '@/components/patterns/row-list'
 import { RequestId } from '@/components/request-id'
 import { Button } from '@/components/ui/button'

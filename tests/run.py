@@ -293,18 +293,44 @@ DESIGN_SYSTEM_CANARIES = [
     Canary("main colour without a dark value", "frontend-design", drop_from_dark("primary"), "--primary has no dark (.dark) value"),
     Canary(
         "default controls no longer match",
-        "browser-tests",
+        "design-guide",
         replace(UI / "input.tsx", '"h-8 w-full', '"h-10 w-full'),
         "Tune the other components in src/components/ui to match",
     ),
 ]
 
+CARD_IN_CARD = '<Card><CardContent>Outer<Card id="planted"><CardContent><h3>Planted</h3><p>Some more words in here</p></CardContent></Card></CardContent></Card>'
+
+
+def plant_card_in_card(project: Path) -> None:
+    replace(NOTES_PAGE, "      <NoteForm />\n", f"      {CARD_IN_CARD}\n      <NoteForm />\n")(project)
+    prepend(NOTES_PAGE, "import { Card, CardContent } from '@/components/ui/card'\n")(project)
+
+
 SHARED_CANARIES = [
+    Canary(
+        "card inside a card, named by its place on the page",
+        "browser-tests",
+        plant_card_in_card,
+        "nested-cards: Card inside card, at #planted",
+    ),
+    Canary(
+        "card inside a card in the guide",
+        "design-guide",
+        replace(COMPONENTS / "design-guide.tsx", '    <Section title="Card">\n', f'    <Section title="Card">\n      {CARD_IN_CARD}\n'),
+        "nested-cards: Card inside card, at #planted",
+    ),
+    Canary(
+        "icon taken past the icons file",
+        "frontend-design",
+        replace(NOTES_EMPTY, "from '@/components/icons'", "from 'lucide-react'"),
+        "Icons come from '@/components/icons'",
+    ),
     Canary("stylesheet beside a screen", "frontend-design", create(NOTES_FRONTEND / "components/notes.css", ".row { color: red; }\n"), "styled outside the design system"),
     Canary("made-up data left behind a screen", "no-sample-data", create(NOTES_FRONTEND / "sample.ts", "export const notes = []\n"), "still feeds made-up data"),
     Canary(
         "button in the guide that says it opens something and does not",
-        "browser-tests",
+        "design-guide",
         replace(COMPONENTS / "design-guide.tsx", "        <Button>Save</Button>\n", '        <Button aria-haspopup="dialog">Save</Button>\n'),
         "but nothing opened",
     ),
@@ -1176,8 +1202,9 @@ CREAM = ("    --background: oklch(0.965 0 0);\n", "    --background: oklch(0.975
 GRADIENT_TEXT = ('className="font-medium"', 'className="font-medium bg-gradient-to-r from-primary to-muted bg-clip-text text-transparent"')
 
 
-def guide_scan(project: Path, spec: str = "e2e/design.spec.ts") -> subprocess.CompletedProcess[str]:
-    must(["make", "check", "name=database"], project)
+def guide_scan(project: Path, spec: str = "--guide") -> subprocess.CompletedProcess[str]:
+    if spec != "--guide":
+        must(["make", "check", "name=database"], project)
     return run(["uv", "run", "--locked", "python", "../scripts/e2e.py", spec], project / "backend")
 
 
@@ -1262,10 +1289,50 @@ test('a form field and a card are as wide as a line of text', async ({ page }) =
 """
 
 
+OLD_GUIDE_SPEC = """import { expect } from '@playwright/test'
+
+import { test } from '../browser-test.ts'
+
+test('the design guide looks right on a phone in dark', async ({ page }) => {
+  await page.goto('/design')
+  await expect(page.getByText('The copy from an older template ran')).toBeVisible()
+})
+
+test('the guide names the project', async ({ page }) => {
+  await page.goto('/design')
+  await expect(page).toHaveTitle('Canary App')
+})
+"""
+
+
+def guide_runs_once(project: Path) -> list[bool]:
+    done = run(["make", "check", "name=browser-tests,design-guide"], project)
+    builds = re.findall(r"^ok +frontend-build ", done.stdout, flags=re.MULTILINE)
+    results = [expect(done.returncode == 0 and len(builds) == 1, "the guide and the other browser tests run side by side on one build", done.stdout + done.stderr)]
+    create("frontend/e2e/design.spec.ts", OLD_GUIDE_SPEC)(project)
+    done = guide_scan(project, "e2e/design.spec.ts")
+    results.append(expect(done.returncode == 0 and "1 passed" in done.stdout, "the copy of the guide's test in an older project does not run twice, and the project's own tests in it do", done.stdout + done.stderr))
+    reset(project)
+    must(["make", "component", "name=dialog dropdown-menu select"], project)
+    guide = COMPONENTS / "design-guide.tsx"
+    prepend(guide, OVERLAY_IMPORTS)(project)
+    replace(guide, "      <Hints />\n    </div>", f"      <Hints />\n{OVERLAYS}    </div>")(project)
+    replace(UI / "select.tsx", "text-sm whitespace-nowrap", "text-base md:text-sm whitespace-nowrap")(project)
+    done = guide_scan(project)
+    pictures = project / "frontend/test-results/guide"
+    opened = sorted((path.name, "dark" if "dark" in path.parent.name else "light") for path in pictures.glob("*/open-*.png"))
+    wanted = [(f"open-{number}-{width}.png", theme) for number in (1, 2, 3) for width, theme in ((1280, "light"), (390, "dark"))]
+    whole = {(path.name, "dark" if "dark" in path.parent.name else "light") for path in pictures.glob("*/screen-*.png")}
+    results.append(expect(done.returncode == 0 and opened == sorted(wanted) and len(whole) == 4, "each menu opens on a desktop in light and on a phone in dark, and the whole guide is scanned in all four", done.stdout + done.stderr + str(opened)))
+    reset(project)
+    must(["pnpm", "install", "--frozen-lockfile", "--silent"], project / "frontend")
+    return results
+
+
 def command_design(args: argparse.Namespace) -> int:
     project = project_path(args)
     reset(project)
-    results = []
+    results = guide_runs_once(project)
 
     create(NOTES_FRONTEND / "components/shop-settings.tsx", LAYOUT_SCREEN)(project)
     done = run(["make", "check", "name=frontend-design"], project)
@@ -1851,7 +1918,7 @@ def command_freezes(args: argparse.Namespace) -> int:
     project = project_path(args)
     reset(project)
     results = []
-    mark, log, pictures = project / ".verify/froze-before", project / ".verify/browser-tests.log", project / "frontend/test-results"
+    mark, log, pictures = project / ".verify/froze-before", project / ".verify/browser-tests.log", project / "frontend/test-results/pages"
     again, stuck = "will run once more, in a new browser", "The browser froze. This is not a design problem"
     must(["make", "check", "name=database"], project)
 
@@ -2389,11 +2456,14 @@ def command_update(args: argparse.Namespace) -> int:
         copied.write_text(copied.read_text() + "\nBETTER_SAMPLE\n")
         (source / "lib" / "arriving.ts").write_text("export const arriving = 1\n")
         (source / "features/notes/components/note-arriving.tsx").write_text("export const arriving = 1\n")
+        steps = template / "template/frontend/guide-test.ts"
+        steps.write_text(steps.read_text() + "\nconst guideFix = true\n")
         release(template, "v0.2.0")
 
         updated = update_from_template(project)
         results.append(expect(updated.returncode == 0, "copier update runs", updated.stdout + updated.stderr))
         results.append(expect("new-in-v2" in (project / "verify.mk").read_text(), "a template-owned file receives the new rule"))
+        results.append(expect("guideFix" in (project / "frontend/guide-test.ts").read_text(), "a change to the test of the design guide arrives"))
         results.append(expect("hello:" in makefile.read_text(), "the project-owned Makefile keeps its own command"))
         after = mine.read_text() if mine.is_file() else ""
         results.append(expect("PROJECT_CHANGE" in after and "TEMPLATE_CHANGE" not in after, "application code is left alone"))

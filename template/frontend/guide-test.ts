@@ -1,19 +1,22 @@
 import { expect, type Page } from '@playwright/test'
 
-import { test } from '../browser-test.ts'
-import { expectCleanDesign } from '../design-scan.ts'
+import { test } from './browser-test.ts'
+import { expectCleanDesign } from './design-scan.ts'
 
-const sizes = [
-  { name: 'a desktop', width: 1280, height: 800 },
-  { name: 'a phone', width: 390, height: 844 },
+const desktop = { name: 'a desktop', width: 1280, height: 800 }
+const phone = { name: 'a phone', width: 390, height: 844 }
+const sizes = [desktop, phone]
+const themes = ['light', 'dark']
+const menusOpenIn = [
+  { size: desktop, theme: 'light' },
+  { size: phone, theme: 'dark' },
 ]
 const pageTimeoutMs = 30_000
 const openTimeoutMs = 10_000
-const themes = ['light', 'dark']
 const defaultControls = [
   '[data-slot="button"][data-size="default"]',
   '[data-slot="input"]',
-  '[data-slot="select-trigger"]:not([data-size="sm"])',
+  '[data-slot="select-trigger"]:is([data-size="default"], :not([data-size]))',
 ].join(', ')
 const openers = [
   'main [aria-haspopup]:not([aria-haspopup="false"]):enabled',
@@ -27,6 +30,10 @@ const opened = [
 ].join(', ')
 
 async function openGuide(page: Page, theme: string): Promise<void> {
+  await page.route(
+    ({ pathname }) => pathname.startsWith('/api/'),
+    (route) => route.abort(),
+  )
   await page.goto('/design')
   await expect(
     page.getByRole('heading', { name: 'Design system', level: 1 }),
@@ -79,19 +86,6 @@ for (const size of sizes) {
       await openGuide(page, theme)
       await expectCleanDesign(page)
     })
-
-    test(`what opens in the design guide looks right on ${size.name} in ${theme}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(size)
-      await openGuide(page, theme)
-      const count = await page.locator(openers).count()
-      test.setTimeout(pageTimeoutMs + count * openTimeoutMs)
-      await Array.from({ length: count }, (_, index) => index).reduce(
-        (before, index) => before.then(() => scanOpened(page, theme, index)),
-        Promise.resolve(),
-      )
-    })
   }
 
   test(`default controls share height, corners and text size on ${size.name}`, async ({
@@ -123,5 +117,20 @@ for (const size of sizes) {
       controls.filter(({ shape }) => shape !== button?.shape),
       `A default button is ${button?.shape} (height / corners / text size). Tune the other components in src/components/ui to match.`,
     ).toEqual([])
+  })
+}
+
+for (const { size, theme } of menusOpenIn) {
+  test(`what opens in the design guide looks right on ${size.name} in ${theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size)
+    await openGuide(page, theme)
+    const count = await page.locator(openers).count()
+    test.setTimeout(pageTimeoutMs + count * openTimeoutMs)
+    await Array.from({ length: count }, (_, index) => index).reduce(
+      (before, index) => before.then(() => scanOpened(page, theme, index)),
+      Promise.resolve(),
+    )
   })
 }

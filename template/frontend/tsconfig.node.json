@@ -20,9 +20,11 @@
   "include": [
     "vite.config.ts",
     "playwright.config.ts",
+    "playwright.guide.config.ts",
     "design-scan.ts",
     "detector.ts",
     "browser-test.ts",
+    "guide-test.ts",
     "design-system.ts",
     "add-component.ts",
     "looks.ts",

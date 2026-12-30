@@ -1,6 +1,6 @@
 import { type ErrorComponentProps, useRouter } from '@tanstack/react-router'
-import { RotateCw } from 'lucide-react'
 
+import { RotateCw } from '@/components/icons'
 import { PageHeader } from '@/components/patterns/page-header'
 import { RequestId } from '@/components/request-id'
 import { Button } from '@/components/ui/button'

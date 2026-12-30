@@ -1,3 +1,5 @@
+import { useId } from 'react'
+
 import {
   CircleAlert,
   CircleCheck,
@@ -12,9 +14,7 @@ import {
   Settings,
   Trash2,
   X,
-} from 'lucide-react'
-import { useId } from 'react'
-
+} from '@/components/icons'
 import { AppHeader, AppHeaderLink } from '@/components/patterns/app-header'
 import { Hint } from '@/components/patterns/hint'
 import { PageHeader } from '@/components/patterns/page-header'

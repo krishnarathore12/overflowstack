@@ -41,7 +41,7 @@ Leave the rest of the backend as it was copied until the user has approved the s
    }
    ```
 
-3. **Screen.** Before writing it, list the components it needs and compare them with `frontend/src/components/ui/` and `frontend/src/components/patterns/`. Prefer a shadcn component to building one, such as tabs to toggled buttons. Add the missing ones with the `design-system` skill first. Keep filters and page numbers in the address, through the route's search schema. Change the copied unit tests to match. The copied browser test can wait. Until the real data is in, `make check name=browser-tests` fails on that one test, but it still saves the pictures of the design guide.
+3. **Screen.** Before writing it, list the components it needs and compare them with `frontend/src/components/ui/` and `frontend/src/components/patterns/`. Prefer a shadcn component to building one, such as tabs to toggled buttons. Add the missing ones with the `design-system` skill first. Keep filters and page numbers in the address, through the route's search schema. Change the copied unit tests to match. The copied browser test can wait.
 4. **Look.** Run `make screen name=<plural>`, open its six pictures, and fix what is wrong. Then walk through the page as section 4 of the `product-ux` skill says.
 5. **Ask.** Run `make verify-fast`, start `make dev-web`, and ask the user to open `/<plural>`, `/<plural>#empty` and `/<plural>#error`. Do not use `make dev` yet, because it would apply the copied migration. Stop until they approve. Then run `make screen-approved name=<plural>`, never on your own judgment.
 

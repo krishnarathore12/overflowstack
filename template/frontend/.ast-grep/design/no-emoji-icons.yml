@@ -1,7 +1,7 @@
 id: no-emoji-icons
 language: Tsx
 severity: error
-message: 'Emoji or symbol character used in the interface. Use an icon from lucide-react, or words.'
+message: 'Emoji or symbol character used in the interface. Use an icon from @/components/icons, or words.'
 rule:
   any:
     - kind: jsx_text
