@@ -84,11 +84,23 @@ def title(name: str, feature: str) -> str:
     return html.escape(f"{words[:1].upper()}{words[1:]}{shown}, {width} pixels wide")
 
 
+def look_the_same(pairs: list[tuple[Path, Path]]) -> list[bool]:
+    unsure = [pair for pair in pairs if pair[0].read_bytes() != pair[1].read_bytes()]
+    if not unsure:
+        return [True] * len(pairs)
+    paths = [str(path) for pair in unsure for path in pair]
+    done = subprocess.run(["node", "same-picture.ts", *paths], cwd=FRONTEND, capture_output=True, text=True, check=False)
+    seen = dict(zip(unsure, json.loads(done.stdout), strict=True)) if done.returncode == 0 else {}
+    return [seen.get(pair, pair not in unsure) for pair in pairs]
+
+
 def compare(folder: Path, feature: str, old: str, new: str) -> tuple[int, int, list[str]]:
     sides = [{path.name for path in (folder / side).glob("*.png")} for side in (old, new)]
     names = sorted(sides[0] | sides[1])
     unpaired = sorted(sides[0] ^ sides[1])
-    same = {name for name in sides[0] & sides[1] if (folder / old / name).read_bytes() == (folder / new / name).read_bytes()}
+    both = sorted(sides[0] & sides[1])
+    alike = look_the_same([(folder / old / name, folder / new / name) for name in both])
+    same = {name for name, is_same in zip(both, alike, strict=True) if is_same}
     different = [name for name in names if name not in same]
     pairs = "\n".join(
         f'<section><h2>{title(name, feature)}</h2><div class="pair">{figure(folder, old, name)}{figure(folder, new, name)}</div></section>'
@@ -237,7 +249,9 @@ def since_approved() -> tuple[list[str], list[str]]:
     for folder in sorted(DESIGN.glob(f"*/{APPROVED}")):
         if not is_comparable(folder):
             elsewhere.append(folder.parent.name)
-        elif any(path.name not in now or now[path.name].read_bytes() != path.read_bytes() for path in folder.glob("*.png")):
+            continue
+        kept = sorted(folder.glob("*.png"))
+        if any(path.name not in now for path in kept) or not all(look_the_same([(path, now[path.name]) for path in kept])):
             changed.append(folder.parent.name)
     return changed, elsewhere
 

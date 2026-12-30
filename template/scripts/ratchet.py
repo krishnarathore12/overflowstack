@@ -101,6 +101,7 @@ CHECKER_CONFIG = (
     "frontend/knip.json",
     "frontend/sgconfig*.yml",
     "frontend/own-look.ts",
+    "frontend/same-picture.ts",
     "frontend/.ast-grep/*",
     "frontend/.impeccable/*",
     ".impeccable/*",

@@ -29,6 +29,7 @@
     "guide-test.ts",
     "design-system.ts",
     "own-look.ts",
+    "same-picture.ts",
     "add-component.ts",
     "looks.ts",
     "canvas.ts",

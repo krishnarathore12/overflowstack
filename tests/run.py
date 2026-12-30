@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -1863,6 +1864,22 @@ def saved_pictures(folder: Path) -> dict[str, bytes]:
     return {path.name: path.read_bytes() for path in sorted(folder.glob("*.png")) if path.read_bytes().startswith(b"\x89PNG")}
 
 
+def draw(path: Path, size: int = 60, shade: int = 200, spot: int = 0) -> Path:
+    rows = b"".join(b"\0" + bytes([shade + spot if x < 5 and y < 5 else shade for x in range(size) for _ in range(3)]) for y in range(size))
+    parts = ((b"IHDR", size.to_bytes(4, "big") * 2 + bytes([8, 2, 0, 0, 0])), (b"IDAT", zlib.compress(rows)), (b"IEND", b""))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"".join(len(body).to_bytes(4, "big") + kind + body + zlib.crc32(kind + body).to_bytes(4, "big") for kind, body in parts))
+    return path
+
+
+def tells_pictures_apart(project: Path) -> bool:
+    with tempfile.TemporaryDirectory() as scratch:
+        made = Path(scratch)
+        first = draw(made / "one.png")
+        others = [draw(made / "faint-spot.png", spot=2), draw(made / "clear-spot.png", spot=30), draw(made / "faint-page.png", shade=202), draw(made / "larger.png", size=61)]
+        done = run(["node", "same-picture.ts", *(str(path) for other in others for path in (first, other))], project / "frontend")
+    return expect(done.stdout == "[true,false,false,false]", "a faint flicker in one spot is the same picture; a clear spot, a faint change of the whole page and another size are not", done.stdout + done.stderr)
+
+
 def finished_page(project: Path) -> list[bool]:
     kept, drafts = project / "design/notes/approved", project / "frontend/test-results/screens/notes"
     done = run(["make", "screen-approved", "name=nothing"], project)
@@ -1889,7 +1906,7 @@ def finished_page(project: Path) -> list[bool]:
     done = run(["make", "screen-approved", "name=notes"], project)
     results.append(expect(done.returncode != 0 and "Show it on a desktop, 1280, and on a phone, 390" in done.stdout and saved_pictures(kept) == approved, "a page that its test never shows on a phone cannot be approved", done.stdout + done.stderr))
     reset(project)
-    return results
+    return [*results, tells_pictures_apart(project)]
 
 
 def command_screens(args: argparse.Namespace) -> int:
