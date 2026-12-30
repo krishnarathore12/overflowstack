@@ -22,13 +22,13 @@ make doctor     # confirms the setup is complete
 make verify     # every check
 ```
 
-Then ask the agent for a design system and approve it, before the first feature. `make feature` refuses until you do. See [The design system](#the-design-system).
+Then ask the agent for a design system and approve it, before the first feature. `make feature` refuses until you do. The project starts with a finished look, which you can see at `/design` after `make dev`: keep it, or choose your own colours, font and corners. See [The design system](#the-design-system).
 
 You need `git`, `make`, [`uv`](https://docs.astral.sh/uv/), Node 26 with `pnpm`, `jq`, `gitleaks`, and Postgres (Docker Compose, or any server at `DATABASE_URL`).
 
 Copier uses the newest [release](https://github.com/krishnarathore12/overflowstack/releases). Add `--vcs-ref=HEAD` for changes that are not released yet.
 
-Later, `uvx copier update` pulls the checks of a newer release into the project. It leaves your app's own files alone, and `make template-news` lists what is new for them.
+Later, `uvx copier update` pulls the checks of a newer release into the project. It leaves your app's own files alone, its look included, and `make template-news` lists what is new for them.
 
 The backend is Python. An earlier version also offered Rust, with proofs in Lean. It was removed on 29 December 2026, and commit `2af2b73` is the last one that has it. Copier refuses to make or update a Rust project now.
 
@@ -83,7 +83,7 @@ Each project builds its own design system from shadcn components before it build
 
 | Layer | Where | What it holds |
 |---|---|---|
-| Tokens | `frontend/src/index.css` | Colours for light and dark, type, radius and shadow. Tailwind's own colours are switched off |
+| Tokens | `frontend/src/index.css` | Colours for light and dark, type, radius and depth. Tailwind's own colours are switched off |
 | Components | `frontend/src/components/ui/` | shadcn components, tuned to the project, and nothing shadcn does not have |
 | Patterns | `frontend/src/components/patterns/` | What the product repeats, such as a page header |
 | Screens | `frontend/src/features/`, `frontend/src/routes/` | Arrangement only: flex, grid, gap, padding and width. No colour, font, border, radius or shadow |
@@ -103,7 +103,8 @@ The first command puts a small bar at the bottom of the running app. It switches
 - `make component name="select pagination"` adds components from shadcn. A new component often brings stock copies of ones you already tuned, such as `button`. The command puts yours back, lists what is new, and fails until the type check passes.
 - `make design-approved` records in `app.json` that you approved the design system. Until then, `make feature` refuses. `make design-approved stock=1` keeps the starting look on purpose. Claude Code asks you before running it, and the pull request summary lists the change.
 - A new project has `success` and `warning` colours beside `destructive`, readable as text and on their own tint, in light and dark. A palette needs 20 colours for each; the 13 for sidebars and charts are filled in from them. Pages are 1024 px wide, enough for a table, and paragraphs, list rows, form fields and cards stop at a readable width.
-- Depth has four levels: fields are sunk in, then the page, raised panels, and floating menus. Each has its own shade and shadow, mixed from the palette, so a new palette keeps them.
+- Depth has four levels: fields are sunk in, then the page, raised panels, and floating menus. Each has its own shade and shadow, mixed from the palette, so a new palette keeps them. In the dark, a higher level is lighter.
+- Icons come from [Lucide](https://lucide.dev). Buttons, search fields, field errors, statuses, and empty and error states have them, and so does the sample that `make feature` copies.
 - If you have a logo, the `design-system` skill puts it in the header, the guide and the browser tab. It never draws one unless you ask.
 - Lint rules stop hand-made controls, UI libraries, inline styles and look classes in screens. Their messages say which layer to change instead.
 - A project made before this has no `"design"` value in `app.json`, and is never blocked.
@@ -174,6 +175,8 @@ Do not install dependencies inside `template/`. Copier copies that folder as it 
 
 ## Self-tests
 
+If your clone has the release tags, `generate` builds the newest release and not your changes. Commit them, then run the tests in a copy made with `git clone --no-tags`.
+
 ```bash
 uv run --no-project --python 3.13 python tests/run.py generate /tmp/probe
 uv run --no-project --python 3.13 python tests/run.py green /tmp/probe      # a fresh project passes
@@ -195,14 +198,14 @@ uv run --no-project --python 3.13 python tests/run.py isolation             # tw
 uv run --no-project --python 3.13 python tests/run.py update                # an update leaves no conflicts
 ```
 
-Results on 29 December 2026, after `make remove-notes` was added, on an Apple-silicon Mac against a local Postgres 17. Rows marked * are from 23 December, rows marked ** from 15 December and rows marked † from 27 December; they were not run again. Rows marked ‡ are from the run of that day on GitHub, on Linux:
+Results on 30 December 2026, for release 0.1.1, on GitHub, on Linux. The marked rows were not run again. They are from an Apple-silicon Mac: ** from 15 December, * from 23 December, † from 27 December and ‡ from 29 December:
 
 | Test | Result |
 |---|---|
 | Fresh project, `make verify-fast` † | 16 checks pass; 14.5 s with every check run, 2 s after a backend edit, 4.8 s after a frontend edit, 0.3 s when nothing changed |
-| Fresh project, `make verify` | 22 checks pass in 56 s, most of it browser tests, which include the design guide; it never skips a check |
-| Skipping unchanged checks | 9 of 9 behaviours: every planted mistake in the quick checks still fails right after a skipped, passing run |
-| Planted mistakes ‡ | 95 of 95 caught, each by the check that owns it |
+| Fresh project, `make verify` | 22 checks pass in 51 s, most of it browser tests, which include the design guide; it never skips a check |
+| Skipping unchanged checks ‡ | 9 of 9 behaviours: every planted mistake in the quick checks still fails right after a skipped, passing run |
+| Planted mistakes | 95 of 95 caught, each by the check that owns it |
 | Commit, push, stop and pull request gates (`gates`) | 18 of 18 behaviours: hidden changes are refused, a draft brief does not block a commit, and a change that switches off its own diff check is still caught |
 | Feature names (`features`) | 8 of 8 behaviours: `line_items` and `categories` pass every check once the header links to them, and `returns`, `cases`, `links` and `news` are refused. |
 | Hook scripts, fed sample input | 32 of 32 behaviours, with `make doctor` noticing that they have not run |
@@ -212,9 +215,9 @@ Results on 29 December 2026, after `make remove-notes` was added, on an Apple-si
 | Deleting notes (`remove`) | 14 of 14 behaviours: every check passes without notes, `make feature` then makes a feature that passes every check, and notes that became a real feature, or a migration that drops more than its table, are still refused |
 | Drawing screens (`canvas`) | 9 of 9 behaviours: classes the app has never used show up in a drawing, a class without a style is named, an open dialog, menu and select are saved as HTML, and running it again changes no drawing |
 | A frozen browser (`freezes`) | 11 of 11 behaviours: a page that locks up once passes the second time and `make verify` says so; one that locks up every time, a design problem, and a freeze beside a real failure all fail. The freezes were planted |
-| Old problems (`baseline`) ‡ | 28 of 28 behaviours: the problems a project already has are allowed, a new one fails, and the counts only go down |
-| Refactoring (`refactor`) ‡ | 23 of 23 behaviours: on a `refactor/` branch, a change to a recorded test, an answer of the API, a picture from before or the database is refused |
-| `copier update` between made-up versions (`update`) ‡ | 23 of 23 behaviours: no conflict markers, the app's own files are left alone, the sample that `make feature` copies is improved, and a Rust project is refused and left as it is. A Python project made before Rust was removed also updates without a conflict |
+| Old problems (`baseline`) | 28 of 28 behaviours: the problems a project already has are allowed, a new one fails, and the counts only go down |
+| Refactoring (`refactor`) | 23 of 23 behaviours: on a `refactor/` branch, a change to a recorded test, an answer of the API, a picture from before or the database is refused |
+| `copier update` between made-up versions (`update`) | 23 of 23 behaviours: no conflict markers, the app's own files are left alone, the sample that `make feature` copies is improved, and a Rust project is refused and left as it is. A Python project made before Rust was removed also updates without a conflict |
 | Two projects side by side | 7 of 7 isolation behaviours |
 | Two projects, each with its own Docker Postgres * | both pass all 21 checks at the same time, and a note saved in one does not appear in the other |
 | `make setup` then `make doctor` * | works, and is safe to run again |
@@ -238,6 +241,7 @@ Results on 29 December 2026, after `make remove-notes` was added, on an Apple-si
 - Dark mode in the screens. The design guide is scanned in dark at both widths, but nothing in the sample screens turns dark mode on, so no scan covers them in dark.
 - The GitHub Actions workflows inside a generated project, including `diff-check`, and `scripts/github_ruleset.sh`. They have never run.
 - Changed-line coverage, the migration SQL report and the weekly reports. Written, not run.
+- Safari, Firefox and a real phone. The browser tests use Chromium, at the width of a desktop and of a phone.
 - Windows. The ast-grep call in `frontend/package.json` uses a path that will not work on Windows.
 
 ## Licence
