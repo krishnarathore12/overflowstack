@@ -21,7 +21,7 @@ Run `make check` to list the checks. If one should have caught this, fix that ch
 | A type that does not allow it | the code |
 | An existing lint rule, turned on | `frontend/.oxlintrc.json`, or `[tool.ruff.lint]` `extend-select` in `backend/pyproject.toml` |
 | A forbidden import | `[[tool.importlinter.contracts]]` in `backend/pyproject.toml` |
-| A code pattern in TypeScript | a new file in `frontend/.ast-grep/design/` for looks, `frontend/.ast-grep/rules/` for the rest |
+| A code pattern in TypeScript | a new file in `frontend/.ast-grep/design/` for looks, `frontend/.ast-grep/rules/` for the rest. The classes a screen may use are a list in `frontend/own-look.ts` |
 | Behaviour | a test next to the feature |
 | Anything else | a script in `scripts/`, listed in `verify.project.json` |
 

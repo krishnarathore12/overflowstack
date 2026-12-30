@@ -20,14 +20,19 @@
   "include": [
     "vite.config.ts",
     "playwright.config.ts",
+    "playwright.guide.config.ts",
+    "accepted.ts",
     "design-scan.ts",
     "detector.ts",
+    "layout-check.ts",
     "browser-test.ts",
+    "guide-test.ts",
     "design-system.ts",
+    "own-look.ts",
+    "same-picture.ts",
     "add-component.ts",
     "looks.ts",
     "canvas.ts",
-    "screen-approved.ts",
     "e2e"
   ]
 }

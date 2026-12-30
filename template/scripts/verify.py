@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from browser_report import FROZE, FROZE_EXIT
+from pictures import since_approved
 
 ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / ".verify"
@@ -63,6 +64,13 @@ INPUTS = {
 }
 TAIL_LINES = 40
 DEFAULT_JOBS = 8
+BUILD = "frontend-build"
+PAGES = "browser-tests"
+OPEN_THE_BUILD = {PAGES, "design-guide"}
+AFTER_A_FREEZE = {
+    FROZE_EXIT: "The browser froze. This is not a design problem, so do not change the design or the test. "
+    "Run the check again. If it freezes every time, look for code in the page that never ends."
+}
 STOP_AND_TELL = "If the check itself is wrong, stop and tell the user instead of working around it."
 
 
@@ -197,7 +205,7 @@ def builtin_checks() -> list[Check]:
             "frontend-design",
             fast,
             FRONTEND,
-            script("design-system", "design-rules", "design-scan", paths="src index.html"),
+            script("design-system", "design-rules", "own-look", "design-scan", paths="src index.html"),
             "Change the design as the message says. Do not hide the finding.",
         ),
         Check(
@@ -244,7 +252,7 @@ def builtin_checks() -> list[Check]:
             "Delete the unused file, export or package, or start using it.",
         ),
         Check(
-            "frontend-build",
+            BUILD,
             full,
             FRONTEND,
             script("bundle" if BASELINE.is_file() else "build"),
@@ -252,17 +260,32 @@ def builtin_checks() -> list[Check]:
             after=("frontend-types",),
         ),
         Check(
-            "browser-tests",
+            PAGES,
             full,
             BACKEND,
             [*UV, "python", "../scripts/e2e.py"],
-            "Fix the user flow. The trace is in frontend/test-results.",
-            after=("database", "frontend-build"),
-            hint_by_exit={
-                FROZE_EXIT: "The browser froze. This is not a design problem, so do not change the design or the test. "
-                "Run the check again. If it freezes every time, look for code in the page that never ends."
-            },
+            "Fix the user flow. The trace is in frontend/test-results/pages.",
+            after=("database", BUILD),
+            hint_by_exit=AFTER_A_FREEZE,
             tell=FROZE,
+        ),
+        Check(
+            "design-guide",
+            full,
+            BACKEND,
+            [*UV, "python", "../scripts/e2e.py", "--guide"],
+            "Fix the component or the pattern, or how the guide shows it. The pictures are in frontend/test-results/guide.",
+            after=(BUILD,),
+            hint_by_exit=AFTER_A_FREEZE,
+            tell=FROZE,
+        ),
+        Check(
+            "accepted-exceptions",
+            full,
+            ROOT,
+            [*PY, "scripts/accept.py", "--unused"],
+            "Do what the message says. The user agreed to an exception that no page needed in this run.",
+            after=(PAGES, "design-guide"),
         ),
     ]
     checks = [replace(check, inputs=INPUTS.get(check.name, ())) for check in checks]
@@ -297,6 +320,16 @@ def project_checks() -> list[Check]:
         )
         earlier = [*earlier, entry["name"]]
     return checks
+
+
+def with_one_build(available: list[Check], selected: list[Check]) -> list[Check]:
+    names = {check.name for check in selected}
+    if names >= OPEN_THE_BUILD:
+        names.add(BUILD)
+    chosen = [check for check in available if check.name in names]
+    if BUILD not in names:
+        return chosen
+    return [replace(check, command=[*check.command, "--built"]) if check.name in OPEN_THE_BUILD else check for check in chosen]
 
 
 def git(*args: str) -> subprocess.CompletedProcess[bytes]:
@@ -439,6 +472,15 @@ def report_failure(check: Check, code: int, output: str) -> None:
         print(f"       What to do: {hint} {STOP_AND_TELL}")
 
 
+def say_what_was_not_judged() -> None:
+    changed, elsewhere = since_approved()
+    print("No check can tell if a screen is good.")
+    if changed:
+        print(f"Changed since you approved them: {', '.join(changed)}. `make screen name={changed[0]}` shows old and new side by side.")
+    if elsewhere:
+        print(f"Approved on another computer or browser, so not compared: {', '.join(elsewhere)}")
+
+
 def run(mode: str, only: list[str]) -> int:
     available = [*builtin_checks(), *project_checks()]
     selected = [c for c in available if (c.name in only if only else mode in c.modes)]
@@ -447,6 +489,7 @@ def run(mode: str, only: list[str]) -> int:
         names = ", ".join(c.name for c in available)
         print(f"Unknown check: {', '.join(unknown) or '(none given)'}. Available: {names}")
         return 2
+    selected = with_one_build(available, selected)
     STATE.mkdir(exist_ok=True)
     tree = fingerprint()
     started = time.monotonic()
@@ -501,7 +544,9 @@ def run(mode: str, only: list[str]) -> int:
         print(f"\nNOT VERIFIED: {len(failed)} of {len(results)} checks failed in {total:.1f}s: {', '.join(failed)}")
         return 1
     skipped = f", {len(unchanged)} unchanged since they last passed" if unchanged else ""
-    print(f"\nVerified: {len(results)} checks passed in {total:.1f}s ({record['mode']}{skipped}). Evidence: .verify/last.json")
+    print(f"\n{len(results)} check{'' if len(results) == 1 else 's'} passed in {total:.1f}s ({record['mode']}{skipped}). Evidence: .verify/last.json")
+    if PAGES in [check.name for check in selected]:
+        say_what_was_not_judged()
     return 0
 
 

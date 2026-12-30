@@ -9,13 +9,13 @@ The checks already cover colours, one-off sizes, nested cards, contrast and over
 
 ## 1. Look
 
-Run `make check name=browser-tests`. Every design scan saves a picture at `frontend/test-results/<test>/screen-<width>.png`. Open each one for the screen you are reviewing.
+Run `make check name=browser-tests,design-guide`. Every design scan saves a picture at `frontend/test-results/pages/<test>/screen-<width>.png`. Open each one for the screen you are reviewing.
 
 You need to see it with data, empty, on an error, and at 390 pixels wide. If a state has no picture, add a test that reaches it and calls `expectCleanDesign(page)`. Do not review from the code.
 
-Open the design guide's pictures too, from the test of `/design`, and compare. The screen should look like the same product: the same components, used as the guide shows them.
+Open the design guide's pictures too, in `frontend/test-results/guide/`, and compare. The screen should look like the same product: the same components, used as the guide shows them.
 
-If `design/<plural>/` has pictures the user approved, open each one beside the new picture of the same state and width. List every difference in order, grouping, spacing, wording and colour, apart from the data itself. If the feature is new, put back what changed, or ask the user about it. If the user has asked for a different look or layout since then, the pictures are out of date: do not undo the change. To replace them, feed the screen from a `sample.ts` again, as the `build-feature` skill says, ask the user to approve it, run `make screen-approved name=<plural>`, and go back to the real data. If a `brief.md` is there, check that the screen shows what it lists and leaves out what it leaves out.
+If `design/<plural>/approved/` has pictures, run `make screen name=<plural>` and open the comparison it names, with old and new side by side. List every difference in order, grouping, spacing, wording and colour, apart from the data itself. If the feature is new, put back what changed, or ask the user about it. If the user has asked for a different look or layout since then, the pictures are out of date: do not undo the change. Show the user the comparison, and when they approve the new look, run `make screen-approved name=<plural>`. It works on a finished page too. If a `brief.md` is there, check that the screen shows what it lists and leaves out what it leaves out.
 
 ## 2. Ask
 

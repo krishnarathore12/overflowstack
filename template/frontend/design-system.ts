@@ -89,6 +89,7 @@ const PATTERNS = 'src/components/patterns'
 const GUIDE = 'src/components/design-guide.tsx'
 const ROUTE = 'src/routes/design.tsx'
 const STYLES = 'src/index.css'
+const ICONS = 'src/components/icons.tsx'
 const HOOKS = 'hooks'
 const PALETTE_OFF =
   '@theme { --color-*: initial; --color-black: #000; --color-white: #fff; }'
@@ -331,6 +332,44 @@ function guideProblems(): Problem[] {
   return problems
 }
 
+function namesFrom(source: string, path: string): string[] {
+  const statement = new RegExp(
+    String.raw`^import\s+\{([^}]*)\}\s+from\s*['"]${path}['"]`,
+    'gm',
+  )
+  return [...source.matchAll(statement)].flatMap(([, list]) =>
+    (list ?? '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter((name) => /^[A-Z]/.test(name)),
+  )
+}
+
+function inCardProblems(): Problem[] {
+  const guide = read(GUIDE)
+  if (!/<InCard[\s>]/.test(guide)) {
+    return []
+  }
+  const placed = [...guide.matchAll(/<(InCard|PageWide)[\s>][\s\S]*?<\/\1>/g)]
+    .map(([block]) => block)
+    .join('\n')
+  return entries(PATTERNS)
+    .map(({ name }) => name.replace(/\.tsx$/, ''))
+    .filter((name) => {
+      const parts = namesFrom(guide, `@/components/patterns/${name}`)
+      return (
+        parts.length > 0 &&
+        !parts.some((part) => new RegExp(String.raw`<${part}\b`).test(placed))
+      )
+    })
+    .map((name) => ({
+      rule: 'not-shown-in-a-card',
+      path: `${PATTERNS}/${name}.tsx`,
+      text: `the design guide does not show it inside a card, where it can look wrong. In ${GUIDE}, show it a second time in <InCard>, or in <PageWide> if it is as wide as the page.`,
+      guide: true,
+    }))
+}
+
 function withoutComments(css: string): string {
   return css.replaceAll(/\/\*[\s\S]*?\*\//g, '')
 }
@@ -459,11 +498,47 @@ function stylesheetProblems(): Problem[] {
   })
 }
 
+function packagesIn(source: string): string[] {
+  return [...source.matchAll(/^(?:import|export)\b[^'"]*?['"]([^'"]+)['"]/gm)]
+    .map(([, name]) => name ?? '')
+    .filter((name) => !/^(?:\.|@\/|react$)/.test(name))
+}
+
+function sources(folder: string): string[] {
+  return entries(folder).flatMap((entry) => {
+    const path = `${folder}/${entry.name}`
+    if (entry.folder) {
+      return path === UI ? [] : sources(path)
+    }
+    return /\.tsx?$/.test(entry.name) && path !== ICONS ? [path] : []
+  })
+}
+
+function iconProblems(): Problem[] {
+  const sets = packagesIn(read(ICONS))
+  if (sets.length === 0) {
+    return []
+  }
+  return sources('src').flatMap((path) =>
+    packagesIn(read(path))
+      .filter((name) => sets.includes(name))
+      .map((name) =>
+        problem(
+          'icon-from-elsewhere',
+          path,
+          `takes an icon straight from ${name}. Icons come from '@/components/icons'. Export the icon there, in ${ICONS}, and import it from there, so that the icon set can change in one file.`,
+        ),
+      ),
+  )
+}
+
 function designSystemProblems(): Problem[] {
   return [
+    ...iconProblems(),
     ...uiProblems(),
     ...patternProblems(),
     ...guideProblems(),
+    ...inCardProblems(),
     ...colourProblems(),
     ...stylesheetProblems(),
   ]

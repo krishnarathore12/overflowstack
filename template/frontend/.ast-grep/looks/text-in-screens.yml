@@ -1,0 +1,121 @@
+id: class
+language: Tsx
+severity: error
+message: 'Classes that a screen gives to an element. own-look.ts reads them.'
+utils:
+  carries-classes:
+    any:
+      - kind: string
+      - kind: template_string
+      - kind: jsx_expression
+      - kind: parenthesized_expression
+      - kind: ternary_expression
+      - kind: binary_expression
+        has: { field: operator, regex: '^(&&|\|\||\?\?)$' }
+  carries-classes-in-cn:
+    any:
+      - matches: carries-classes
+      - kind: arguments
+      - kind: array
+      - kind: object
+      - kind: pair
+  class-position:
+    any:
+      - inside:
+          kind: jsx_attribute
+          stopBy: { not: { matches: carries-classes } }
+          has: { kind: property_identifier, regex: '[cC]lass' }
+      - inside:
+          kind: pair
+          stopBy: { not: { matches: carries-classes } }
+          has: { field: key, regex: '[cC]lass' }
+      - inside:
+          kind: call_expression
+          stopBy: { not: { matches: carries-classes-in-cn } }
+          has: { field: function, regex: '^(cn|clsx)$' }
+  component-prop:
+    inside:
+      kind: jsx_attribute
+      stopBy: { not: { matches: carries-classes } }
+      not:
+        has:
+          kind: property_identifier
+          regex: '^(aria-|data-|on[A-Z])|^(title|label|description|placeholder|value|name|text|message|content|id|key|type|href|to|from|src|alt|htmlFor|role|lang|dir|autoComplete|inputMode|pattern|accept)$|[a-z](Title|Label|Description|Placeholder|Value|Name|Text|Message|Content|Id|Key|Type)$'
+      inside:
+        any:
+          - kind: jsx_opening_element
+          - kind: jsx_self_closing_element
+        has: { field: name, regex: '^([A-Z]|\w+\.)' }
+rule:
+  kind: string_fragment
+  matches: class-position
+files:
+  - src/**/*.tsx
+ignores:
+  - src/lib/highlighter.tsx
+  - src/components/ui/**
+  - src/components/patterns/**
+  - src/components/design-guide.tsx
+  - src/**/*.test.tsx
+  - src/test/**
+---
+id: prop
+language: Tsx
+severity: error
+message: 'Text that a screen gives to a component. own-look.ts looks for classes in it.'
+utils:
+  carries-classes:
+    any:
+      - kind: string
+      - kind: template_string
+      - kind: jsx_expression
+      - kind: parenthesized_expression
+      - kind: ternary_expression
+      - kind: binary_expression
+        has: { field: operator, regex: '^(&&|\|\||\?\?)$' }
+  carries-classes-in-cn:
+    any:
+      - matches: carries-classes
+      - kind: arguments
+      - kind: array
+      - kind: object
+      - kind: pair
+  class-position:
+    any:
+      - inside:
+          kind: jsx_attribute
+          stopBy: { not: { matches: carries-classes } }
+          has: { kind: property_identifier, regex: '[cC]lass' }
+      - inside:
+          kind: pair
+          stopBy: { not: { matches: carries-classes } }
+          has: { field: key, regex: '[cC]lass' }
+      - inside:
+          kind: call_expression
+          stopBy: { not: { matches: carries-classes-in-cn } }
+          has: { field: function, regex: '^(cn|clsx)$' }
+  component-prop:
+    inside:
+      kind: jsx_attribute
+      stopBy: { not: { matches: carries-classes } }
+      not:
+        has:
+          kind: property_identifier
+          regex: '^(aria-|data-|on[A-Z])|^(title|label|description|placeholder|value|name|text|message|content|id|key|type|href|to|from|src|alt|htmlFor|role|lang|dir|autoComplete|inputMode|pattern|accept)$|[a-z](Title|Label|Description|Placeholder|Value|Name|Text|Message|Content|Id|Key|Type)$'
+      inside:
+        any:
+          - kind: jsx_opening_element
+          - kind: jsx_self_closing_element
+        has: { field: name, regex: '^([A-Z]|\w+\.)' }
+rule:
+  kind: string_fragment
+  matches: component-prop
+files:
+  - src/**/*.tsx
+ignores:
+  - src/lib/highlighter.tsx
+  - src/components/ui/**
+  - src/components/patterns/**
+  - src/components/design-guide.tsx
+  - src/**/*.test.tsx
+  - src/test/**

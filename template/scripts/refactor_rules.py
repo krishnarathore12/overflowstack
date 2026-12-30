@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Callable, Mapping
 from fnmatch import fnmatch
 from typing import Any
@@ -33,13 +34,8 @@ def parts(suffix: str, text: str) -> list[str]:
     return [part for piece in PART[suffix].split(code) if (part := squeezed(piece))]
 
 
-def edited_tests(suffix: str, old: str, new: str) -> bool:
-    left = parts(suffix, new)
-    for part in parts(suffix, old):
-        if part not in left:
-            return True
-        left.remove(part)
-    return False
+def edited_tests(suffix: str, old: str, new: str) -> int:
+    return sum((Counter(parts(suffix, old)) - Counter(parts(suffix, new))).values())
 
 
 def shape(document: dict[str, Any], schema: dict[str, Any], where: str, seen: tuple[str, ...] = ()) -> Shape:
@@ -124,25 +120,25 @@ def refactor_findings(
     moved: Mapping[str, str],
     before: Callable[[str], str],
     after: Callable[[str], str],
-) -> list[str]:
+) -> list[tuple[str, str, int]]:
     if not branch.startswith(BRANCH):
         return []
     came_from = {new: old for old, new in moved.items()}
-    findings = []
+    findings: list[tuple[str, str, int]] = []
     for path, status in changes.items():
         original = came_from.get(path, path)
         old = before(original)
         if status != "D" and old and any(fnmatch(original, pattern) for pattern in RECORDED_TESTS):
             suffix = original[original.rindex("."):]
-            if edited_tests(suffix, old, after(path)):
-                findings.append(f"{path} was edited, but it records what the feature did before. Put it back and fix the code. New tests are fine")
+            if edited := edited_tests(suffix, old, after(path)):
+                findings.append((path, f"{path} was edited, but it records what the feature did before. Put it back and fix the code. New tests are fine", edited))
         if fnmatch(path, RECORDED_PICTURES):
-            findings.append(f"{path} records how the page looked before. Put it back")
+            findings.append((path, f"{path} records how the page looked before. Put it back", 1))
         if status == "A" and fnmatch(path, MIGRATIONS):
-            findings.append(f"{path} changes the database, which is not a refactor. Do that in a pull request of its own")
+            findings.append((path, f"{path} changes the database, which is not a refactor. Do that in a pull request of its own", 1))
     if OPENAPI in changes:
         try:
-            findings.extend(f"the API answers differently: {change}" for change in api_changes(before(OPENAPI), after(OPENAPI)))
+            findings.extend((f"{OPENAPI}: {change}", f"the API answers differently: {change}", 1) for change in api_changes(before(OPENAPI), after(OPENAPI)))
         except (ValueError, KeyError, TypeError) as broken:
-            findings.append(f"{OPENAPI} could not be compared ({broken}). Run `make api-types`")
-    return [f"on a {BRANCH} branch, {finding}" for finding in findings]
+            findings.append((OPENAPI, f"{OPENAPI} could not be compared ({broken}). Run `make api-types`", 1))
+    return [(where, f"on a {BRANCH} branch, {message}", number) for where, message, number in findings]

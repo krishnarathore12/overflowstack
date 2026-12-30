@@ -1,6 +1,6 @@
 import { getRouteApi } from '@tanstack/react-router'
-import { Search } from 'lucide-react'
 
+import { Search } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import {

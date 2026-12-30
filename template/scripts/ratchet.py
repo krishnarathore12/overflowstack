@@ -8,16 +8,20 @@ import re
 import subprocess
 import sys
 import tomllib
+from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
+from accepted import NAME as ACCEPTED
+from accepted import NEW_EXCEPTION, AcceptedError, Entry, Weakness, refusal
+from accepted import parse as parse_accepted
 from baseline import NAME as BASELINE
 from baseline import BaselineError, after_moves, problems, worse
 from baseline import parse as parse_baseline
-from checks_in_tests import compare
+from checks_in_tests import checks_per_test, compare
 from moves import moved_files
-from refactor_rules import refactor_findings
+from refactor_rules import RECORDED_PICTURES, refactor_findings
 from sample_files import MODELS, SAMPLE_FOLDER, SAMPLE_PLURAL, is_from_the_sample, left_in_the_app
 
 HOME = Path(__file__).resolve().parent.parent
@@ -58,6 +62,7 @@ TEST_FILES = (
     "*.test.tsx",
     "*.spec.ts",
     "*.spec.tsx",
+    "frontend/guide-test.ts",
 )
 TEST_DEFINITIONS = {
     ".py": r"^[ \t]*(?:async[ \t]+)?def[ \t]+test_\w+",
@@ -94,22 +99,25 @@ CHECKER_CONFIG = (
     "frontend/.oxlintrc*.json",
     "frontend/tsconfig*.json",
     "frontend/knip.json",
-    "frontend/sgconfig.yml",
+    "frontend/sgconfig*.yml",
+    "frontend/own-look.ts",
+    "frontend/same-picture.ts",
     "frontend/.ast-grep/*",
     "frontend/.impeccable/*",
     ".impeccable/*",
     "frontend/vite.config.*",
     "frontend/vitest.config.*",
-    "frontend/playwright.config.*",
+    "frontend/playwright.*",
+    "frontend/guide-test.ts",
+    "frontend/accepted.ts",
     "frontend/design-scan.ts",
     "frontend/detector.ts",
+    "frontend/layout-check.ts",
     "frontend/design-system.ts",
     "frontend/add-component.ts",
     "frontend/looks.ts",
     "frontend/canvas.ts",
-    "frontend/screen-approved.ts",
     "frontend/browser-test.ts",
-    "frontend/sgconfig.design.yml",
     "frontend/pnpm-workspace.yaml",
 )
 DESIGN_SYSTEM = (
@@ -120,11 +128,23 @@ DESIGN_SYSTEM = (
 )
 APPROVED_SCREENS = ("design/*/*.png",)
 REFACTOR_PICTURES = ("design/*/before/*", "design/*/after/*")
+GUIDE_TEST = "frontend/guide-test.ts"
+OLD_GUIDE_TEST = "frontend/e2e/design.spec.ts"
+IN_THE_GUIDE_TEST = {
+    "the design guide looks right on ${size.name} in ${theme}",
+    "what opens in the design guide looks right on ${size.name} in ${theme}",
+    "default controls share height, corners and text size on ${size.name}",
+}
+DIFF_RULES = {
+    "test-file-deleted", "fewer-tests", "test-checks-nothing", "lint-rule-off", "snapshot-flag",
+    "threshold-loosened", "refactor-changed",
+}
 ADVICE = (
     "What to do: remove the weakening and fix the cause in the code. "
     "If a test or a check is itself wrong, stop and tell the user. "
-    "A justified exception needs a person: they read this list and add the `ratchet-override` label to the pull request. "
-    "Never add that label yourself."
+    "If the user has already said that they want one of these, run the `make accept` command behind it with their reason, "
+    "which asks them once more and writes it down in accepted.json. "
+    "On a pull request a person reads this list and adds the `ratchet-override` label. Never add that label yourself."
 )
 
 
@@ -180,15 +200,25 @@ def count(pattern: str, text: str) -> int:
     return len(re.findall(pattern, text, flags=re.MULTILINE))
 
 
-def marker_findings(base: str, changes: dict[str, str]) -> list[str]:
+def rule_name(label: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+
+
+def diff_rules() -> set[str]:
+    return DIFF_RULES | {rule_name(label) for label in (*SUPPRESSIONS, *SKIPS)}
+
+
+def marker_findings(base: str, changes: dict[str, str]) -> list[Weakness]:
     findings = []
     code = [p for p in changes if p.endswith(CODE_SUFFIXES) and not matches(p, NOT_COUNTED)]
     for label, pattern in {**SUPPRESSIONS, **SKIPS}.items():
         deltas = {p: count(pattern, after(p)) - count(pattern, before(base, p)) for p in code}
-        net = sum(deltas.values())
-        if net > 0:
-            where = ", ".join(f"{p} (+{d})" for p, d in sorted(deltas.items()) if d > 0)
-            findings.append(f"new {label}: {net} more than on the base branch, in {where}")
+        if sum(deltas.values()) > 0:
+            findings.extend(
+                Weakness(rule_name(label), path, f"new {label}: {more} more than on the base branch, in {path}", more)
+                for path, more in sorted(deltas.items())
+                if more > 0
+            )
     return findings
 
 
@@ -202,32 +232,43 @@ def moved_tests(base: str, changes: dict[str, str]) -> dict[str, str]:
     }
 
 
-def test_findings(base: str, changes: dict[str, str], moved: dict[str, str]) -> list[str]:
-    findings = []
+def replaced_by_the_guide_test(base: str, path: str) -> bool:
+    if path != OLD_GUIDE_TEST or not (ROOT / GUIDE_TEST).is_file():
+        return False
+    return set(checks_per_test(path, before(base, path))) <= IN_THE_GUIDE_TEST
+
+
+def test_findings(base: str, changes: dict[str, str], moved: dict[str, str]) -> list[Weakness]:
     tests = [p for p in changes if matches(p, TEST_FILES)]
-    findings.extend(f"test file deleted: {p}" for p in tests if changes[p] == "D" and p not in moved)
-    removed = 0
-    shrunk = []
-    for path in tests:
-        pattern = TEST_DEFINITIONS.get(Path(path).suffix)
-        if pattern is None:
-            continue
-        delta = count(pattern, after(path)) - count(pattern, before(base, path))
-        removed += delta
-        if delta < 0:
-            shrunk.append(f"{path} ({delta})")
-    if removed < 0:
-        findings.append(f"fewer tests than on the base branch ({removed}): {', '.join(shrunk)}")
+    deleted = [p for p in tests if changes[p] == "D" and p not in moved]
+    findings = [
+        Weakness("test-file-deleted", path, f"test file deleted: {path}")
+        for path in deleted
+        if not replaced_by_the_guide_test(base, path)
+    ]
+    deltas = {
+        path: count(pattern, after(path)) - count(pattern, before(base, path))
+        for path in tests
+        if path not in deleted and (pattern := TEST_DEFINITIONS.get(Path(path).suffix)) is not None
+    }
+    if sum(deltas.values()) < 0:
+        findings.extend(
+            Weakness("fewer-tests", path, f"fewer tests than on the base branch: {path} ({delta})", -delta)
+            for path, delta in deltas.items()
+            if delta < 0
+        )
     return findings
 
 
-def emptied_findings(base: str, changes: dict[str, str], moved: dict[str, str]) -> tuple[list[str], list[str]]:
+def emptied_findings(base: str, changes: dict[str, str], moved: dict[str, str]) -> tuple[list[Weakness], list[str]]:
     empty, fewer = [], []
     came_from = {new: old for old, new in moved.items()}
     for path in changes:
         if matches(path, TEST_FILES) and path not in moved:
             now_empty, now_fewer = compare(path, before(base, came_from.get(path, path)), after(path))
-            empty.extend(f"test that checks nothing: {test}. Assert what the code should do" for test in now_empty)
+            empty.extend(
+                Weakness("test-checks-nothing", test, f"test that checks nothing: {test}. Assert what the code should do") for test in now_empty
+            )
             fewer.extend(now_fewer)
     return empty, fewer
 
@@ -266,7 +307,7 @@ def selected_rules(text: str) -> set[str]:
     return set(data.get("tool", {}).get("ruff", data).get("lint", {}).get("select", []))
 
 
-def lint_findings(base: str, changes: dict[str, str]) -> list[str]:
+def lint_findings(base: str, changes: dict[str, str]) -> list[Weakness]:
     findings = []
     for path in changes:
         old, new = before(base, path), after(path)
@@ -278,37 +319,40 @@ def lint_findings(base: str, changes: dict[str, str]) -> list[str]:
             off |= {f"Ruff {rule}" for rule in selected_rules(old) - selected_rules(new) if selected_rules(new)}
         elif matches(path, ("frontend/.oxlintrc*.json",)) and count(LINT_OFF, new) > count(LINT_OFF, old):
             off = {found.split('"')[1] for found in re.findall(LINT_OFF, added_lines(base, path))} or {"a rule"}
-        if off:
-            findings.append(f"lint rule turned off in {path}: {', '.join(sorted(off))}")
+        findings.extend(Weakness("lint-rule-off", f"{path}: {rule}", f"lint rule turned off in {path}: {rule}") for rule in sorted(off))
     return findings
 
 
-def config_findings(base: str, changes: dict[str, str]) -> list[str]:
+def config_findings(base: str, changes: dict[str, str]) -> list[Weakness]:
     findings = []
     for path in changes:
         if path.endswith(CODE_SUFFIXES) and not matches(path, CHECKER_CONFIG):
             continue
         if matches(path, ("scripts/*", "*.lock", "pnpm-lock.yaml", "*.md")):
             continue
-        if re.search(SNAPSHOT_FLAGS, added_lines(base, path)):
-            findings.append(f"snapshot-rewriting flag added in {path}")
+        if flags := count(SNAPSHOT_FLAGS, added_lines(base, path)):
+            findings.append(Weakness("snapshot-flag", path, f"snapshot-rewriting flag added in {path}", flags))
         old_text, new_text = before(base, path), after(path)
         for pattern, weaker in ((LOWER_IS_WEAKER, -1), (HIGHER_IS_WEAKER, 1)):
             old_values = {key: float(value) for key, value in re.findall(pattern, old_text)}
             for key, value in re.findall(pattern, new_text):
                 previous = old_values.get(key)
                 if previous is not None and (float(value) - previous) * weaker > 0:
-                    findings.append(f"threshold loosened in {path}: {key} {previous:g} -> {float(value):g}")
+                    loosened = f"threshold loosened in {path}: {key} {previous:g} -> {float(value):g}"
+                    again = sum(found.where.startswith(f"{path}: {key}") for found in findings)
+                    where = f"{path}: {key}" + (f", number {again + 1}" if again else "")
+                    findings.append(Weakness("threshold-loosened", where, loosened, float(value)))
     return findings
 
 
-def path_findings(changes: dict[str, str]) -> list[str]:
+def path_findings(changes: dict[str, str]) -> list[Weakness]:
     findings = []
     for path, status in changes.items():
         if status in "MD" and matches(path, MIGRATIONS):
-            findings.append(f"migration already on the base branch was changed: {path}. Add a new migration instead")
+            changed = f"migration already on the base branch was changed: {path}. Add a new migration instead"
+            findings.append(Weakness("old-migration-changed", path, changed))
         if matches(path, HUMAN_OWNED):
-            findings.append(f"human-owned acceptance test changed: {path}")
+            findings.append(Weakness("acceptance-test-changed", path, f"human-owned acceptance test changed: {path}"))
     return findings
 
 
@@ -352,18 +396,19 @@ def only_drops_the_sample(source: str) -> bool:
     return steps == [f"op.drop_table({SAMPLE_PLURAL!r})"]
 
 
-def data_loss_findings(changes: dict[str, str], *, removed: bool) -> list[str]:
+def data_loss_findings(changes: dict[str, str], *, removed: bool) -> list[Weakness]:
     findings = []
     for path, status in changes.items():
         if status != "A" or not path.endswith(".py") or not matches(path, MIGRATIONS):
             continue
         drops = drops_in_upgrade(after(path))
         if drops and not (removed and only_drops_the_sample(after(path))):
-            findings.append(
+            deletes = (
                 f"new migration deletes stored data: {path}, line {', '.join(map(str, drops))}. "
                 "If this is a rename, use op.alter_column(..., new_column_name=...) or op.rename_table(...). "
                 "If the data should go, stop and ask the user"
             )
+            findings.append(Weakness("data-deleted", path, deletes))
     return findings
 
 
@@ -416,28 +461,30 @@ def design_value(text: str) -> str:
     return "not set" if value is None else json.dumps(value)
 
 
-def design_findings(base: str, changes: dict[str, str]) -> list[str]:
+def design_findings(base: str, changes: dict[str, str]) -> list[Weakness]:
     if "app.json" not in changes:
         return []
     old, new = design_value(before(base, "app.json")), design_value(after("app.json"))
     if old in ("not set", "unreadable") or new != "not set":
         return []
-    return [
+    gone = (
         f'app.json no longer has "design" (it was {old} on the base branch), which turns the design gate off. '
         "Put it back. Only the user changes it, with `make design-approved`"
-    ]
+    )
+    return [Weakness("design-gate-off", "app.json", gone)]
 
 
-def baseline_findings(base: str, changes: dict[str, str]) -> tuple[list[str], list[str]]:
+def baseline_findings(base: str, changes: dict[str, str]) -> tuple[list[Weakness], list[Weakness]]:
     if BASELINE not in changes or not after(BASELINE):
         return [], []
     try:
         version, now = parse_baseline(after(BASELINE))
         old_version, old = parse_baseline(before(base, BASELINE)) if before(base, BASELINE) else (None, None)
     except BaselineError as broken:
-        return [str(broken)], []
+        return [Weakness("baseline-raised", BASELINE, str(broken))], []
     if old is None:
-        return [], [f"a first {BASELINE} allows {problems(now.total())}. A person must agree to start from these"]
+        first = f"a first {BASELINE} allows {problems(now.total())}. A person must agree to start from these"
+        return [], [Weakness("first-baseline", BASELINE, first)]
     grown = [
         f"{key.path} {key.rule} {allowed} -> {number}"
         for key, (allowed, number) in worse(now, after_moves(old, moved_files(ROOT, base))).items()
@@ -446,8 +493,40 @@ def baseline_findings(base: str, changes: dict[str, str]) -> tuple[list[str], li
         return [], []
     listed = f"{BASELINE} allows more than on the base branch: {', '.join(grown)}"
     if version != old_version:
-        return [], [f"{listed}. The template changed as well: a person must check that these come from its new rules"]
-    return [f"{listed}. The number can only go down: fix the code instead"], []
+        came = f"{listed}. The template changed as well: a person must check that these come from its new rules"
+        return [], [Weakness("baseline-after-update", BASELINE, came)]
+    return [Weakness("baseline-raised", BASELINE, f"{listed}. The number can only go down: fix the code instead")], []
+
+
+def accepted_entries(text: str) -> tuple[list[Entry], list[Weakness]]:
+    try:
+        entries = parse_accepted(text)
+    except AcceptedError as broken:
+        return [], [Weakness("exceptions-unreadable", ACCEPTED, f"{broken}. Repair it, or restore it from git")]
+    refused = [
+        Weakness("exception-refused", entry.shown(), f"{ACCEPTED} has an exception for {entry.shown()}. {why}")
+        for entry in entries
+        if (why := refusal(entry.rule))
+    ]
+    return entries, refused
+
+
+def with_exceptions(base: str, findings: list[Weakness]) -> tuple[list[Weakness], list[Weakness], list[str]]:
+    entries, wrong = accepted_entries(after(ACCEPTED))
+    earlier, _ = accepted_entries(before(base, ACCEPTED))
+    added = [entry for entry in entries if entry not in earlier]
+    of_the_diff = [entry for entry in added if entry.rule in diff_rules()]
+    left = [found for found in findings if not any(entry.covers(found) for entry in of_the_diff)]
+    for entry in of_the_diff:
+        if not any(entry.covers(found) for found in findings):
+            now = next((f", which is {found.number:g} now" for found in findings if found.key == entry.key), ", and nothing there needs it")
+            unused = f"{ACCEPTED} has an exception for {entry.shown()}{now}. Delete the entry, or ask the user again with `make accept`"
+            wrong.append(Weakness("exception-unused", entry.shown(), unused))
+    listed = "; ".join(f"{entry.shown()}: {entry.reason}" for entry in added)
+    asked = [Weakness(NEW_EXCEPTION, ACCEPTED, f"new exceptions in {ACCEPTED}, a person must agree to each: {listed}")] if added else []
+    spent = [entry.shown() for entry in entries if entry in earlier and entry.rule in diff_rules()]
+    notes = [f"exceptions in {ACCEPTED} that were for an earlier change and allow nothing now. `make accept` clears them: {', '.join(spent)}"] if spent else []
+    return [*left, *wrong], asked, notes
 
 
 def notes(base: str, changes: dict[str, str], *, removed: bool) -> list[str]:
@@ -481,18 +560,22 @@ def notes(base: str, changes: dict[str, str], *, removed: bool) -> list[str]:
     return listed
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Fail when a change weakens the checks: new suppressions, skipped or deleted tests, "
-        "looser thresholds, edited old migrations, migrations that delete data. Lists configuration changes and new packages."
-    )
-    parser.add_argument("--base", default=os.environ.get("RATCHET_BASE", ""))
-    args = parser.parse_args()
-    base = resolve_base(args.base)
-    if base is None:
-        print("ratchet: no commits yet, nothing to compare")
-        return 0
-    changes = changed_files(base)
+def refactor_weaknesses(base: str, changes: dict[str, str], moved: dict[str, str]) -> list[Weakness]:
+    found = refactor_findings(branch_name(), changes, moved, lambda path: before(base, path), after)
+    return [
+        Weakness("recorded-picture-changed" if fnmatch(where, RECORDED_PICTURES) else "refactor-changed", where, message, number)
+        for where, message, number in found
+    ]
+
+
+@dataclass(frozen=True)
+class Judged:
+    findings: list[Weakness]
+    to_accept: list[Weakness]
+    notes: list[str]
+
+
+def judge(base: str, changes: dict[str, str]) -> Judged:
     removed = sample_was_removed(base)
     judged = tests_to_judge(changes, removed=removed)
     moved = moved_tests(base, judged)
@@ -508,18 +591,45 @@ def main() -> int:
         *data_loss_findings(changes, removed=removed),
         *design_findings(base, changes),
         *raised,
-        *refactor_findings(branch_name(), changes, moved, lambda path: before(base, path), after),
+        *refactor_weaknesses(base, changes, moved),
     ]
     listed = notes(base, changes, removed=removed)
     if weaker_tests:
         listed.append("tests that check less than before: " + ", ".join(weaker_tests))
     checkers = changed_checker_files(base, changes)
     if checkers:
-        to_accept.append("checker configuration changed, a person must read and accept these before merging: " + ", ".join(checkers))
-    (findings if os.environ.get("RATCHET_STRICT") == "1" else listed).extend(to_accept)
+        changed = "checker configuration changed, a person must read and accept these before merging: " + ", ".join(checkers)
+        to_accept.append(Weakness("checker-changed", "", changed))
+    return Judged(findings, to_accept, listed)
+
+
+def shown(finding: Weakness) -> str:
+    return finding.message if refusal(finding.rule) else f"{finding.message}  [{finding.command()} reason=\"...\"]"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Fail when a change weakens the checks: new suppressions, skipped or deleted tests, "
+        "looser thresholds, edited old migrations, migrations that delete data. Lists configuration changes and new packages."
+    )
+    parser.add_argument("--base", default=os.environ.get("RATCHET_BASE", ""))
+    args = parser.parse_args()
+    base = resolve_base(args.base)
+    if base is None:
+        print("ratchet: no commits yet, nothing to compare")
+        return 0
+    changes = changed_files(base)
+    judged = judge(base, changes)
+    findings, asked, spent = with_exceptions(base, judged.findings)
+    to_accept = [*judged.to_accept, *asked]
+    listed = [*judged.notes, *spent]
+    if os.environ.get("RATCHET_STRICT") == "1":
+        findings = [*findings, *to_accept]
+    else:
+        listed.extend(each.message for each in to_accept)
     short = git("rev-parse", "--short", base).stdout.strip() or base
     lines = [f"ratchet: {len(changes)} changed files compared with {short}"]
-    lines.extend(f"FAIL  {finding}" for finding in findings)
+    lines.extend(f"FAIL  {shown(finding)}" for finding in findings)
     lines.extend(f"NOTE  {note}" for note in listed)
     overridden = bool(findings) and os.environ.get("RATCHET_OVERRIDE") == "1"
     if overridden:

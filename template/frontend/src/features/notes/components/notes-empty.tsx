@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
-import { Inbox, SearchX } from 'lucide-react'
 
+import { Inbox, SearchX } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import {
   Empty,

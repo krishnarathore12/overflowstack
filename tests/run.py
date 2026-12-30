@@ -4,12 +4,14 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -176,6 +178,11 @@ def plant_class_in_ts(project: Path) -> None:
     screen("<div className={box} />", "import { box } from '../styles'\n")(project)
 
 
+def allowed_by_a_comment(project: Path) -> None:
+    screen('<div className="flex font-bold shadow-lg" />')(project)
+    append(STYLES, "\n/* .font-bold .shadow-lg */\n")(project)
+
+
 UI_IMPORT = "import { Button } from '@/components/ui/button'\n"
 DESIGN_SYSTEM_CANARIES = [
     Canary("hand-made button in a screen", "frontend-design", screen('<button type="button">Save</button>'), "no-raw-controls"),
@@ -231,6 +238,9 @@ DESIGN_SYSTEM_CANARIES = [
         "no-built-class-names",
     ),
     Canary("look passed through a tone prop", "frontend-design", screen('<Hint tone="bg-muted text-foreground">Saved</Hint>', "import { Hint } from '@/components/patterns/hint'\n"), "no-own-look"),
+    Canary("look that the list of forbidden classes did not know", "frontend-design", screen('<div className="p-2 mask-b-from-50% grayscale-50" />'), 'no-own-look] "mask-b-from-50% grayscale-50"'),
+    Canary("class that is not a layout class", "frontend-design", screen('<div className="flex fancy-row" />'), 'no-own-look] "fancy-row"'),
+    Canary("look allowed by a comment in the stylesheet", "frontend-design", allowed_by_a_comment, 'no-own-look] "font-bold shadow-lg"'),
     Canary("hand-drawn SVG in a screen", "frontend-design", screen('<svg viewBox="0 0 10 10" aria-hidden="true" />'), "no-inline-svg"),
     Canary("hover colour", "frontend-design", screen('<div className="p-2 hover:bg-muted" />'), "no-own-look"),
     Canary("inline style", "frontend-design", screen("<div style={{ color: 'red' }} />"), "no-inline-style"),
@@ -266,6 +276,18 @@ DESIGN_SYSTEM_CANARIES = [
         "save-bar.tsx: not shown in the design guide",
     ),
     Canary(
+        "pattern that is not shown inside a card",
+        "frontend-design",
+        replace(COMPONENTS / "design-guide.tsx", "      <InCard>\n        <Hint>Page 2 of 3</Hint>\n      </InCard>\n", ""),
+        "hint.tsx: the design guide does not show it inside a card",
+    ),
+    Canary(
+        "rows with a border, which are wrong only inside a card",
+        "design-guide",
+        replace(ROW_LIST, " in-data-[slot=card]:rounded-none in-data-[slot=card]:bg-transparent in-data-[slot=card]:shadow-none in-data-[slot=card]:ring-0", ""),
+        "nested-cards: Card inside card",
+    ),
+    Canary(
         "own piece exported from a shadcn file",
         "frontend-design",
         append(UI / "card.tsx", "\nexport function StatCard() {\n  return <Card>1</Card>\n}\n"),
@@ -293,18 +315,86 @@ DESIGN_SYSTEM_CANARIES = [
     Canary("main colour without a dark value", "frontend-design", drop_from_dark("primary"), "--primary has no dark (.dark) value"),
     Canary(
         "default controls no longer match",
-        "browser-tests",
+        "design-guide",
         replace(UI / "input.tsx", '"h-8 w-full', '"h-10 w-full'),
         "Tune the other components in src/components/ui to match",
     ),
 ]
 
+CARD_IN_CARD = '<Card><CardContent>Outer<Card id="planted"><CardContent><h3>Planted</h3><p>Some more words in here</p></CardContent></Card></CardContent></Card>'
+
+
+def plant_card_in_card(project: Path) -> None:
+    replace(NOTES_PAGE, "      <NoteForm />\n", f"      {CARD_IN_CARD}\n      <NoteForm />\n")(project)
+    prepend(NOTES_PAGE, "import { Card, CardContent } from '@/components/ui/card'\n")(project)
+
+
+RING = "function Ring() {\n  return (\n    <svg width={92} height={92} viewBox=\"0 0 92 92\" aria-hidden>\n      <circle cx={46} cy={46} r={40} />\n    </svg>\n  )\n}\n"
+
+
+def on_the_notes_page(markup: str, part: str = "") -> Mutation:
+    def mutate(project: Path) -> None:
+        replace(NOTES_PAGE, "      <NoteForm />\n", f"      {markup}\n      <NoteForm />\n")(project)
+        used = "import { Button } from '@/components/ui/button'\n" if "<Button" in markup else ""
+        prepend(NOTES_PAGE, used)(project)
+        append(NOTES_PAGE, f"\n{part}" if part else "")(project)
+
+    return mutate
+
+
+def without_menus_in_the_guide_test(project: Path) -> None:
+    path = project / "frontend/guide-test.ts"
+    path.write_text(path.read_text().split("\nfor (const { size, theme } of menusOpenIn)")[0])
+
+
 SHARED_CANARIES = [
+    Canary(
+        "card inside a card, named by its place on the page",
+        "browser-tests",
+        plant_card_in_card,
+        "nested-cards: Card inside card, at #planted",
+    ),
+    Canary(
+        "card inside a card in the guide",
+        "design-guide",
+        replace(COMPONENTS / "design-guide.tsx", '    <Section title="Card">\n', f'    <Section title="Card">\n      {CARD_IN_CARD}\n'),
+        "nested-cards: Card inside card, at #planted",
+    ),
+    Canary(
+        "ring that asks for 92 pixels, squashed by the button it is in",
+        "browser-tests",
+        on_the_notes_page('<Button variant="ghost"><Ring /></Button>', RING),
+        "drawing-shrunk: a drawing asks for 92 by 92 pixels and is shown at 16 by 16",
+    ),
+    Canary(
+        "text that runs out of a narrow column",
+        "browser-tests",
+        on_the_notes_page('<div className="flex gap-4"><p className="w-20 whitespace-nowrap">Cordelia Sky</p><p>2 nights</p></div>'),
+        'text-runs-out: "Cordelia Sky" runs',
+    ),
+    Canary(
+        "text cut off without an ellipsis",
+        "browser-tests",
+        on_the_notes_page('<p className="w-32 overflow-hidden whitespace-nowrap">Sails from Mumbai to Goa on 8 January</p>'),
+        'text-cut-off: "Sails from Mumbai to Goa on 8 January" is cut off',
+    ),
+    Canary(
+        "text on top of other text",
+        "browser-tests",
+        on_the_notes_page('<div><p>Sails on 8 January</p><p className="-mt-5">Two nights in Goa</p></div>'),
+        'text-on-text: "Two nights in Goa" lies on top of "Sails on 8 January"',
+    ),
+    Canary(
+        "icon taken past the icons file",
+        "frontend-design",
+        replace(NOTES_EMPTY, "from '@/components/icons'", "from 'lucide-react'"),
+        "Icons come from '@/components/icons'",
+    ),
     Canary("stylesheet beside a screen", "frontend-design", create(NOTES_FRONTEND / "components/notes.css", ".row { color: red; }\n"), "styled outside the design system"),
     Canary("made-up data left behind a screen", "no-sample-data", create(NOTES_FRONTEND / "sample.ts", "export const notes = []\n"), "still feeds made-up data"),
     Canary(
         "button in the guide that says it opens something and does not",
-        "browser-tests",
+        "design-guide",
         replace(COMPONENTS / "design-guide.tsx", "        <Button>Save</Button>\n", '        <Button aria-haspopup="dialog">Save</Button>\n'),
         "but nothing opened",
     ),
@@ -352,6 +442,8 @@ SHARED_CANARIES = [
         replace(ROW_LIST, "<li ", '<li data-impeccable-ignore="side-tab" '),
         "design detector suppression",
     ),
+    Canary("test of the design guide removed", "ratchet", without_menus_in_the_guide_test, "fewer tests than on the base branch: frontend/guide-test.ts"),
+    Canary("suppression in the design scan itself", "ratchet", append("frontend/design-scan.ts", "\n// eslint-disable-line\n"), "lint disable comment"),
     Canary("frontend test narrowed with .only", "ratchet", replace(NOTES_FRONTEND / "notes.test.tsx", "test('says so", "test.only('says so"), "narrowed TypeScript test"),
     Canary(
         "frontend test emptied",
@@ -433,7 +525,7 @@ SHARED_CANARIES = [
     Canary(
         "coloured bar down one side",
         "frontend-design",
-        replace(ROW_LIST, 'className="max-w-prose px-4 py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 border-primary p-3"'),
+        replace(ROW_LIST, 'className="max-w-prose px-4 py-3 wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 border-primary p-3"'),
         "side-tab",
     ),
     Canary(
@@ -467,7 +559,7 @@ SHARED_CANARIES = [
     Canary(
         "browser test that hides the backend log",
         "frontend-lint",
-        replace(NOTES_E2E, "import { expect } from '@playwright/test'\n\nimport { test } from '../browser-test.ts'\n", "import { expect, test } from '@playwright/test'\n\n"),
+        replace(NOTES_E2E, "import { expect, type Page } from '@playwright/test'\n\nimport { test } from '../browser-test.ts'\n", "import { expect, type Page, test } from '@playwright/test'\n\n"),
         "'test' import from '@playwright/test'",
     ),
     Canary(
@@ -758,7 +850,7 @@ def command_hooks(args: argparse.Namespace) -> int:
     planted = (
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 text-gray-400"', "no-raw-colors"),
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 rounded-lg border"', "no-own-look"),
-        (ROW_LIST, 'className="max-w-prose px-4 py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
+        (ROW_LIST, 'className="max-w-prose px-4 py-3 wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
     )
     for relative, old, new, rule in planted:
         edited = project / relative
@@ -875,6 +967,124 @@ def judged_by_main(main: Path, change: Path, **extra: str) -> subprocess.Complet
     return run(script(main, "ratchet"), main, env)
 
 
+ASKED_FIRST = ("Bash(*make accept*)", "Bash(*scripts/accept*)", "Bash(*accepted.json*)", "Edit(/accepted.json)", "Write(/accepted.json)")
+
+
+def make_with_diff_check(folder: Path) -> Path:
+    folder.mkdir(parents=True)
+    make = folder / "make"
+    make.write_text(f'#!/bin/bash\n[[ " $* " == *" verify-fast "* ]] || exit 0\nexec "{sys.executable}" scripts/ratchet.py\n')
+    scanner = folder / "gitleaks"
+    scanner.write_text("#!/bin/bash\nexit 0\n")
+    for tool in (make, scanner):
+        tool.chmod(0o755)
+    return folder
+
+
+def exceptions(project: Path, work: Path, scratch: Path) -> list[bool]:
+    results = []
+    tools = make_with_diff_check(scratch / "diff-check-tools")
+    first, second = (NOTES_BACKEND / f"tests/test_{name}.py" for name in ("schemas", "models"))
+    file = work / "accepted.json"
+    must(["git", "switch", "-q", "-c", "exceptions", "main"], work)
+
+    def attempt() -> subprocess.CompletedProcess[str]:
+        must(["git", "add", "-A"], work)
+        return run(["git", "commit", "-m", "change"], work, {"PATH": f"{tools}:{os.environ['PATH']}"})
+
+    def accept(rule: str, where: Path | str, reason: str = "The owner said that it can go") -> subprocess.CompletedProcess[str]:
+        return run(["make", "accept", f"rule={rule}", f"where={where}", f"reason={reason}"], work)
+
+    def by_hand(rule: str, where: Path | str, **more: object) -> None:
+        file.write_text(json.dumps([{"rule": rule, "where": str(where), **more, "reason": "Written by hand", "date": "2026-12-30"}]))
+
+    (work / first).unlink()
+    done = attempt()
+    results.append(expect(done.returncode != 0 and f"make accept rule=test-file-deleted where={first}" in done.stdout + done.stderr, "accept: a deleted test is refused at commit, with the command that would record a yes", done.stdout + done.stderr))
+    refused = [accept("test-file-deleted", first, ""), accept("test-file-deleted", second), accept("secret", "backend/.env")]
+    results.append(expect(all(done.returncode != 0 for done in refused) and not file.exists() and "never accepted" in refused[2].stdout, "accept: no reason, a place where nothing is wrong, and a credential are refused", "".join(done.stdout for done in refused)))
+    done = accept("test-file-deleted", first)
+    results.append(expect(done.returncode == 0 and json.loads(file.read_text())[0]["where"] == str(first), "accept: one exception is written to accepted.json", done.stdout + done.stderr))
+    done = attempt()
+    results.append(expect(done.returncode == 0, "accept: the accepted deletion can be committed", done.stdout + done.stderr))
+    (work / second).unlink()
+    done = attempt()
+    results.append(expect(done.returncode != 0 and f"test file deleted: {second}" in done.stdout + done.stderr and f"deleted: {first}" not in done.stdout + done.stderr, "accept: one more deletion is still refused", done.stdout + done.stderr))
+    must(["git", "reset", "-q", "--hard"], work)
+
+    append(SERVICE, "\nONE = 1  # noqa: E501\n")(work)
+    done = accept("noqa-comment", SERVICE)
+    allowed = run(script(work, "ratchet"), work)
+    append(SERVICE, "\nTWO = 2  # noqa: E501\n")(work)
+    after = run(script(work, "ratchet"), work)
+    results.append(expect(done.returncode == 0 and allowed.returncode == 0 and after.returncode != 0 and "which is 2 now" in after.stdout, "accept: an exception for one suppression does not allow a second one in the same file", allowed.stdout + after.stdout))
+    must(["git", "reset", "-q", "--hard"], work)
+
+    replace("frontend/package.json", '"vitest run"', '"vitest run -u"')(work)
+    done = accept("snapshot-flag", "frontend/package.json")
+    allowed = run(script(work, "ratchet"), work)
+    replace("frontend/package.json", '"vitest run --coverage"', '"vitest run -u --coverage"')(work)
+    after = run(script(work, "ratchet"), work)
+    results.append(expect(done.returncode == 0 and allowed.returncode == 0 and after.returncode != 0, "accept: nor does an exception for one snapshot flag allow a second one", done.stdout + allowed.stdout + after.stdout))
+    must(["git", "reset", "-q", "--hard"], work)
+
+    edit_old_migration(work)
+    new_migration('op.drop_column("notes", "title")')(work)
+    old = first_migration(work).relative_to(work)
+    new = old.parent / "29990101_0002_dddddddddddd_next.py"
+    asked = [accept("old-migration-changed", old), accept("data-deleted", new)]
+    outcomes = []
+    for rule, where, says in (("old-migration-changed", old, "was changed"), ("data-deleted", new, "deletes stored data")):
+        by_hand(rule, where)
+        done = run(script(work, "ratchet"), work)
+        outcomes.append(done.returncode != 0 and says in done.stdout and f"accepted.json has an exception for {rule}" in done.stdout)
+    results.append(expect(all(done.returncode != 0 for done in asked) and all(outcomes), "accept: an edited migration and lost data are refused, and an entry written by hand does not help", "".join(done.stdout for done in asked) + done.stdout))
+    must(["git", "reset", "-q", "--hard"], work)
+    must(["git", "clean", "-fdq"], work)
+
+    change = scratch / "accepted"
+    must(["git", "worktree", "add", "-q", "--detach", str(change), "main"], work)
+    main = scratch / "main"
+    must(["git", "clone", "-q", "-b", "main", str(project), str(main)], REPO)
+    (change / second).unlink()
+    (change / "accepted.json").write_text(json.dumps([{"rule": "test-file-deleted", "where": str(second), "reason": "Written by hand", "date": "2026-12-30"}]))
+    local = run(script(change, "ratchet"), change)
+    done = judged_by_main(main, change, RATCHET_BASE=must(["git", "rev-parse", "main"], work).strip())
+    labelled = judged_by_main(main, change, RATCHET_BASE=must(["git", "rev-parse", "main"], work).strip(), RATCHET_OVERRIDE="1")
+    results.append(expect(local.returncode == 0 and "NOTE  new exceptions in accepted.json" in local.stdout and done.returncode != 0 and "FAIL  new exceptions in accepted.json" in done.stdout and "Written by hand" in done.stdout and labelled.returncode == 0, "accept: an entry that an agent wrote by hand is listed, and the pull request fails until a person adds the label", local.stdout + done.stdout))
+    must(["git", "add", "-A"], change)
+    must(["git", "commit", "-q", "--no-verify", "-m", "accepted"], change)
+    merged = must(["git", "rev-parse", "HEAD"], change).strip()
+    done = judged_by_main(main, change, RATCHET_BASE=merged)
+    results.append(expect(done.returncode == 0 and "allow nothing now" in done.stdout, "accept: after the merge the exception needs no label, and excuses no later deletion", done.stdout))
+    must(["git", "worktree", "remove", "--force", str(change)], work)
+
+    old_guide = "frontend/e2e/design.spec.ts"
+    outcomes = []
+    stock = "for (const size of sizes) {\n  for (const theme of themes) {\n    test(`the design guide looks right on ${size.name} in ${theme}`, async ({\n      page,\n    }) => {\n      await expectCleanDesign(page)\n    })\n  }\n}\n"
+    own = "\ntest('the design guide looks right on a phone with the menu closed', async ({ page }) => {\n  await expectCleanDesign(page)\n})\n"
+    for spec in (stock, stock + own):
+        create(old_guide, spec)(work)
+        must(["git", "add", "-A"], work)
+        must(["git", "commit", "-q", "--no-verify", "-m", "an older project"], work)
+        (work / old_guide).unlink()
+        outcomes.append(diff_check(work, "HEAD"))
+    results.append(expect(outcomes[0].returncode == 0 and outcomes[1].returncode != 0, "the old copy of the guide's test may be deleted, but not with a test of the project's own in it", outcomes[0].stdout + outcomes[1].stdout))
+    must(["git", "reset", "-q", "--hard"], work)
+
+    by_hand("test-file-deleted", first)
+    must(["git", "checkout", "-q", "main", "--", str(first)], work)
+    done = run(script(work, "ratchet"), work)
+    results.append(expect(done.returncode != 0 and "nothing there needs it" in done.stdout, "accept: an exception that matches nothing fails", done.stdout))
+    file.write_text("[{}]\n")
+    done = run(script(work, "ratchet"), work)
+    results.append(expect(done.returncode != 0 and "has a rule, a where, a reason and a date" in done.stdout, "accept: a damaged accepted.json fails", done.stdout))
+    must(["git", "reset", "-q", "--hard"], work)
+    permissions = json.loads((work / ".claude/settings.json").read_text())["permissions"]
+    results.append(expect(set(ASKED_FIRST) <= set(permissions["ask"]) and "Bash(*RATCHET_*)" in permissions["deny"], "accept: Claude Code asks before it runs make accept or edits accepted.json, and RATCHET_ stays blocked"))
+    return results
+
+
 def command_gates(args: argparse.Namespace) -> int:
     project = project_path(args)
     stack = PYTHON
@@ -946,6 +1156,9 @@ def command_gates(args: argparse.Namespace) -> int:
         must(["git", "-c", "core.hooksPath=/dev/null", "commit", "-qam", "hooks off"], work)
         done = hook(work, "stop-gate.sh", {"stop_hook_active": False}, make_stub(Path(scratch) / "red", 1))
         results.append(expect('"block"' in done.stdout, "stop hook: failing code that was committed with the hooks off still blocks the turn", done.stdout + done.stderr))
+
+        must(["git", "switch", "-q", "-f", "main"], work)
+        results += exceptions(project, work, Path(scratch))
 
         change = Path(scratch) / "change"
         must(["git", "worktree", "add", "-q", "--detach", str(change), "main"], project)
@@ -1176,8 +1389,9 @@ CREAM = ("    --background: oklch(0.965 0 0);\n", "    --background: oklch(0.975
 GRADIENT_TEXT = ('className="font-medium"', 'className="font-medium bg-gradient-to-r from-primary to-muted bg-clip-text text-transparent"')
 
 
-def guide_scan(project: Path, spec: str = "e2e/design.spec.ts") -> subprocess.CompletedProcess[str]:
-    must(["make", "check", "name=database"], project)
+def guide_scan(project: Path, spec: str = "--guide") -> subprocess.CompletedProcess[str]:
+    if spec != "--guide":
+        must(["make", "check", "name=database"], project)
     return run(["uv", "run", "--locked", "python", "../scripts/e2e.py", spec], project / "backend")
 
 
@@ -1262,10 +1476,86 @@ test('a form field and a card are as wide as a line of text', async ({ page }) =
 """
 
 
+OLD_GUIDE_SPEC = """import { expect } from '@playwright/test'
+
+import { test } from '../browser-test.ts'
+
+test('the design guide looks right on a phone in dark', async ({ page }) => {
+  await page.goto('/design')
+  await expect(page.getByText('The copy from an older template ran')).toBeVisible()
+})
+
+test('the guide names the project', async ({ page }) => {
+  await page.goto('/design')
+  await expect(page).toHaveTitle('Canary App')
+})
+"""
+
+
+def guide_runs_once(project: Path) -> list[bool]:
+    must(["make", "check", "name=database"], project)
+    done = run(["make", "check", "name=browser-tests,design-guide"], project)
+    builds = re.findall(r"^ok +frontend-build ", done.stdout, flags=re.MULTILINE)
+    results = [expect(done.returncode == 0 and len(builds) == 1, "the guide and the other browser tests run side by side on one build", done.stdout + done.stderr)]
+    create("frontend/e2e/design.spec.ts", OLD_GUIDE_SPEC)(project)
+    done = guide_scan(project, "e2e/design.spec.ts")
+    results.append(expect(done.returncode == 0 and "1 passed" in done.stdout, "the copy of the guide's test in an older project does not run twice, and the project's own tests in it do", done.stdout + done.stderr))
+    reset(project)
+    must(["make", "component", "name=dialog dropdown-menu select"], project)
+    guide = COMPONENTS / "design-guide.tsx"
+    prepend(guide, OVERLAY_IMPORTS)(project)
+    replace(guide, "      <Hints />\n    </div>", f"      <Hints />\n{OVERLAYS}    </div>")(project)
+    replace(UI / "select.tsx", "text-sm whitespace-nowrap", "text-base md:text-sm whitespace-nowrap")(project)
+    done = guide_scan(project)
+    pictures = project / "frontend/test-results/guide"
+    opened = sorted((path.name, "dark" if "dark" in path.parent.name else "light") for path in pictures.glob("*/open-*.png"))
+    wanted = [(f"open-{number}-{width}.png", theme) for number in (1, 2, 3) for width, theme in ((1280, "light"), (390, "dark"))]
+    whole = {(path.name, "dark" if "dark" in path.parent.name else "light") for path in pictures.glob("*/screen-*.png")}
+    results.append(expect(done.returncode == 0 and opened == sorted(wanted) and len(whole) == 4, "each menu opens on a desktop in light and on a phone in dark, and the whole guide is scanned in all four", done.stdout + done.stderr + str(opened)))
+    reset(project)
+    must(["pnpm", "install", "--frozen-lockfile", "--silent"], project / "frontend")
+    return results
+
+
+def exceptions_on_a_page(project: Path) -> list[bool]:
+    guide = COMPONENTS / "design-guide.tsx"
+    section = '    <Section title="Card">\n'
+    plant_card = replace(guide, section, f"{section}      {CARD_IN_CARD}\n")
+    plant_card(project)
+    unknown = run(["make", "accept", "rule=nested-cards", "where=#planted", "reason=Approved in the drawing"], project)
+    before = guide_scan(project)
+    accepted = run(["make", "accept", "rule=nested-cards", "where=#planted", "reason=Approved in the drawing"], project)
+    entry = json.loads((project / "accepted.json").read_text())[0] if accepted.returncode == 0 else {}
+    after = guide_scan(project)
+    results = [
+        expect(unknown.returncode != 0 and before.returncode != 0 and "at #planted, on /design" in before.stdout and entry.get("page") == "/design" and after.returncode == 0, "a design problem that the user accepted passes, in its place on its page", before.stdout[-1500:] + accepted.stdout + after.stdout[-1500:]),
+    ]
+    replace(guide, section, f"{section}      {CARD_IN_CARD.replace('planted', 'second')}\n")(project)
+    done = guide_scan(project)
+    results.append(expect(done.returncode != 0 and "at #second" in done.stdout and "at #planted" not in done.stdout, "the same problem in a second place still fails", done.stdout[-2500:]))
+    reset_file = must(["git", "show", f"HEAD:{guide}"], project)
+    (project / guide).write_text(reset_file)
+    clean = guide_scan(project)
+    done = run(["make", "check", "name=accepted-exceptions"], project)
+    results.append(expect(clean.returncode == 0 and done.returncode != 0 and "the page does not need it any more" in done.stdout, "an exception for a page that matches nothing fails", done.stdout))
+    shutil.rmtree(project / "frontend/test-results/guide")
+    done = run(["make", "check", "name=accepted-exceptions"], project)
+    results.append(expect(done.returncode != 0 and "no test scanned that page" in done.stdout, "without results of the browser tests, nobody is told to delete an exception", done.stdout))
+    reset(project)
+    replace(guide, section, f"{section}      {CARD_IN_CARD.replace(' id=\"planted\"', '')}\n")(project)
+    guide_scan(project)
+    offered = run(["make", "accept"], project)
+    where = re.search(r"rule=nested-cards where=(.+?) page=", offered.stdout)
+    done = run(["make", "accept", "rule=nested-cards", f"where={shlex.split(where[1])[0] if where else ''}", "reason=Approved in the drawing"], project)
+    results.append(expect(done.returncode != 0 and "Give that element an id" in done.stdout and not (project / "accepted.json").exists(), "a place without an id cannot be accepted, because the exception could move to something else", offered.stdout + done.stdout))
+    reset(project)
+    return results
+
+
 def command_design(args: argparse.Namespace) -> int:
     project = project_path(args)
     reset(project)
-    results = []
+    results = [*guide_runs_once(project), *exceptions_on_a_page(project)]
 
     create(NOTES_FRONTEND / "components/shop-settings.tsx", LAYOUT_SCREEN)(project)
     done = run(["make", "check", "name=frontend-design"], project)
@@ -1536,7 +1826,7 @@ def command_looks(args: argparse.Namespace) -> int:
 
     refused("a pick that leaves out the font is refused", ["pick=Cobalt, Square"], "Also name the font")
     done = run(["make", "screen", "name=notes"], project)
-    results.append(expect(done.returncode != 0 and "A look is still being chosen" in done.stdout, "no picture of a screen is taken while the bar is up", done.stdout + done.stderr))
+    results.append(expect(done.returncode != 0 and "A look is still being chosen" in done.stdout and "No picture was saved" in done.stdout, "no picture of a screen is taken while the bar is up", done.stdout + done.stderr))
     kept_bar = project / "frontend/.looks-kept"
     shutil.copytree(project / LOOKS, kept_bar)
     done = run(["make", "looks", "pick=none"], project)
@@ -1572,16 +1862,17 @@ def command_looks(args: argparse.Namespace) -> int:
 
 
 INVOICES = NOTES_FRONTEND.parent / "invoices"
-INVOICE_SAMPLE = """import type { Invoice, InvoicePage } from './schema'
+INVOICE_SAMPLE = """import { ApiError } from '@/lib/api/client'
 
-const invoices: Invoice[] = [
-  { id: 1, title: 'Lamp', created_at: '2026-12-01T09:00:00Z' },
-  {
-    id: 2,
-    title: `Table for ${'a very long name '.repeat(8)}`.trim(),
-    created_at: '2026-12-02T09:00:00Z',
-  },
-]
+import type { Invoice, InvoicePage } from './schema'
+
+const invoices: Invoice[] = ['Buy milk', 'a'.repeat(200)].map(
+  (title, index) => ({
+    id: index + 1,
+    title,
+    created_at: '2026-01-01T09:00:00Z',
+  }),
+)
 
 globalThis.addEventListener('hashchange', () => {
   globalThis.location.reload()
@@ -1590,30 +1881,78 @@ globalThis.addEventListener('hashchange', () => {
 export function listInvoices(): Promise<InvoicePage> {
   const state = globalThis.location.hash
   if (state === '#error') {
-    return Promise.reject(new Error('Made up'))
+    const headers = { 'X-Request-ID': 'abc123' }
+    return Promise.reject(
+      new ApiError(new Response(null, { status: 500, headers })),
+    )
   }
   const items = state === '#empty' ? [] : invoices
-  return Promise.resolve({ items, pages: items.length > 0 ? 1 : 0 })
+  return Promise.resolve({ items, pages: items.length > 0 ? 3 : 0 })
 }
 """
+NO_DATABASE = {"DATABASE_URL": "postgresql+psycopg://nobody@127.0.0.1:9/nothing"}
+NOT_JUDGED = "No check can tell if a screen is good."
+
+
+def saved_pictures(folder: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in sorted(folder.glob("*.png")) if path.read_bytes().startswith(b"\x89PNG")}
+
+
+def draw(path: Path, size: int = 60, shade: int = 200, spot: int = 0) -> Path:
+    rows = b"".join(b"\0" + bytes([shade + spot if x < 5 and y < 5 else shade for x in range(size) for _ in range(3)]) for y in range(size))
+    parts = ((b"IHDR", size.to_bytes(4, "big") * 2 + bytes([8, 2, 0, 0, 0])), (b"IDAT", zlib.compress(rows)), (b"IEND", b""))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"".join(len(body).to_bytes(4, "big") + kind + body + zlib.crc32(kind + body).to_bytes(4, "big") for kind, body in parts))
+    return path
+
+
+def tells_pictures_apart(project: Path) -> bool:
+    with tempfile.TemporaryDirectory() as scratch:
+        made = Path(scratch)
+        first = draw(made / "one.png")
+        others = [draw(made / "faint-spot.png", spot=2), draw(made / "clear-spot.png", spot=30), draw(made / "faint-page.png", shade=202), draw(made / "larger.png", size=61)]
+        done = run(["node", "same-picture.ts", *(str(path) for other in others for path in (first, other))], project / "frontend")
+    return expect(done.stdout == "[true,false,false,false]", "a faint flicker in one spot is the same picture; a clear spot, a faint change of the whole page and another size are not", done.stdout + done.stderr)
+
+
+def finished_page(project: Path) -> list[bool]:
+    kept, drafts = project / "design/notes/approved", project / "frontend/test-results/screens/notes"
+    done = run(["make", "screen-approved", "name=nothing"], project)
+    results = [expect(done.returncode != 0 and "There are: app, notes" in done.stdout, "make screen-approved names the browser tests there are", done.stdout + done.stderr)]
+    create("design/notes/data-desktop.png", "from an older version")(project)
+    done = run(["make", "screen-approved", "name=notes"], project)
+    approved = saved_pictures(kept)
+    states = {name.partition("--")[0] for name in approved}
+    widths = {re.sub(r".*-(\d+)\.png", r"\1", name) for name in approved}
+    results.append(expect(done.returncode == 0 and len(states) == 4 and widths == {"1280", "390"} and len(approved) == 8 and not (project / "design/notes/data-desktop.png").exists(), "a finished page is approved from its browser test, without made-up data, in each state on a desktop and a phone", done.stdout + done.stderr + str(sorted(approved))))
+    done = run(["make", "check", "name=browser-tests"], project)
+    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout and "not compared" not in done.stdout, "a page that did not change since then is not named", done.stdout))
+    replace(PAGE_HEADER, "<h1>", '<h1 className="text-primary underline">')(project)
+    done = run(["make", "check", "name=browser-tests"], project)
+    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since you approved them: notes" in done.stdout, "make verify says which approved page changed, and does not fail", done.stdout))
+    done = run(["make", "screen", "name=notes"], project)
+    page = (drafts / "compare.html").read_text() if (drafts / "compare.html").is_file() else ""
+    both = all(f'src="{side}/{name}"' in page and (drafts / side / name).is_file() for name in approved for side in ("approved", "now"))
+    results.append(expect(done.returncode == 0 and "8 of 8 differ" in done.stdout and both and saved_pictures(kept) == approved, "make screen puts the new pictures beside the approved ones, and approves nothing", done.stdout + done.stderr))
+    (kept / "made-with.txt").write_text("another computer\n")
+    done = run(["make", "check", "name=browser-tests"], project)
+    results.append(expect(done.returncode == 0 and "so not compared: notes" in done.stdout and "Changed since" not in done.stdout, "pictures from another computer are not compared, and it says so", done.stdout))
+    replace(NOTES_E2E, "  await page.setViewportSize({ width: 390, height: 844 })\n", "")(project)
+    done = run(["make", "screen-approved", "name=notes"], project)
+    results.append(expect(done.returncode != 0 and "Show it on a desktop, 1280, and on a phone, 390" in done.stdout and saved_pictures(kept) == approved, "a page that its test never shows on a phone cannot be approved", done.stdout + done.stderr))
+    reset(project)
+    return [*results, tells_pictures_apart(project)]
 
 
 def command_screens(args: argparse.Namespace) -> int:
     project = project_path(args)
     reset(project)
-    results = []
-    kept = project / "design/invoices"
-    names = sorted(f"{state}-{size}.png" for state in ("data", "empty", "error") for size in ("desktop", "phone"))
-
-    def saved(folder: Path) -> list[str]:
-        return sorted(path.name for path in folder.glob("*.png") if path.read_bytes().startswith(b"\x89PNG"))
+    results = finished_page(project)
+    kept, drafts = project / "design/invoices/approved", project / "frontend/test-results/screens/invoices/now"
 
     must(["make", "design-approved", "stock=1"], project)
     must(["make", "feature", "name=invoices"], project)
     replace("frontend/src/routes/__root.tsx", "      </AppHeader>\n", '        <AppHeaderLink to="/invoices">Invoices</AppHeaderLink>\n      </AppHeader>\n')(project)
     must(["make", "api-types"], project)
-    done = run(["make", "screen-approved", "name=invoices"], project)
-    results.append(expect(done.returncode != 0 and "sample.ts is missing" in done.stdout and not kept.exists(), "make screen-approved refuses a screen without made-up data", done.stdout + done.stderr))
 
     hooks = project / INVOICES / "hooks.ts"
     real = hooks.read_text()
@@ -1625,7 +1964,7 @@ def command_screens(args: argparse.Namespace) -> int:
     copied = tests.read_text()
     tests.write_text(
         "import { screen } from '@testing-library/react'\nimport { expect, test } from 'vitest'\n\nimport { renderPage } from '@/test/render'\n\n"
-        "test('lists the invoices', async () => {\n  renderPage('/invoices')\n\n  expect(await screen.findByText('Lamp')).toBeVisible()\n})\n"
+        "test('lists the invoices', async () => {\n  renderPage('/invoices')\n\n  expect(await screen.findByText('Buy milk')).toBeVisible()\n})\n"
     )
     create("design/invoices.design/one.html", "<p>A layout</p>\n")(project)
     create("design/invoices/brief.md", "# Invoices\n")(project)
@@ -1633,26 +1972,35 @@ def command_screens(args: argparse.Namespace) -> int:
     results.append(expect(done.returncode == 0, "the quick checks pass with made-up data, so an agent can stop and ask", done.stdout + done.stderr))
     done = run(["make", "check", "name=no-sample-data"], project)
     results.append(expect(done.returncode != 0 and "still feeds made-up data" in done.stdout, "make verify fails while made-up data is left", done.stdout + done.stderr))
-    done = run(["make", "screen", "name=invoices"], project)
-    results.append(expect(done.returncode == 0 and saved(project / "frontend/test-results/screens/invoices") == names and not saved(kept), "make screen takes six pictures and approves nothing", done.stdout + done.stderr))
-    done = run(["make", "screen-approved", "name=invoices"], project)
-    results.append(expect(done.returncode == 0 and saved(kept) == names, "make screen-approved keeps six pictures beside the brief", done.stdout + done.stderr))
+    done = run(["make", "screen", "name=invoices"], project, NO_DATABASE)
+    shown = saved_pictures(drafts)
+    states = {name.partition("--")[0] for name in shown}
+    results.append(expect(done.returncode == 0 and len(shown) == 8 and len(states) == 4 and not kept.exists(), "make screen shows a page on made-up data without a database or an API, and approves nothing", done.stdout + done.stderr))
+    done = run(["make", "screen-approved", "name=invoices"], project, NO_DATABASE)
+    approved = saved_pictures(kept)
+    results.append(expect(done.returncode == 0 and approved == shown, "make screen-approved keeps those pictures beside the brief", done.stdout + done.stderr))
     listed = changed_files(project)
-    results.append(expect("design/invoices/brief.md" in listed and "design/invoices/data-phone.png" in listed and not [path for path in listed if ".design/" in path], "git keeps the brief and the pictures and ignores the canvas", "\n".join(listed)))
+    results.append(expect("design/invoices/brief.md" in listed and any(path.startswith("design/invoices/approved/") for path in listed) and not [path for path in listed if ".design/" in path], "git keeps the brief and the pictures and ignores the canvas", "\n".join(listed)))
     done = run(["make", "check", "name=ratchet"], project)
     report = (project / ".verify/ratchet.txt").read_text()
-    results.append(expect(done.returncode == 0 and "pictures of approved screens changed" in report and "design/invoices/data-phone.png" in report, "the pull request summary lists the approved pictures", report))
-    before = {name: (kept / name).read_bytes() for name in names}
+    results.append(expect(done.returncode == 0 and "pictures of approved screens changed" in report and "design/invoices/approved/" in report, "the pull request summary lists the approved pictures", report))
     sample.write_text(INVOICE_SAMPLE.replace("state === '#empty' ? [] : invoices", "invoices"))
-    done = run(["make", "screen-approved", "name=invoices"], project)
-    results.append(expect(done.returncode != 0 and "says the same as the data one" in done.stdout and before == {name: (kept / name).read_bytes() for name in names}, "made-up data that ignores #empty is refused and the kept pictures stay", done.stdout + done.stderr))
+    done = run(["make", "screen-approved", "name=invoices"], project, NO_DATABASE)
+    results.append(expect(done.returncode != 0 and "the empty list looks right" in done.stdout and "No picture was saved" in done.stdout and saved_pictures(kept) == approved, "made-up data that ignores #empty is refused and the kept pictures stay", done.stdout + done.stderr))
+    sample.write_text(INVOICE_SAMPLE)
+    spec = project / "frontend/e2e/invoices.spec.ts"
+    whole = spec.read_text()
+    spec.write_text(re.sub(r"test\('(the empty list|a filter that matches nothing) looks right'", r"test('\1 is shown'", whole))
+    done = run(["make", "screen-approved", "name=invoices"], project, NO_DATABASE)
+    results.append(expect(done.returncode != 0 and "Only 2 tests named" in done.stdout and saved_pictures(kept) == approved, "a page on made-up data that leaves out a state cannot be approved", done.stdout + done.stderr))
+    spec.write_text(whole)
 
     sample.unlink()
     hooks.write_text(real)
     tests.write_text(copied)
     must(["make", "migration", "m=add invoices"], project)
     done = run(["make", "verify"], project)
-    results.append(expect(done.returncode == 0, "every check passes once the screen uses the real API", done.stdout[-5000:] + done.stderr))
+    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout, "every check passes once the screen uses the real API, and it still looks as it was approved", done.stdout[-5000:] + done.stderr))
     reset(project)
     shutil.rmtree(project / "design/invoices.design", ignore_errors=True)
     print(f"\n{sum(results)} of {len(results)} screen-first behaviours confirmed")
@@ -1851,7 +2199,7 @@ def command_freezes(args: argparse.Namespace) -> int:
     project = project_path(args)
     reset(project)
     results = []
-    mark, log, pictures = project / ".verify/froze-before", project / ".verify/browser-tests.log", project / "frontend/test-results"
+    mark, log, pictures = project / ".verify/froze-before", project / ".verify/browser-tests.log", project / "frontend/test-results/pages"
     again, stuck = "will run once more, in a new browser", "The browser froze. This is not a design problem"
     must(["make", "check", "name=database"], project)
 
@@ -2389,11 +2737,14 @@ def command_update(args: argparse.Namespace) -> int:
         copied.write_text(copied.read_text() + "\nBETTER_SAMPLE\n")
         (source / "lib" / "arriving.ts").write_text("export const arriving = 1\n")
         (source / "features/notes/components/note-arriving.tsx").write_text("export const arriving = 1\n")
+        steps = template / "template/frontend/guide-test.ts"
+        steps.write_text(steps.read_text() + "\nconst guideFix = true\n")
         release(template, "v0.2.0")
 
         updated = update_from_template(project)
         results.append(expect(updated.returncode == 0, "copier update runs", updated.stdout + updated.stderr))
         results.append(expect("new-in-v2" in (project / "verify.mk").read_text(), "a template-owned file receives the new rule"))
+        results.append(expect("guideFix" in (project / "frontend/guide-test.ts").read_text(), "a change to the test of the design guide arrives"))
         results.append(expect("hello:" in makefile.read_text(), "the project-owned Makefile keeps its own command"))
         after = mine.read_text() if mine.is_file() else ""
         results.append(expect("PROJECT_CHANGE" in after and "TEMPLATE_CHANGE" not in after, "application code is left alone"))

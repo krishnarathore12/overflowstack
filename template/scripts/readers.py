@@ -134,6 +134,7 @@ def design(file: str) -> list[Finding]:
         found += from_frontend("design-system", quoted(file))
     if not parts_only:
         found += ast_grep("design-rules", file)
+        found += from_frontend("own-look", quoted(file))
         found += from_frontend("design-scan", quoted(file) or "src index.html")
     return found
 

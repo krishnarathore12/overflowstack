@@ -10,7 +10,7 @@ FRONTEND := cd frontend && pnpm --silent
 
 export API_PORT WEB_PORT
 
-.PHONY: help setup doctor verify-fast verify check baseline debt pictures fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature remove-notes component looks design-approved canvas screen screen-approved format relock template-news secrets
+.PHONY: help setup doctor verify-fast verify check accept baseline debt pictures fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature remove-notes component looks design-approved canvas screen screen-approved format relock template-news secrets
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -30,13 +30,20 @@ verify: ## Every check, including database, API fuzzing and browser tests
 check: ## Run one check by name: make check name=backend-lint
 	@$(PY) scripts/verify.py $(if $(name),full --only "$(name)",list)
 
+accept: export ACCEPT_RULE := $(value rule)
+accept: export ACCEPT_WHERE := $(value where)
+accept: export ACCEPT_PAGE := $(value page)
+accept: export ACCEPT_REASON := $(value reason)
+accept: ## The user wants one exception to a check, in one place: make accept rule=nested-cards where="#answers" reason="..."
+	@$(PY) scripts/accept.py
+
 baseline: ## Allow the problems this project already has, and lower the count after you fix some. update=1 after a template update
 	@$(PY) scripts/baseline.py write $(if $(update),--update)
 
 debt: ## The old problems that are left, by area: make debt name=leads
 	@$(PY) scripts/baseline.py debt $(if $(name),--name "$(name)")
 
-pictures: db-up ## Pictures of a feature from its browser test, to compare a refactor: make pictures name=leads save=before, later save=after
+pictures: ## Pictures of a feature from its browser test, to compare a refactor: make pictures name=leads save=before, later save=after
 	@$(PY) scripts/pictures.py "$(name)" "$(save)"
 
 fingerprint:
@@ -92,11 +99,11 @@ design-approved: ## The user approves the design system, so screens can be built
 canvas: ## A design to draw layouts of a page in, with the design system's styles and parts: make canvas name=visits
 	@$(FRONTEND) canvas "$(name)"
 
-screen: ## Pictures of a screen that still uses made-up data: with data, empty and failed: make screen name=refunds
-	@$(FRONTEND) screen "$(name)"
+screen: ## Pictures of a page from its browser test, beside the ones the user approved: make screen name=refunds
+	@$(PY) scripts/pictures.py "$(name)" draft
 
-screen-approved: ## The user approves that screen: keep its pictures in design/: make screen-approved name=refunds
-	@$(FRONTEND) screen-approved "$(name)"
+screen-approved: ## The user approves that page, on made-up data or finished: keep its pictures in design/: make screen-approved name=refunds
+	@$(PY) scripts/pictures.py "$(name)" approved
 
 format: ## Format every file
 	@$(BACKEND) ruff format .

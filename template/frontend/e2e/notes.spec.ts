@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto'
 
-import { expect } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 import { test } from '../browser-test.ts'
 import { expectCleanDesign } from '../design-scan.ts'
 
 const notesApi = /\/api\/notes(\?|$)/
+
+async function expectCleanAtBothWidths(page: Page): Promise<void> {
+  await expectCleanDesign(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expectCleanDesign(page)
+}
 
 test('a note added through the form is listed first and survives a reload', async ({
   page,
@@ -23,7 +29,7 @@ test('a note added through the form is listed first and survives a reload', asyn
   await expect(page.getByRole('listitem').first()).toHaveText(title)
 })
 
-test('the list looks right on a desktop and on a phone', async ({ page }) => {
+test('the list looks right', async ({ page }) => {
   const notes = ['Buy milk', 'a'.repeat(200)].map((title, index) => ({
     id: index + 1,
     title,
@@ -34,22 +40,19 @@ test('the list looks right on a desktop and on a phone', async ({ page }) => {
   )
   await page.goto('/notes')
   await expect(page.getByRole('listitem')).toHaveCount(notes.length)
-  await expectCleanDesign(page)
-
-  await page.setViewportSize({ width: 390, height: 844 })
-  await expectCleanDesign(page)
+  await expectCleanAtBothWidths(page)
 })
 
 test('the empty list looks right', async ({ page }) => {
   await page.route(notesApi, (route) =>
     route.fulfill({ json: { items: [], pages: 0 } }),
   )
-  await page.goto('/notes')
+  await page.goto('/notes#empty')
   await expect(page.getByText('No notes yet.')).toBeVisible()
-  await expectCleanDesign(page)
+  await expectCleanAtBothWidths(page)
 })
 
-test('a failure to load looks right', async ({ page }) => {
+async function openAfterAFailure(page: Page): Promise<void> {
   await page.clock.install()
   await page.route(notesApi, (route) =>
     route.fulfill({
@@ -58,16 +61,24 @@ test('a failure to load looks right', async ({ page }) => {
       json: {},
     }),
   )
-  await page.goto('/notes')
+  await page.goto('/notes#error')
   await expect(async () => {
     await page.clock.runFor(5_000)
     await expect(page.getByText('Could not load notes.')).toBeVisible({
       timeout: 100,
     })
   }).toPass()
-  await expect(page.getByText('abc123')).toBeVisible()
   await page.clock.resume()
-  await expectCleanDesign(page)
+}
+
+test('a failure to load looks right', async ({ page }) => {
+  await openAfterAFailure(page)
+  await expectCleanAtBothWidths(page)
+})
+
+test('a failure to load shows the ID of the request', async ({ page }) => {
+  await openAfterAFailure(page)
+  await expect(page.getByText('abc123')).toBeVisible()
 })
 
 test('a blank title is rejected in the form', async ({ page }) => {
@@ -136,7 +147,7 @@ test('a filter that matches nothing looks right', async ({ page }) => {
   await page.route(notesApi, (route) =>
     route.fulfill({ json: { items: [], pages: 0 } }),
   )
-  await page.goto(`/notes?q=${'a'.repeat(200)}`)
+  await page.goto(`/notes?q=${'a'.repeat(200)}#empty`)
   await expect(page.getByText('No notes contain')).toBeVisible()
-  await expectCleanDesign(page)
+  await expectCleanAtBothWidths(page)
 })

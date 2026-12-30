@@ -21,11 +21,12 @@ const findingsSchema = z.array(
     description: z.string().default(''),
     file: z.string().default(''),
     line: z.number().default(0),
+    selector: z.string().default(''),
     snippet: z.string().default(''),
   }),
 )
 
-type Finding = z.infer<typeof findingsSchema>[number]
+export type Finding = z.infer<typeof findingsSchema>[number]
 
 export function detect(targets: string[]): Promise<Finding[]> {
   const options = ['--json', '--no-config', '--no-advisory']

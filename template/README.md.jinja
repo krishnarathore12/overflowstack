@@ -44,7 +44,7 @@ Screens use only the project's own design system, built from shadcn components. 
 
 Screens in `frontend/src/features/` and `frontend/src/routes/` only arrange these, with flex, grid, gap, padding and width. A lint rule stops anything else, and says which layer to change.
 
-The design guide at `/design` shows every component and pattern in each state. Nothing links to it. A check fails when something is missing from it, and the browser tests scan it in light and dark.
+The design guide at `/design` shows every component and pattern in each state. Nothing links to it. It shows each pattern inside a card too. A check fails when something is missing from it, and the `design-guide` check scans it in light and dark. Icons come from `frontend/src/components/icons.tsx`.
 
 ```bash
 make looks fonts="geist mona-sans"        # try fonts, colours and corners in the running app
@@ -63,11 +63,11 @@ A new page starts with its purpose, then the real screen with made-up data. You 
 
 ```bash
 make canvas name=refunds            # a design to draw layouts in, in Sutra, with this project's styles and components
-make screen name=refunds            # pictures of the screen with data, empty and failed, on a desktop and a phone
-make screen-approved name=refunds   # you approved it: keep those pictures in design/refunds/, beside the brief
+make screen name=refunds            # pictures from the page's browser test, beside the ones you approved before
+make screen-approved name=refunds   # you approved it: keep those pictures in design/refunds/approved/
 ```
 
-The made-up data is in the feature's `sample.ts`. `make verify` fails until the screen uses the real API and that file is gone. When the page is finished, the `review-ui` skill compares it with the pictures you approved.
+The made-up data is in the feature's `sample.ts`. `make verify` fails until the screen uses the real API and that file is gone. When the page is finished, the `review-ui` skill compares it with the pictures you approved. A finished page is approved in the same way, and `make verify` names the pages that changed since.
 
 ## How the checks work
 
@@ -80,11 +80,12 @@ The made-up data is in the feature's `sample.ts`. `make verify` fails until the 
 | Pull request | `make verify`, changed-line coverage, and the diff check from `main`'s own copy |
 
 - `make verify-fast` needs no database: structure, no-comments, the diff check against `main`, lint, design, types, unit tests, the API contract and the route tree.
-- `make verify` adds database tests, migration tests, API fuzzing, unused-code checks, the production build and browser tests, which also scan the rendered design.
+- `make verify` adds database tests, migration tests, API fuzzing, unused-code checks, the production build, browser tests, which also scan the rendered design, and the design guide.
+- When you want what a check refuses, such as deleting an old test, the agent runs `make accept rule=... where=... reason="..."`, after asking you. It writes one exception to `accepted.json`. On a pull request a new one needs the `ratchet-override` label once. Credentials, lost data and edited migrations are never accepted this way.
 - On a pull request, any change to a check fails the `diff-check` job. Read it, then add the `ratchet-override` label to accept it. The label stays on for later pushes, so read those too.
 - `make check name=<check>` runs one check. `make check` lists them.
 - Each run records its result in `.verify/last.json`.
-- If the browser itself freezes, while it takes a picture or while it closes, `make verify` runs only those tests once more, in a new browser, and says so: "The browser froze in 2 tests, and they passed the second time". If anything else failed too, nothing is run again. The first try stays in `frontend/test-results/froze/` until the next run.
+- If the browser itself freezes, while it takes a picture or while it closes, `make verify` runs only those tests once more, in a new browser, and says so: "The browser froze in 2 tests, and they passed the second time". If anything else failed too, nothing is run again. The first try stays in `frontend/test-results/pages/froze/` until the next run.
 - Checks run side by side. `VERIFY_JOBS=1 make verify` runs them one at a time, which is easier to read when debugging.
 - `make verify-fast` does not rerun a check whose files are the same as the last time it passed, and says so. `VERIFY_NO_CACHE=1 make verify-fast` runs them all. `make verify`, `make check` and CI always run everything.
 
@@ -107,6 +108,7 @@ frontend/src/lib/                  shared helpers and the generated API client
 frontend/e2e/<name>.spec.ts        browser tests
 design/taste.md                    what good looks like in this project
 design/<name>/                     what a page is for, and pictures of the screen you approved
+accepted.json                      exceptions you agreed to, each with a reason, once there is one
 ```
 
 `make feature name=invoices` creates a feature on both sides from the sample in `scripts/sample/`. The template owns that folder, so `copier update` improves it.

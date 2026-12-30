@@ -16,8 +16,14 @@
       "Bash(*design-approved*)",
       "Bash(*scripts/design.py*)",
       "Bash(*screen-approved*)",
+      "Bash(*make accept*)",
+      "Bash(*make * accept*)",
+      "Bash(*scripts/accept*)",
+      "Bash(*accepted.json*)",
       "Edit(/app.json)",
-      "Write(/app.json)"
+      "Write(/app.json)",
+      "Edit(/accepted.json)",
+      "Write(/accepted.json)"
     ]
   },
   "hooks": {

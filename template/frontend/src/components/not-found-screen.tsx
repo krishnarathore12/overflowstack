@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
-import { House } from 'lucide-react'
 
+import { House } from '@/components/icons'
 import { PageHeader } from '@/components/patterns/page-header'
 import { Button } from '@/components/ui/button'
 
