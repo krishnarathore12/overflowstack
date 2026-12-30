@@ -2,12 +2,13 @@
 # requires-python = ">=3.13"
 # dependencies = ["fonttools==4.69.1", "brotli==1.2.1", "uharfbuzz==0.57.0"]
 # ///
-"""Draws the bent words of the hero, for a wide and a tall screen, into src/data/hero-art.json.
+"""Draws the bent words and button of the hero, for a wide and a tall screen, into src/data/hero-art.json.
 
 Run after changing the words or the well: uv run site/scripts/hero_art.py
 """
 
 import io
+import itertools
 import json
 import math
 import urllib.request
@@ -16,7 +17,7 @@ from pathlib import Path
 import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 
-HEADLINE = "It’s done, bro."
+HEADLINE = "Slop sinks here."
 FONTS = "https://cdn.jsdelivr.net/npm/@fontsource-variable"
 SERIF = f"{FONTS}/newsreader@5/files/newsreader-latin-opsz-normal.woff2"
 SANS = f"{FONTS}/instrument-sans@5/files/instrument-sans-latin-wght-normal.woff2"
@@ -28,9 +29,9 @@ SCREENS = {
         "headline": {"y": 280, "size": 138, "stretch": 0.94},
         "sentence": {
             "y": 362, "step": 42, "size": 22.5, "width": 19,
-            "lines": ["One prompt for your coding agent. Start a new", "project, or strengthen the one you have."],
+            "lines": ["Paste one prompt, and your agent cleans up", "its own mess before you see it."],
         },
-        "button": 475,
+        "button": {"top": 456, "bottom": 520, "width": 206, "size": 20, "letters": 17.4, "icon": 18.5},
         "bright": 520,
         "spacing": 23,
         "weight": 1,
@@ -38,12 +39,12 @@ SCREENS = {
     "tall": {
         "size": [390, 844],
         "well": {"x": 195, "y": 596, "depth": 236, "width": 104, "far": 190, "near": 82, "pinch": 0.16},
-        "headline": {"y": 236, "size": 74, "stretch": 0.9},
+        "headline": {"y": 236, "size": 67, "stretch": 0.9},
         "sentence": {
             "y": 290, "step": 30, "size": 19, "width": 16.6,
-            "lines": ["One prompt for your coding", "agent. Start a new project, or", "strengthen the one you have."],
+            "lines": ["Paste one prompt, and your", "agent cleans up its own mess", "before you see it."],
         },
-        "button": 418,
+        "button": {"top": 390, "bottom": 444, "width": 186, "size": 18.5, "letters": 16.4, "icon": 17.5},
         "bright": 455,
         "spacing": 17,
         "weight": 0.62,
@@ -96,7 +97,7 @@ def between(a, b, t):
     return a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
 
 
-def write(sheet, face, text, size, tracking, baseline, widen):
+def spread(face, text, size, tracking=0.0):
     font, upem = face
     buffer = hb.Buffer()
     buffer.add_str(text)
@@ -106,7 +107,15 @@ def write(sheet, face, text, size, tracking, baseline, widen):
     for info, position in zip(buffer.glyph_infos, buffer.glyph_positions, strict=True):
         glyphs.append((info.codepoint, advance))
         advance += position.x_advance * scale + tracking * size
-    left = sheet.well["x"] - (advance - tracking * size) * widen / 2
+    return glyphs, advance - tracking * size
+
+
+def write(sheet, face, text, size, tracking, baseline, widen, left=None):
+    font, upem = face
+    scale = size / upem
+    glyphs, length = spread(face, text, size, tracking)
+    if left is None:
+        left = sheet.well["x"] - length * widen / 2
     path, pen = [], {"at": (0.0, 0.0), "offset": 0.0}
 
     def show(point):
@@ -147,6 +156,64 @@ def write(sheet, face, text, size, tracking, baseline, widen):
     return "".join(path)
 
 
+def rounded(x, y, width, height, radius):
+    corners = ((x + width - radius, y + radius, -90), (x + width - radius, y + height - radius, 0),
+               (x + radius, y + height - radius, 90), (x + radius, y + radius, 180))
+    return [
+        (cx + radius * math.cos(math.radians(start + turn)), cy + radius * math.sin(math.radians(start + turn)))
+        for cx, cy, start in corners
+        for turn in range(0, 91, 10)
+    ]
+
+
+def trace(sheet, points, step, close=True):
+    if close:
+        points = [*points, points[0]]
+    shown = [points[0]]
+    for a, b in itertools.pairwise(points):
+        steps = max(1, math.ceil(math.dist(a, b) / step))
+        shown += [between(a, b, i / steps) for i in range(1, steps + 1)]
+    return "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in map(sheet.bend, shown)) + ("Z" if close else "")
+
+
+COPY_BACK = [(2.6, 10.5), (1.4, 9.6), (1, 8.6), (1, 2.6), (1.4, 1.5), (2.6, 1), (8.6, 1), (9.7, 1.5), (10.3, 2.6)]
+ICONS = {
+    "copy": [(rounded(5.5, 5.5, 9.5, 9.5, 1.8), True), (COPY_BACK, False)],
+    "check": [([(2.5, 8.6), (6.3, 12.4), (13.5, 4.4)], False)],
+}
+
+
+def press(sheet, button, face):
+    """The bent button: its shape, and the icon and words for before and after a copy."""
+    top, bottom = sheet.flat(button["top"]), sheet.flat(button["bottom"])
+    middle = (top + bottom) / 2
+    pull, narrow = sheet.stretch(middle), sheet.narrow(middle)
+    width = button["width"] / narrow
+    size = button["size"] / pull**0.95
+    widen = button["letters"] / size / narrow
+    across, down = button["icon"] / 16 / narrow, button["icon"] / 16 / pull
+    gap = button["icon"] * 1.62 / narrow
+
+    def face_of(icon, text):
+        left = sheet.well["x"] - (gap + spread(face, text, size)[1] * widen) / 2
+        marks = "".join(
+            trace(sheet, [(left + x * across, middle + (y - 8) * down) for x, y in points], 2, close)
+            for points, close in ICONS[icon]
+        )
+        return {"icon": marks, "label": write(sheet, face, text, size, 0, middle + size * 0.35, widen, left + gap)}
+
+    shape = rounded(sheet.well["x"] - width / 2, top, width, bottom - top, 4)
+    xs, ys = zip(*(sheet.bend(point) for point in shape), strict=True)
+    low = sheet.bend((sheet.well["x"], bottom))[1]
+    x, y = math.floor(min(xs)), math.floor(min(ys))
+    return {
+        "box": [x, y, math.ceil(max(xs)) - x, math.ceil(low) - y],
+        "shape": trace(sheet, shape, 4),
+        "ready": face_of("copy", "Copy prompt"),
+        "copied": face_of("check", "Copied"),
+    }
+
+
 def lines(sheet, screen, first, step):
     end, spacing = screen["size"][1] * 1.6, screen["spacing"]
     bright = sheet.flat(screen["bright"])
@@ -157,7 +224,7 @@ def lines(sheet, screen, first, step):
     return rows, round(bright, 1)
 
 
-def draw(screen, serif, sans):
+def draw(screen, serif, sans, strong):
     sheet = Sheet(screen["well"])
     title, sentence = screen["headline"], screen["sentence"]
     y = sheet.flat(title["y"])
@@ -174,12 +241,14 @@ def draw(screen, serif, sans):
         for i, text in enumerate(sentence["lines"])
     )
     rows, bright = lines(sheet, screen, y + 0.29 * step, step)
-    kept = {key: screen[key] for key in ("size", "well", "button", "weight")}
-    return kept | {"rows": rows, "bright": bright, "headline": headline, "sentence": words}
+    kept = {key: screen[key] for key in ("size", "well", "weight")}
+    button = press(sheet, screen["button"], strong)
+    return kept | {"rows": rows, "bright": bright, "headline": headline, "sentence": words, "button": button}
 
 
 serif = load(SERIF, wght=300, opsz=72)
 sans = load(SANS, wght=430)
+strong = load(SANS, wght=600)
 target = Path(__file__).parents[1] / "src/data/hero-art.json"
-target.write_text(json.dumps({name: draw(screen, serif, sans) for name, screen in SCREENS.items()}) + "\n")
+target.write_text(json.dumps({name: draw(screen, serif, sans, strong) for name, screen in SCREENS.items()}) + "\n")
 print(f"{target.name}: {target.stat().st_size // 1024} KB")

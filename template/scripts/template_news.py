@@ -5,7 +5,6 @@ import re
 import shutil
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from sample_files import is_from_the_sample, left_in_the_app
@@ -124,10 +123,8 @@ def main() -> int:
         before = args.before or version_before(current)
         shutil.rmtree(KEPT, ignore_errors=True)
         KEPT.mkdir(parents=True)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            made = [pool.submit(generate, answers, version, KEPT / name) for name, version in (("old", before), ("new", current))]
-            for each in made:
-                each.result()
+        for name, version in (("old", before), ("new", current)):
+            generate(answers, version, KEPT / name)
     except NewsError as problem:
         print(problem)
         return 1

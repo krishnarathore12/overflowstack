@@ -1,7 +1,6 @@
 export type Art = {
   size: number[]
   well: { x: number; y: number; depth: number; width: number; far: number; near: number }
-  button: number
   weight: number
   rows: number[]
   bright: number
