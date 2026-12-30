@@ -1,4 +1,18 @@
-import { Inbox, Plus } from 'lucide-react'
+import {
+  CircleAlert,
+  CircleCheck,
+  Clock,
+  Copy,
+  Download,
+  Inbox,
+  Paperclip,
+  Pencil,
+  Plus,
+  Search,
+  Settings,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { useId } from 'react'
 
 import { AppHeader, AppHeaderLink } from '@/components/patterns/app-header'
@@ -33,9 +47,18 @@ import {
   FieldSet,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+  InputGroupText,
+  InputGroupTextarea,
+} from '@/components/ui/input-group'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Textarea } from '@/components/ui/textarea'
 
 const colours = [
   { name: 'Background', swatch: 'h-12 bg-background' },
@@ -59,18 +82,21 @@ const colours = [
 const statuses = [
   {
     name: 'Paid',
+    icon: <CircleCheck className="size-4" />,
     text: 'text-success',
-    tint: 'rounded-md bg-success/10 px-2 py-1 text-success dark:bg-success/20',
+    tint: 'flex items-center gap-1.5 rounded-md bg-success/10 px-2 py-1 text-success dark:bg-success/20',
   },
   {
     name: 'Due soon',
+    icon: <Clock className="size-4" />,
     text: 'text-warning',
-    tint: 'rounded-md bg-warning/10 px-2 py-1 text-warning dark:bg-warning/20',
+    tint: 'flex items-center gap-1.5 rounded-md bg-warning/10 px-2 py-1 text-warning dark:bg-warning/20',
   },
   {
     name: 'Overdue',
+    icon: <CircleAlert className="size-4" />,
     text: 'text-destructive',
-    tint: 'rounded-md bg-destructive/10 px-2 py-1 text-destructive dark:bg-destructive/20',
+    tint: 'flex items-center gap-1.5 rounded-md bg-destructive/10 px-2 py-1 text-destructive dark:bg-destructive/20',
   },
 ]
 
@@ -79,6 +105,22 @@ const radii = [
   { name: 'Medium', shape: 'size-12 rounded-md border bg-muted' },
   { name: 'Large', shape: 'size-12 rounded-lg border bg-muted' },
   { name: 'Extra large', shape: 'size-12 rounded-xl border bg-muted' },
+]
+
+const levels = [
+  {
+    name: 'Field, sunk in',
+    shape: 'h-20 rounded-lg border border-input bg-field inset-shadow-xs',
+  },
+  { name: 'Page', shape: 'h-20 rounded-lg border bg-background' },
+  {
+    name: 'Panel, raised',
+    shape: 'h-20 rounded-lg bg-card shadow-sm ring-1 ring-foreground/10',
+  },
+  {
+    name: 'Menu, floating',
+    shape: 'h-20 rounded-lg bg-popover shadow-lg ring-1 ring-foreground/10',
+  },
 ]
 
 const spaces = [
@@ -152,8 +194,9 @@ function Colours() {
         ))}
       </Example>
       <Example label="Status text on its own tint">
-        {statuses.map(({ name, tint }) => (
+        {statuses.map(({ name, icon, tint }) => (
           <span key={name} className={tint}>
+            {icon}
             {name}
           </span>
         ))}
@@ -205,6 +248,21 @@ function SpacingAndRadius() {
   )
 }
 
+function Depth() {
+  return (
+    <Section title="Depth">
+      <ul className="grid grid-cols-2 gap-6 sm:grid-cols-4">
+        {levels.map((level) => (
+          <li key={level.name} className="flex flex-col gap-3">
+            <div className={level.shape} />
+            <Hint>{level.name}</Hint>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
 function Controls() {
   return (
     <Section title="Controls side by side">
@@ -240,6 +298,7 @@ function Buttons() {
       </Example>
       <Example label="Invalid">
         <Button variant="outline" aria-invalid>
+          <Paperclip data-icon="inline-start" />
           Pick a file
         </Button>
       </Example>
@@ -248,12 +307,41 @@ function Buttons() {
         <Button size="sm">Small</Button>
         <Button>Default</Button>
         <Button size="lg">Large</Button>
-        <Button size="icon" aria-label="Add">
-          <Plus />
-        </Button>
+      </Example>
+      <Example label="With an icon">
         <Button>
           <Plus data-icon="inline-start" />
-          With icon
+          Add
+        </Button>
+        <Button variant="secondary">
+          <Copy data-icon="inline-start" />
+          Copy
+        </Button>
+        <Button variant="outline">
+          <Download data-icon="inline-start" />
+          Export
+        </Button>
+        <Button variant="ghost">
+          <Settings data-icon="inline-start" />
+          Settings
+        </Button>
+        <Button variant="destructive">
+          <Trash2 data-icon="inline-start" />
+          Delete
+        </Button>
+      </Example>
+      <Example label="Icon only, with a name for screen readers">
+        <Button variant="outline" size="icon-xs" aria-label="Edit, extra small">
+          <Pencil />
+        </Button>
+        <Button variant="outline" size="icon-sm" aria-label="Edit, small">
+          <Pencil />
+        </Button>
+        <Button variant="outline" size="icon" aria-label="Edit">
+          <Pencil />
+        </Button>
+        <Button variant="outline" size="icon-lg" aria-label="Edit, large">
+          <Pencil />
         </Button>
       </Example>
     </Section>
@@ -279,6 +367,97 @@ function Inputs() {
         <div className="flex flex-col gap-2">
           <Label htmlFor="guide-input-invalid">Invalid</Label>
           <Input id="guide-input-invalid" defaultValue="   " aria-invalid />
+        </div>
+      </div>
+    </Section>
+  )
+}
+
+function InputGroups() {
+  return (
+    <Section title="Input group">
+      <div className="grid max-w-prose gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="guide-group-search">Search</Label>
+          <InputGroup>
+            <InputGroupInput id="guide-group-search" placeholder="Name" />
+            <InputGroupAddon>
+              <Search />
+            </InputGroupAddon>
+          </InputGroup>
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="guide-group-clear">With a button</Label>
+          <InputGroup>
+            <InputGroupInput id="guide-group-clear" defaultValue="Milk" />
+            <InputGroupAddon>
+              <Search />
+            </InputGroupAddon>
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton size="icon-xs" aria-label="Clear">
+                <X />
+              </InputGroupButton>
+            </InputGroupAddon>
+          </InputGroup>
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="guide-group-disabled">Disabled</Label>
+          <InputGroup>
+            <InputGroupInput
+              id="guide-group-disabled"
+              defaultValue="Milk"
+              disabled
+            />
+            <InputGroupAddon>
+              <Search />
+            </InputGroupAddon>
+          </InputGroup>
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="guide-group-invalid">Invalid, with text</Label>
+          <InputGroup>
+            <InputGroupInput
+              id="guide-group-invalid"
+              defaultValue="-5"
+              aria-invalid
+            />
+            <InputGroupAddon align="inline-end">
+              <InputGroupText>USD</InputGroupText>
+            </InputGroupAddon>
+          </InputGroup>
+        </div>
+      </div>
+      <div className="flex max-w-prose flex-col gap-2">
+        <Label htmlFor="guide-group-message">Message</Label>
+        <InputGroup>
+          <InputGroupTextarea id="guide-group-message" />
+          <InputGroupAddon align="block-end">
+            <InputGroupButton>
+              <Paperclip />
+              Attach
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
+      </div>
+    </Section>
+  )
+}
+
+function Textareas() {
+  return (
+    <Section title="Textarea">
+      <div className="grid max-w-prose gap-4 sm:grid-cols-3">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="guide-textarea">Default</Label>
+          <Textarea id="guide-textarea" placeholder="Placeholder" />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="guide-textarea-disabled">Disabled</Label>
+          <Textarea id="guide-textarea-disabled" disabled />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="guide-textarea-invalid">Invalid</Label>
+          <Textarea id="guide-textarea-invalid" aria-invalid />
         </div>
       </div>
     </Section>
@@ -347,6 +526,7 @@ function Cards() {
           <CardDescription>Billed on the first of each month.</CardDescription>
           <CardAction>
             <Button variant="outline" size="sm">
+              <Pencil data-icon="inline-start" />
               Change
             </Button>
           </CardAction>
@@ -413,7 +593,10 @@ function Empties() {
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button variant="outline">Add an item</Button>
+          <Button variant="outline">
+            <Plus data-icon="inline-start" />
+            Add an item
+          </Button>
         </EmptyContent>
       </Empty>
     </Section>
@@ -455,8 +638,14 @@ function PageHeaders() {
           description="Sent in the last 30 days."
           actions={
             <>
-              <Button variant="outline">Export</Button>
-              <Button>New invoice</Button>
+              <Button variant="outline">
+                <Download data-icon="inline-start" />
+                Export
+              </Button>
+              <Button>
+                <Plus data-icon="inline-start" />
+                New invoice
+              </Button>
             </>
           }
         />
@@ -465,7 +654,12 @@ function PageHeaders() {
         <PageHeader
           title={'a'.repeat(80)}
           description="The title wraps and the actions move below it."
-          actions={<Button>New invoice</Button>}
+          actions={
+            <Button>
+              <Plus data-icon="inline-start" />
+              New invoice
+            </Button>
+          }
         />
       </Example>
     </Section>
@@ -493,9 +687,12 @@ export function DesignGuide() {
       <Colours />
       <Type />
       <SpacingAndRadius />
+      <Depth />
       <Controls />
       <Buttons />
       <Inputs />
+      <InputGroups />
+      <Textareas />
       <Labels />
       <Fields />
       <Cards />

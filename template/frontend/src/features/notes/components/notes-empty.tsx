@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { Inbox, SearchX } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -6,6 +7,7 @@ import {
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
+  EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty'
 
@@ -21,6 +23,9 @@ export function NotesEmpty({ pages, search }: NotesEmptyProps) {
     return (
       <Empty>
         <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <SearchX />
+          </EmptyMedia>
           <EmptyTitle>There is no page {search.page}.</EmptyTitle>
         </EmptyHeader>
         <EmptyContent>
@@ -37,6 +42,9 @@ export function NotesEmpty({ pages, search }: NotesEmptyProps) {
     return (
       <Empty>
         <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <SearchX />
+          </EmptyMedia>
           <EmptyTitle className="wrap-anywhere">
             No notes contain “{search.q}”.
           </EmptyTitle>
@@ -52,6 +60,9 @@ export function NotesEmpty({ pages, search }: NotesEmptyProps) {
   return (
     <Empty>
       <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Inbox />
+        </EmptyMedia>
         <EmptyTitle>No notes yet.</EmptyTitle>
         <EmptyDescription>Add the first one above.</EmptyDescription>
       </EmptyHeader>

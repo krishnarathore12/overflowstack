@@ -433,7 +433,7 @@ SHARED_CANARIES = [
     Canary(
         "coloured bar down one side",
         "frontend-design",
-        replace(ROW_LIST, 'className="max-w-prose py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 border-primary p-3"'),
+        replace(ROW_LIST, 'className="max-w-prose px-4 py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 border-primary p-3"'),
         "side-tab",
     ),
     Canary(
@@ -758,7 +758,7 @@ def command_hooks(args: argparse.Namespace) -> int:
     planted = (
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 text-gray-400"', "no-raw-colors"),
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 rounded-lg border"', "no-own-look"),
-        (ROW_LIST, 'className="max-w-prose py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
+        (ROW_LIST, 'className="max-w-prose px-4 py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
     )
     for relative, old, new, rule in planted:
         edited = project / relative
@@ -1172,7 +1172,7 @@ def feature_made(project: Path) -> bool:
     return backend.is_dir() and (project / NOTES_FRONTEND.parent / "invoices").is_dir()
 
 
-CREAM = ("    --background: oklch(1 0 0);\n", "    --background: oklch(0.975 0.015 85);\n")
+CREAM = ("    --background: oklch(0.965 0 0);\n", "    --background: oklch(0.975 0.015 85);\n")
 GRADIENT_TEXT = ('className="font-medium"', 'className="font-medium bg-gradient-to-r from-primary to-muted bg-clip-text text-transparent"')
 
 
@@ -1441,7 +1441,7 @@ def tinted(project: Path, hue: int) -> dict[str, dict[str, str]]:
     css = (project / STYLES).read_text()
     light, dark = (dict(COLOUR.findall(css.split(f"\n{opener} {{", 1)[1].split("}", 1)[0])) for opener in (":root", ".dark"))
     return {
-        mode: {name: GREY.sub(rf"oklch(\1 0.01 {hue})", value) for name, value in colours.items() if name in dark}
+        mode: {name: GREY.sub(rf"oklch(\1 0.01 {hue})", value) for name, value in colours.items() if name in dark and "var(" not in value}
         for mode, colours in (("light", light), ("dark", dark))
     }
 

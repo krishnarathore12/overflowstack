@@ -14,7 +14,7 @@ SAMPLE_FEATURE = "notes"
 BUILD_IT_FIRST = (
     "Build the design system first with the design-system skill, and show it to the user. "
     "The user approves it with `make design-approved`, or with `make design-approved stock=1` "
-    "for the plain shadcn look."
+    "for the starting look."
 )
 
 
@@ -63,14 +63,14 @@ def approve(*, stock: bool) -> int:
         return 0
     settings[KEY] = value
     SETTINGS.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
-    look = "the plain shadcn look" if stock else "the design system"
+    look = "the starting look" if stock else "the design system"
     print(f'Recorded in app.json: "{KEY}": "{value}". The user approved {look}, so `make feature` works now.')
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Record that the user approved the design system.")
-    parser.add_argument("--stock", action="store_true", help="Keep the plain shadcn look on purpose.")
+    parser.add_argument("--stock", action="store_true", help="Keep the starting look on purpose.")
     args = parser.parse_args()
     return approve(stock=args.stock)
 

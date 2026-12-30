@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useNavigate } from '@tanstack/react-router'
+import { Plus } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 
 import { RequestId } from '@/components/request-id'
@@ -50,6 +51,7 @@ export function NoteForm() {
             {...form.register('title')}
           />
           <Button type="submit" disabled={createNote.isPending}>
+            <Plus data-icon="inline-start" />
             Add note
           </Button>
         </div>

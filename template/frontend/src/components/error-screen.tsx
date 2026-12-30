@@ -1,4 +1,5 @@
 import { type ErrorComponentProps, useRouter } from '@tanstack/react-router'
+import { RotateCw } from 'lucide-react'
 
 import { PageHeader } from '@/components/patterns/page-header'
 import { RequestId } from '@/components/request-id'
@@ -21,6 +22,7 @@ export function ErrorScreen({ error, reset }: ErrorComponentProps) {
           void router.invalidate()
         }}
       >
+        <RotateCw data-icon="inline-start" />
         Try again
       </Button>
     </div>
