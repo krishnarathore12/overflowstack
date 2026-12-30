@@ -901,6 +901,103 @@ def judged_by_main(main: Path, change: Path, **extra: str) -> subprocess.Complet
     return run(script(main, "ratchet"), main, env)
 
 
+ASKED_FIRST = ("Bash(*make accept*)", "Bash(*scripts/accept*)", "Bash(*accepted.json*)", "Edit(/accepted.json)", "Write(/accepted.json)")
+
+
+def make_with_diff_check(folder: Path) -> Path:
+    folder.mkdir(parents=True)
+    make = folder / "make"
+    make.write_text(f'#!/bin/bash\n[[ " $* " == *" verify-fast "* ]] || exit 0\nexec "{sys.executable}" scripts/ratchet.py\n')
+    scanner = folder / "gitleaks"
+    scanner.write_text("#!/bin/bash\nexit 0\n")
+    for tool in (make, scanner):
+        tool.chmod(0o755)
+    return folder
+
+
+def exceptions(project: Path, work: Path, scratch: Path) -> list[bool]:
+    results = []
+    tools = make_with_diff_check(scratch / "diff-check-tools")
+    first, second = (NOTES_BACKEND / f"tests/test_{name}.py" for name in ("schemas", "models"))
+    file = work / "accepted.json"
+    must(["git", "switch", "-q", "-c", "exceptions", "main"], work)
+
+    def attempt() -> subprocess.CompletedProcess[str]:
+        must(["git", "add", "-A"], work)
+        return run(["git", "commit", "-m", "change"], work, {"PATH": f"{tools}:{os.environ['PATH']}"})
+
+    def accept(rule: str, where: Path | str, reason: str = "The owner said that it can go") -> subprocess.CompletedProcess[str]:
+        return run(["make", "accept", f"rule={rule}", f"where={where}", f"reason={reason}"], work)
+
+    def by_hand(rule: str, where: Path | str, **more: object) -> None:
+        file.write_text(json.dumps([{"rule": rule, "where": str(where), **more, "reason": "Written by hand", "date": "2026-12-30"}]))
+
+    (work / first).unlink()
+    done = attempt()
+    results.append(expect(done.returncode != 0 and f"make accept rule=test-file-deleted where={first}" in done.stdout + done.stderr, "accept: a deleted test is refused at commit, with the command that would record a yes", done.stdout + done.stderr))
+    refused = [accept("test-file-deleted", first, ""), accept("test-file-deleted", second), accept("secret", "backend/.env")]
+    results.append(expect(all(done.returncode != 0 for done in refused) and not file.exists() and "never accepted" in refused[2].stdout, "accept: no reason, a place where nothing is wrong, and a credential are refused", "".join(done.stdout for done in refused)))
+    done = accept("test-file-deleted", first)
+    results.append(expect(done.returncode == 0 and json.loads(file.read_text())[0]["where"] == str(first), "accept: one exception is written to accepted.json", done.stdout + done.stderr))
+    done = attempt()
+    results.append(expect(done.returncode == 0, "accept: the accepted deletion can be committed", done.stdout + done.stderr))
+    (work / second).unlink()
+    done = attempt()
+    results.append(expect(done.returncode != 0 and f"test file deleted: {second}" in done.stdout + done.stderr and f"deleted: {first}" not in done.stdout + done.stderr, "accept: one more deletion is still refused", done.stdout + done.stderr))
+    must(["git", "reset", "-q", "--hard"], work)
+
+    append(SERVICE, "\nONE = 1  # noqa: E501\n")(work)
+    done = accept("noqa-comment", SERVICE)
+    allowed = run(script(work, "ratchet"), work)
+    append(SERVICE, "\nTWO = 2  # noqa: E501\n")(work)
+    after = run(script(work, "ratchet"), work)
+    results.append(expect(done.returncode == 0 and allowed.returncode == 0 and after.returncode != 0 and "which is 2 now" in after.stdout, "accept: an exception for one suppression does not allow a second one in the same file", allowed.stdout + after.stdout))
+    must(["git", "reset", "-q", "--hard"], work)
+
+    edit_old_migration(work)
+    new_migration('op.drop_column("notes", "title")')(work)
+    old = first_migration(work).relative_to(work)
+    new = old.parent / "29990101_0002_dddddddddddd_next.py"
+    asked = [accept("old-migration-changed", old), accept("data-deleted", new)]
+    outcomes = []
+    for rule, where, says in (("old-migration-changed", old, "was changed"), ("data-deleted", new, "deletes stored data")):
+        by_hand(rule, where)
+        done = run(script(work, "ratchet"), work)
+        outcomes.append(done.returncode != 0 and says in done.stdout and f"accepted.json has an exception for {rule}" in done.stdout)
+    results.append(expect(all(done.returncode != 0 for done in asked) and all(outcomes), "accept: an edited migration and lost data are refused, and an entry written by hand does not help", "".join(done.stdout for done in asked) + done.stdout))
+    must(["git", "reset", "-q", "--hard"], work)
+    must(["git", "clean", "-fdq"], work)
+
+    change = scratch / "accepted"
+    must(["git", "worktree", "add", "-q", "--detach", str(change), "main"], work)
+    main = scratch / "main"
+    must(["git", "clone", "-q", "-b", "main", str(project), str(main)], REPO)
+    (change / second).unlink()
+    (change / "accepted.json").write_text(json.dumps([{"rule": "test-file-deleted", "where": str(second), "reason": "Written by hand", "date": "2026-12-30"}]))
+    local = run(script(change, "ratchet"), change)
+    done = judged_by_main(main, change, RATCHET_BASE=must(["git", "rev-parse", "main"], work).strip())
+    labelled = judged_by_main(main, change, RATCHET_BASE=must(["git", "rev-parse", "main"], work).strip(), RATCHET_OVERRIDE="1")
+    results.append(expect(local.returncode == 0 and "NOTE  new exceptions in accepted.json" in local.stdout and done.returncode != 0 and "FAIL  new exceptions in accepted.json" in done.stdout and "Written by hand" in done.stdout and labelled.returncode == 0, "accept: an entry that an agent wrote by hand is listed, and the pull request fails until a person adds the label", local.stdout + done.stdout))
+    must(["git", "add", "-A"], change)
+    must(["git", "commit", "-q", "--no-verify", "-m", "accepted"], change)
+    merged = must(["git", "rev-parse", "HEAD"], change).strip()
+    done = judged_by_main(main, change, RATCHET_BASE=merged)
+    results.append(expect(done.returncode == 0 and "allow nothing now" in done.stdout, "accept: after the merge the exception needs no label, and excuses no later deletion", done.stdout))
+    must(["git", "worktree", "remove", "--force", str(change)], work)
+
+    by_hand("test-file-deleted", first)
+    must(["git", "checkout", "-q", "main", "--", str(first)], work)
+    done = run(script(work, "ratchet"), work)
+    results.append(expect(done.returncode != 0 and "nothing there needs it" in done.stdout, "accept: an exception that matches nothing fails", done.stdout))
+    file.write_text("[{}]\n")
+    done = run(script(work, "ratchet"), work)
+    results.append(expect(done.returncode != 0 and "has a rule, a where, a reason and a date" in done.stdout, "accept: a damaged accepted.json fails", done.stdout))
+    must(["git", "reset", "-q", "--hard"], work)
+    permissions = json.loads((work / ".claude/settings.json").read_text())["permissions"]
+    results.append(expect(set(ASKED_FIRST) <= set(permissions["ask"]) and "Bash(*RATCHET_*)" in permissions["deny"], "accept: Claude Code asks before it runs make accept or edits accepted.json, and RATCHET_ stays blocked"))
+    return results
+
+
 def command_gates(args: argparse.Namespace) -> int:
     project = project_path(args)
     stack = PYTHON
@@ -972,6 +1069,9 @@ def command_gates(args: argparse.Namespace) -> int:
         must(["git", "-c", "core.hooksPath=/dev/null", "commit", "-qam", "hooks off"], work)
         done = hook(work, "stop-gate.sh", {"stop_hook_active": False}, make_stub(Path(scratch) / "red", 1))
         results.append(expect('"block"' in done.stdout, "stop hook: failing code that was committed with the hooks off still blocks the turn", done.stdout + done.stderr))
+
+        must(["git", "switch", "-q", "-f", "main"], work)
+        results += exceptions(project, work, Path(scratch))
 
         change = Path(scratch) / "change"
         must(["git", "worktree", "add", "-q", "--detach", str(change), "main"], project)
@@ -1329,10 +1429,35 @@ def guide_runs_once(project: Path) -> list[bool]:
     return results
 
 
+def exceptions_on_a_page(project: Path) -> list[bool]:
+    guide = COMPONENTS / "design-guide.tsx"
+    section = '    <Section title="Card">\n'
+    plant_card = replace(guide, section, f"{section}      {CARD_IN_CARD}\n")
+    plant_card(project)
+    unknown = run(["make", "accept", "rule=nested-cards", "where=#planted", "reason=Approved in the drawing"], project)
+    before = guide_scan(project)
+    accepted = run(["make", "accept", "rule=nested-cards", "where=#planted", "reason=Approved in the drawing"], project)
+    entry = json.loads((project / "accepted.json").read_text())[0] if accepted.returncode == 0 else {}
+    after = guide_scan(project)
+    results = [
+        expect(unknown.returncode != 0 and before.returncode != 0 and "at #planted, on /design" in before.stdout and entry.get("page") == "/design" and after.returncode == 0, "a design problem that the user accepted passes, in its place on its page", before.stdout[-1500:] + accepted.stdout + after.stdout[-1500:]),
+    ]
+    replace(guide, section, f"{section}      {CARD_IN_CARD.replace('planted', 'second')}\n")(project)
+    done = guide_scan(project)
+    results.append(expect(done.returncode != 0 and "at #second" in done.stdout and "at #planted" not in done.stdout, "the same problem in a second place still fails", done.stdout[-2500:]))
+    reset_file = must(["git", "show", f"HEAD:{guide}"], project)
+    (project / guide).write_text(reset_file)
+    clean = guide_scan(project)
+    done = run(["make", "check", "name=accepted-exceptions"], project)
+    results.append(expect(clean.returncode == 0 and done.returncode != 0 and "no page needs it any more" in done.stdout, "an exception for a page that matches nothing fails", done.stdout))
+    reset(project)
+    return results
+
+
 def command_design(args: argparse.Namespace) -> int:
     project = project_path(args)
     reset(project)
-    results = guide_runs_once(project)
+    results = [*guide_runs_once(project), *exceptions_on_a_page(project)]
 
     create(NOTES_FRONTEND / "components/shop-settings.tsx", LAYOUT_SCREEN)(project)
     done = run(["make", "check", "name=frontend-design"], project)

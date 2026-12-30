@@ -12,6 +12,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from accepted import found_on_pages
 from browser_report import FROZE, FROZE_EXIT, Report, Test, counted, it_or_they, read_report
 from sqlalchemy import make_url
 
@@ -20,6 +21,7 @@ BACKEND = ROOT / "backend"
 FRONTEND = ROOT / "frontend"
 LOG_FILE = ROOT / ".logs" / "e2e.jsonl"
 RESULTS = FRONTEND / "test-results"
+MOST_PLACES = 12
 sys.path.insert(0, str(BACKEND))
 get_settings = importlib.import_module("app.core.settings").get_settings
 
@@ -84,12 +86,19 @@ def own_ports() -> dict[str, str]:
     }
 
 
-def list_failures(report: Report | None) -> None:
+def list_failures(suite: Suite, report: Report | None) -> None:
     if report is None or not report.failed:
         return
     print(f"\n{counted(report.failed)} failed:")
     for test in report.failed:
         print(f"  {test.line}")
+    places = {place.key: place for place, accepted in found_on_pages(suite.results.parent, suite.results.name) if not accepted}
+    if places:
+        print("\nWhat the design scan found:")
+    for place in list(places.values())[:MOST_PLACES]:
+        print(f"  {place.message}, on {place.page}")
+    if len(places) > MOST_PLACES:
+        print(f"  and {len(places) - MOST_PLACES} more")
 
 
 def run_frozen_again(suite: Suite, env: dict[str, str]) -> tuple[int, Report | None]:
@@ -120,7 +129,7 @@ def after_a_freeze(suite: Suite, frozen: list[Test], unfinished: list[Test], env
     if code == 0:
         print("\nNot every one of those tests ran and passed the second time.")
     print(f"\n{FROZE}{counted(frozen)} the first time: {', '.join(test.place for test in frozen)}")
-    list_failures(report)
+    list_failures(suite, report)
     return FROZE_EXIT if report is not None and report.only_froze else code or 1
 
 
@@ -138,7 +147,7 @@ def browser_tests(suite: Suite, env: dict[str, str]) -> int:
     if code == 1 and report is not None and report.only_froze:
         return after_a_freeze(suite, report.failed, report.unfinished, env)
     show_backend_logs(suite, suite.results)
-    list_failures(report)
+    list_failures(suite, report)
     return code
 
 

@@ -277,6 +277,14 @@ def builtin_checks() -> list[Check]:
             hint_by_exit=AFTER_A_FREEZE,
             tell=FROZE,
         ),
+        Check(
+            "accepted-exceptions",
+            full,
+            ROOT,
+            [*PY, "scripts/accept.py", "--unused"],
+            "Delete the entry from accepted.json. The user agreed to an exception that is not there any more.",
+            after=("browser-tests", "design-guide"),
+        ),
     ]
     checks = [replace(check, inputs=INPUTS.get(check.name, ())) for check in checks]
     return [against_baseline(check) for check in checks] if BASELINE.is_file() else checks

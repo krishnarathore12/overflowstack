@@ -10,7 +10,7 @@ FRONTEND := cd frontend && pnpm --silent
 
 export API_PORT WEB_PORT
 
-.PHONY: help setup doctor verify-fast verify check baseline debt pictures fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature remove-notes component looks design-approved canvas screen screen-approved format relock template-news secrets
+.PHONY: help setup doctor verify-fast verify check accept baseline debt pictures fingerprint api-types routes logs db-up db-down migrate migration dev dev-api dev-web feature remove-notes component looks design-approved canvas screen screen-approved format relock template-news secrets
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -29,6 +29,13 @@ verify: ## Every check, including database, API fuzzing and browser tests
 
 check: ## Run one check by name: make check name=backend-lint
 	@$(PY) scripts/verify.py $(if $(name),full --only "$(name)",list)
+
+accept: export ACCEPT_RULE := $(value rule)
+accept: export ACCEPT_WHERE := $(value where)
+accept: export ACCEPT_PAGE := $(value page)
+accept: export ACCEPT_REASON := $(value reason)
+accept: ## The user wants one exception to a check, in one place: make accept rule=nested-cards where="#answers" reason="..."
+	@$(PY) scripts/accept.py
 
 baseline: ## Allow the problems this project already has, and lower the count after you fix some. update=1 after a template update
 	@$(PY) scripts/baseline.py write $(if $(update),--update)
