@@ -207,14 +207,12 @@ const quoted = ({ text }: Line): string => {
 }
 
 const canScroll = (element: Element): boolean =>
-  ancestors(element).some((each) => {
-    const { overflowX, overflowY } = getComputedStyle(each)
-    return (
+  ancestors(element).some(
+    (each) =>
       each !== document.body &&
       each !== document.documentElement &&
-      /auto|scroll/.test(`${overflowX} ${overflowY}`)
-    )
-  })
+      /auto|scroll/.test(getComputedStyle(each).overflowX),
+  )
 
 const blockOf = (element: Element): Element =>
   ancestors(element).find(
@@ -249,26 +247,35 @@ const cutOff = (line: Line): BrokenLayout => {
   if (isEmpty(line.seen)) {
     return []
   }
+  let sideways = true
+  let upright = true
   for (const each of ancestors(line.element)) {
     const style = getComputedStyle(each)
     if (
+      each === document.body ||
       style.textOverflow === 'ellipsis' ||
-      style.webkitLineClamp !== 'none' ||
-      /auto|scroll/.test(`${style.overflowX} ${style.overflowY}`)
+      style.webkitLineClamp !== 'none'
     ) {
       return []
     }
-    if (each === document.body || !clips(each).x) {
-      continue
-    }
+    sideways &&= !/auto|scroll/.test(style.overflowX)
+    upright &&= !/auto|scroll/.test(style.overflowY)
     const limit = each.getBoundingClientRect()
     const by = Math.max(
       line.box.right - limit.right,
       limit.left - line.box.left,
     )
-    const height = line.box.bottom - line.box.top
-    const shown = (line.seen.bottom - line.seen.top) / height
-    if (by > SLACK || shown < SQUASHED) {
+    const shown = within(line.box, {
+      left: -Infinity,
+      right: Infinity,
+      top: limit.top,
+      bottom: limit.bottom,
+    })
+    const part = (shown.bottom - shown.top) / (line.box.bottom - line.box.top)
+    if (
+      (sideways && style.overflowX !== 'visible' && by > SLACK) ||
+      (upright && style.overflowY !== 'visible' && part < SQUASHED)
+    ) {
       return [
         {
           rule: 'text-cut-off',

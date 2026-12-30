@@ -284,7 +284,7 @@ def builtin_checks() -> list[Check]:
             full,
             ROOT,
             [*PY, "scripts/accept.py", "--unused"],
-            "Delete the entry from accepted.json. The user agreed to an exception that is not there any more.",
+            "Do what the message says. The user agreed to an exception that no page needed in this run.",
             after=(PAGES, "design-guide"),
         ),
     ]

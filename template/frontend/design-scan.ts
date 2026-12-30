@@ -11,7 +11,8 @@ const PICTURE_TIMEOUT_MS = 10_000
 const LONGEST_MOVE_MS = 2000
 const LONGEST_SCAN_MS = 5000
 const MOST_SCANS = 6
-const HIDDEN_FROM_THE_SCAN = 'data-impeccable-ignore'
+const HIDDEN_FROM_THE_SCAN = ['data-impeccable', 'ignore'].join('-')
+const AS_IT_WAS = 'data-before-the-scan'
 const WHOLE_PAGE = 'the page'
 const AND_MORE = /\(and (\d+) more\)$/
 
@@ -52,26 +53,41 @@ function scan(page: Page): Promise<Finding[]> {
 
 async function hideFromTheScan(page: Page, found: Finding[]): Promise<void> {
   await page.evaluate(
-    ({ places, attribute }) => {
+    ({ places, attribute, kept }) => {
       for (const { selector, antipattern } of places) {
         const element = document.querySelector(selector)
         const hidden = element?.getAttribute(attribute)
+        if (element?.hasAttribute(kept) === false) {
+          element.setAttribute(kept, hidden ?? '')
+        }
         element?.setAttribute(
           attribute,
           [hidden, antipattern].filter(Boolean).join(' '),
         )
       }
     },
-    { places: found, attribute: HIDDEN_FROM_THE_SCAN },
+    {
+      places: found,
+      attribute: HIDDEN_FROM_THE_SCAN,
+      kept: AS_IT_WAS,
+    },
   )
 }
 
 async function showAgain(page: Page): Promise<void> {
-  await page.evaluate((attribute) => {
-    for (const element of document.querySelectorAll(`[${attribute}]`)) {
-      element.removeAttribute(attribute)
-    }
-  }, HIDDEN_FROM_THE_SCAN)
+  await page.evaluate(
+    ({ attribute, kept }) => {
+      for (const element of document.querySelectorAll(`[${kept}]`)) {
+        const before = element.getAttribute(kept) ?? ''
+        element.removeAttribute(kept)
+        element.removeAttribute(attribute)
+        if (before !== '') {
+          element.setAttribute(attribute, before)
+        }
+      }
+    },
+    { attribute: HIDDEN_FROM_THE_SCAN, kept: AS_IT_WAS },
+  )
 }
 
 function keyOf({ antipattern, selector }: Finding): string {
@@ -193,7 +209,13 @@ function keepFound(places: Place[], name: string, page: Page): void {
   writeFileSync(
     test.info().outputPath(`found-${name}-${width}.json`),
     JSON.stringify(
-      places.map((place) => ({ ...place, accepted: isAccepted(place) })),
+      {
+        page: new URL(page.url()).pathname,
+        places: places.map((place) => ({
+          ...place,
+          accepted: isAccepted(place),
+        })),
+      },
       null,
       2,
     ),

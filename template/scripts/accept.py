@@ -3,10 +3,11 @@ from __future__ import annotations
 import argparse
 import datetime
 import os
+import re
 import sys
 from pathlib import Path
 
-from accepted import NAME, AcceptedError, Entry, Weakness, found_on_pages, parse, refusal, render
+from accepted import NAME, AcceptedError, Entry, Weakness, found_on_pages, parse, refusal, render, scans
 from ratchet import before, changed_files, diff_rules, judge, resolve_base
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -14,6 +15,7 @@ FILE = ROOT / NAME
 RESULTS = ROOT / "frontend" / "test-results"
 SHORTEST_REASON = 10
 MOST_SHOWN = 20
+HAS_A_NAME = re.compile(r"(?:^|\s)#[^\s>:.\[]+$|^(?:inside )?the page$")
 BROWSER_CHECKS = "`make check name=browser-tests,design-guide`"
 
 
@@ -56,6 +58,12 @@ def the_one(rule: str, where: str, page: str) -> Weakness:
     if not same:
         message = f"There is no {rule} at '{where}'{f' on {page}' if page else ''}. {what_there_is([*in_the_diff(), *on_the_pages()])}"
         raise Refusal(message)
+    if rule not in diff_rules() and not HAS_A_NAME.search(where):
+        message = (
+            f"'{where}' has no name of its own, so a change to the page could move the exception to something else. "
+            f"Give that element an id, run {BROWSER_CHECKS} again, and accept the place it names then."
+        )
+        raise Refusal(message)
     return same[0]
 
 
@@ -77,16 +85,18 @@ def accept(rule: str, where: str, page: str, reason: str) -> int:
     FILE.write_text(render([*kept, entry]))
     print(f"Wrote to {NAME}: {entry.shown()}. {reason}")
     print("It counts here from now on. On the pull request a person adds the `ratchet-override` label once, and after the merge it needs no label.")
-    if ":nth-" in entry.where:
-        print("This place has no name of its own, so a change to the page can move it. An id on that element keeps the exception on it.")
     return 0
 
 
 def unused() -> int:
     used = {place.key: place for place, accepted in found_on_pages(RESULTS) if accepted}
     left = [entry for entry in entries() if entry.rule not in diff_rules() and not (entry.key in used and entry.covers(used[entry.key]))]
+    pages = {scan["page"] for scan in scans(RESULTS)}
     for entry in left:
-        print(f"{NAME} has an exception for {entry.shown()}, and no page needs it any more. Delete the entry.")
+        if entry.page in pages:
+            print(f"{NAME} has an exception for {entry.shown()}, and the page does not need it any more. Delete the entry.")
+        else:
+            print(f"{NAME} has an exception for {entry.shown()}, but no test scanned that page. Run {BROWSER_CHECKS} first. If the page is gone, delete the entry.")
     return 1 if left else 0
 
 

@@ -8,6 +8,7 @@ import { z } from 'zod'
 const frontend = fileURLToPath(new URL('.', import.meta.url))
 const AST_GREP = join(frontend, 'node_modules/@ast-grep/cli/ast-grep')
 const RULE = 'no-own-look'
+const DESIGN_TOKENS = 'index.css'
 const LONGEST_ANSWER = 64 * 1024 * 1024
 const MESSAGE =
   'sets a look (colour, type, border, radius, shadow or motion) in a screen, or is not a layout class. A screen only arranges things with flex, grid, gap, padding and width. Take the look from the design system: Hint for small muted text, PageHeader for a title with a description, a part of Card or Table, or a variant of a component. If nothing fits, use the design-system skill to add it to src/index.css, src/components/ui or src/components/patterns.'
@@ -101,14 +102,18 @@ function isLook(name: string): boolean {
   )
 }
 
-function inOwnStylesheets(): Set<string> {
+function reportedAsStylesheets(): Set<string> {
   const source = join(frontend, 'src')
-  const sheets = readdirSync(source, { recursive: true, encoding: 'utf8' })
-    .filter((path) => path.endsWith('.css'))
+  const rules = readdirSync(source, { recursive: true, encoding: 'utf8' })
+    .filter((path) => path.endsWith('.css') && path !== DESIGN_TOKENS)
     .map((path) => readFileSync(join(source, path), 'utf8'))
+    .map((css) => css.replaceAll(/\/\*[\s\S]*?\*\/|(["'])[^"']*\1/g, ''))
+    .flatMap((css) => Array.from(css.matchAll(/([^;{}]*)\{/g)))
   return new Set(
-    sheets.flatMap((css) =>
-      [...css.matchAll(/\.(-?[a-z_][\w-]*)/gi)].map(([, name]) => name ?? ''),
+    rules.flatMap(([, selector = '']) =>
+      [...selector.matchAll(/\.(-?[a-z_][\w-]*)/gi)]
+        .map(([, name = '']) => name)
+        .filter((name) => !isLook(name) && !LOOK_FAMILIES.has(name)),
     ),
   )
 }
@@ -133,7 +138,7 @@ if (import.meta.main) {
   const paths = given
     .filter((word) => word !== '--json')
     .map((path) => resolve(path))
-  const reportedElsewhere = inOwnStylesheets()
+  const reportedElsewhere = reportedAsStylesheets()
   const problems = textInScreens(paths).flatMap(
     ({ ruleId, file, text, range }) => {
       const wrong = text

@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -177,6 +178,11 @@ def plant_class_in_ts(project: Path) -> None:
     screen("<div className={box} />", "import { box } from '../styles'\n")(project)
 
 
+def allowed_by_a_comment(project: Path) -> None:
+    screen('<div className="flex font-bold shadow-lg" />')(project)
+    append(STYLES, "\n/* .font-bold .shadow-lg */\n")(project)
+
+
 UI_IMPORT = "import { Button } from '@/components/ui/button'\n"
 DESIGN_SYSTEM_CANARIES = [
     Canary("hand-made button in a screen", "frontend-design", screen('<button type="button">Save</button>'), "no-raw-controls"),
@@ -234,6 +240,7 @@ DESIGN_SYSTEM_CANARIES = [
     Canary("look passed through a tone prop", "frontend-design", screen('<Hint tone="bg-muted text-foreground">Saved</Hint>', "import { Hint } from '@/components/patterns/hint'\n"), "no-own-look"),
     Canary("look that the list of forbidden classes did not know", "frontend-design", screen('<div className="p-2 mask-b-from-50% grayscale-50" />'), 'no-own-look] "mask-b-from-50% grayscale-50"'),
     Canary("class that is not a layout class", "frontend-design", screen('<div className="flex fancy-row" />'), 'no-own-look] "fancy-row"'),
+    Canary("look allowed by a comment in the stylesheet", "frontend-design", allowed_by_a_comment, 'no-own-look] "font-bold shadow-lg"'),
     Canary("hand-drawn SVG in a screen", "frontend-design", screen('<svg viewBox="0 0 10 10" aria-hidden="true" />'), "no-inline-svg"),
     Canary("hover colour", "frontend-design", screen('<div className="p-2 hover:bg-muted" />'), "no-own-look"),
     Canary("inline style", "frontend-design", screen("<div style={{ color: 'red' }} />"), "no-inline-style"),
@@ -335,6 +342,11 @@ def on_the_notes_page(markup: str, part: str = "") -> Mutation:
     return mutate
 
 
+def without_menus_in_the_guide_test(project: Path) -> None:
+    path = project / "frontend/guide-test.ts"
+    path.write_text(path.read_text().split("\nfor (const { size, theme } of menusOpenIn)")[0])
+
+
 SHARED_CANARIES = [
     Canary(
         "card inside a card, named by its place on the page",
@@ -430,6 +442,8 @@ SHARED_CANARIES = [
         replace(ROW_LIST, "<li ", '<li data-impeccable-ignore="side-tab" '),
         "design detector suppression",
     ),
+    Canary("test of the design guide removed", "ratchet", without_menus_in_the_guide_test, "fewer tests than on the base branch: frontend/guide-test.ts"),
+    Canary("suppression in the design scan itself", "ratchet", append("frontend/design-scan.ts", "\n// eslint-disable-line\n"), "lint disable comment"),
     Canary("frontend test narrowed with .only", "ratchet", replace(NOTES_FRONTEND / "notes.test.tsx", "test('says so", "test.only('says so"), "narrowed TypeScript test"),
     Canary(
         "frontend test emptied",
@@ -1006,6 +1020,14 @@ def exceptions(project: Path, work: Path, scratch: Path) -> list[bool]:
     results.append(expect(done.returncode == 0 and allowed.returncode == 0 and after.returncode != 0 and "which is 2 now" in after.stdout, "accept: an exception for one suppression does not allow a second one in the same file", allowed.stdout + after.stdout))
     must(["git", "reset", "-q", "--hard"], work)
 
+    replace("frontend/package.json", '"vitest run"', '"vitest run -u"')(work)
+    done = accept("snapshot-flag", "frontend/package.json")
+    allowed = run(script(work, "ratchet"), work)
+    replace("frontend/package.json", '"vitest run --coverage"', '"vitest run -u --coverage"')(work)
+    after = run(script(work, "ratchet"), work)
+    results.append(expect(done.returncode == 0 and allowed.returncode == 0 and after.returncode != 0, "accept: nor does an exception for one snapshot flag allow a second one", done.stdout + allowed.stdout + after.stdout))
+    must(["git", "reset", "-q", "--hard"], work)
+
     edit_old_migration(work)
     new_migration('op.drop_column("notes", "title")')(work)
     old = first_migration(work).relative_to(work)
@@ -1039,7 +1061,9 @@ def exceptions(project: Path, work: Path, scratch: Path) -> list[bool]:
 
     old_guide = "frontend/e2e/design.spec.ts"
     outcomes = []
-    for spec in (OLD_GUIDE_SPEC.split("\ntest('the guide names")[0], OLD_GUIDE_SPEC):
+    stock = "for (const size of sizes) {\n  for (const theme of themes) {\n    test(`the design guide looks right on ${size.name} in ${theme}`, async ({\n      page,\n    }) => {\n      await expectCleanDesign(page)\n    })\n  }\n}\n"
+    own = "\ntest('the design guide looks right on a phone with the menu closed', async ({ page }) => {\n  await expectCleanDesign(page)\n})\n"
+    for spec in (stock, stock + own):
         create(old_guide, spec)(work)
         must(["git", "add", "-A"], work)
         must(["git", "commit", "-q", "--no-verify", "-m", "an older project"], work)
@@ -1513,7 +1537,17 @@ def exceptions_on_a_page(project: Path) -> list[bool]:
     (project / guide).write_text(reset_file)
     clean = guide_scan(project)
     done = run(["make", "check", "name=accepted-exceptions"], project)
-    results.append(expect(clean.returncode == 0 and done.returncode != 0 and "no page needs it any more" in done.stdout, "an exception for a page that matches nothing fails", done.stdout))
+    results.append(expect(clean.returncode == 0 and done.returncode != 0 and "the page does not need it any more" in done.stdout, "an exception for a page that matches nothing fails", done.stdout))
+    shutil.rmtree(project / "frontend/test-results/guide")
+    done = run(["make", "check", "name=accepted-exceptions"], project)
+    results.append(expect(done.returncode != 0 and "no test scanned that page" in done.stdout, "without results of the browser tests, nobody is told to delete an exception", done.stdout))
+    reset(project)
+    replace(guide, section, f"{section}      {CARD_IN_CARD.replace(' id=\"planted\"', '')}\n")(project)
+    guide_scan(project)
+    offered = run(["make", "accept"], project)
+    where = re.search(r"rule=nested-cards where=(.+?) page=", offered.stdout)
+    done = run(["make", "accept", "rule=nested-cards", f"where={shlex.split(where[1])[0] if where else ''}", "reason=Approved in the drawing"], project)
+    results.append(expect(done.returncode != 0 and "Give that element an id" in done.stdout and not (project / "accepted.json").exists(), "a place without an id cannot be accepted, because the exception could move to something else", offered.stdout + done.stdout))
     reset(project)
     return results
 

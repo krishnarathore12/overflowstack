@@ -21,7 +21,7 @@ from baseline import BaselineError, after_moves, problems, worse
 from baseline import parse as parse_baseline
 from checks_in_tests import checks_per_test, compare
 from moves import moved_files
-from refactor_rules import refactor_findings
+from refactor_rules import RECORDED_PICTURES, refactor_findings
 from sample_files import MODELS, SAMPLE_FOLDER, SAMPLE_PLURAL, is_from_the_sample, left_in_the_app
 
 HOME = Path(__file__).resolve().parent.parent
@@ -32,7 +32,6 @@ NOT_COUNTED = (
     "scripts/*",
     ".claude/*",
     ".githooks/*",
-    "frontend/design-scan.ts",
     "frontend/src/components/ui/*",
     "frontend/src/lib/api/schema.d.ts",
     "frontend/src/routeTree.gen.ts",
@@ -63,6 +62,7 @@ TEST_FILES = (
     "*.test.tsx",
     "*.spec.ts",
     "*.spec.tsx",
+    "frontend/guide-test.ts",
 )
 TEST_DEFINITIONS = {
     ".py": r"^[ \t]*(?:async[ \t]+)?def[ \t]+test_\w+",
@@ -130,10 +130,14 @@ APPROVED_SCREENS = ("design/*/*.png",)
 REFACTOR_PICTURES = ("design/*/before/*", "design/*/after/*")
 GUIDE_TEST = "frontend/guide-test.ts"
 OLD_GUIDE_TEST = "frontend/e2e/design.spec.ts"
-IN_THE_GUIDE_TEST = ("the design guide looks right on ", "what opens in the design guide looks right on ", "default controls share height, ")
+IN_THE_GUIDE_TEST = {
+    "the design guide looks right on ${size.name} in ${theme}",
+    "what opens in the design guide looks right on ${size.name} in ${theme}",
+    "default controls share height, corners and text size on ${size.name}",
+}
 DIFF_RULES = {
     "test-file-deleted", "fewer-tests", "test-checks-nothing", "lint-rule-off", "snapshot-flag",
-    "threshold-loosened", "acceptance-test-changed", "refactor-changed",
+    "threshold-loosened", "refactor-changed",
 }
 ADVICE = (
     "What to do: remove the weakening and fix the cause in the code. "
@@ -231,7 +235,7 @@ def moved_tests(base: str, changes: dict[str, str]) -> dict[str, str]:
 def replaced_by_the_guide_test(base: str, path: str) -> bool:
     if path != OLD_GUIDE_TEST or not (ROOT / GUIDE_TEST).is_file():
         return False
-    return all(name.startswith(IN_THE_GUIDE_TEST) for name in checks_per_test(path, before(base, path)))
+    return set(checks_per_test(path, before(base, path))) <= IN_THE_GUIDE_TEST
 
 
 def test_findings(base: str, changes: dict[str, str], moved: dict[str, str]) -> list[Weakness]:
@@ -326,8 +330,8 @@ def config_findings(base: str, changes: dict[str, str]) -> list[Weakness]:
             continue
         if matches(path, ("scripts/*", "*.lock", "pnpm-lock.yaml", "*.md")):
             continue
-        if re.search(SNAPSHOT_FLAGS, added_lines(base, path)):
-            findings.append(Weakness("snapshot-flag", path, f"snapshot-rewriting flag added in {path}"))
+        if flags := count(SNAPSHOT_FLAGS, added_lines(base, path)):
+            findings.append(Weakness("snapshot-flag", path, f"snapshot-rewriting flag added in {path}", flags))
         old_text, new_text = before(base, path), after(path)
         for pattern, weaker in ((LOWER_IS_WEAKER, -1), (HIGHER_IS_WEAKER, 1)):
             old_values = {key: float(value) for key, value in re.findall(pattern, old_text)}
@@ -335,7 +339,9 @@ def config_findings(base: str, changes: dict[str, str]) -> list[Weakness]:
                 previous = old_values.get(key)
                 if previous is not None and (float(value) - previous) * weaker > 0:
                     loosened = f"threshold loosened in {path}: {key} {previous:g} -> {float(value):g}"
-                    findings.append(Weakness("threshold-loosened", f"{path}: {key}", loosened, float(value)))
+                    again = sum(found.where.startswith(f"{path}: {key}") for found in findings)
+                    where = f"{path}: {key}" + (f", number {again + 1}" if again else "")
+                    findings.append(Weakness("threshold-loosened", where, loosened, float(value)))
     return findings
 
 
@@ -556,7 +562,10 @@ def notes(base: str, changes: dict[str, str], *, removed: bool) -> list[str]:
 
 def refactor_weaknesses(base: str, changes: dict[str, str], moved: dict[str, str]) -> list[Weakness]:
     found = refactor_findings(branch_name(), changes, moved, lambda path: before(base, path), after)
-    return [Weakness("refactor-changed", where, message, number) for where, message, number in found]
+    return [
+        Weakness("recorded-picture-changed" if fnmatch(where, RECORDED_PICTURES) else "refactor-changed", where, message, number)
+        for where, message, number in found
+    ]
 
 
 @dataclass(frozen=True)

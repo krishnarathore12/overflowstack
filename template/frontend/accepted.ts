@@ -24,9 +24,8 @@ const entriesSchema = z.array(
 )
 
 export function isAccepted({ rule, where, page, number }: Place): boolean {
-  const entries = existsSync(FILE)
-    ? entriesSchema.parse(JSON.parse(readFileSync(FILE, 'utf8')))
-    : []
+  const text = existsSync(FILE) ? readFileSync(FILE, 'utf8').trim() : ''
+  const entries = text === '' ? [] : entriesSchema.parse(JSON.parse(text))
   return entries.some(
     (entry) =>
       entry.rule === rule &&

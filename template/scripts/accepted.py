@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import shlex
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 NAME = "accepted.json"
 SHOWN_NUMBER = 1
@@ -16,6 +18,8 @@ NEVER = {
     "old-migration-changed": "A migration that others have already run is never edited. Add a new one",
     "data-deleted": "Deleting stored data is never accepted here. Ask the user, and " + ON_THE_PULL_REQUEST,
     "baseline-raised": "The count of old problems only goes down. Fix the code",
+    "acceptance-test-changed": "Its owner changes an acceptance test: " + ON_THE_PULL_REQUEST,
+    "recorded-picture-changed": "A picture from before a refactor is put back, not replaced",
     "design-gate-off": "Only `make design-approved` changes the design setting",
     "exceptions-unreadable": f"Repair {NAME} first",
     "exception-unused": f"Delete the entry from {NAME}",
@@ -89,7 +93,7 @@ def entry_from(stored: object) -> Entry:
     if not all(isinstance(word, str) for word in words.values()) or not all(words[name].strip() for name in ("rule", "where", "reason", "date")):
         message = f"each entry in {NAME} has a rule, a where, a reason and a date"
         raise AcceptedError(message)
-    if isinstance(number, bool) or not isinstance(number, int | float):
+    if isinstance(number, bool) or not isinstance(number, int | float) or not math.isfinite(number):
         message = f'the "number" of an entry in {NAME} is a number'
         raise AcceptedError(message)
     return Entry(number=number, **words)
@@ -118,10 +122,14 @@ def render(entries: Iterable[Entry]) -> str:
     return json.dumps([entry.stored() for entry in entries], indent=2, ensure_ascii=False) + "\n"
 
 
+def scans(results: Path, suite: str = "*") -> list[dict[str, Any]]:
+    return [json.loads(path.read_text()) for path in sorted(results.glob(f"{suite}/*/found-*.json"))]
+
+
 def found_on_pages(results: Path, suite: str = "*") -> list[tuple[Weakness, bool]]:
     found = []
-    for path in sorted(results.glob(f"{suite}/*/found-*.json")):
-        for each in json.loads(path.read_text()):
+    for scan in scans(results, suite):
+        for each in scan["places"]:
             place = Weakness(each["rule"], each["where"], each["text"], each["number"], each["page"])
             found.append((place, bool(each["accepted"])))
     return found
