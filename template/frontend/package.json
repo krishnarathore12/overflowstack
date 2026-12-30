@@ -28,9 +28,7 @@
     "design-scan": "node detector.ts",
     "component": "node add-component.ts",
     "looks": "node looks.ts",
-    "canvas": "node canvas.ts",
-    "screen": "node screen-approved.ts --draft",
-    "screen-approved": "node screen-approved.ts"
+    "canvas": "node canvas.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",

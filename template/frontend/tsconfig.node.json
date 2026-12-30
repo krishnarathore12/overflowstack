@@ -24,13 +24,13 @@
     "accepted.ts",
     "design-scan.ts",
     "detector.ts",
+    "layout-check.ts",
     "browser-test.ts",
     "guide-test.ts",
     "design-system.ts",
     "add-component.ts",
     "looks.ts",
     "canvas.ts",
-    "screen-approved.ts",
     "e2e"
   ]
 }

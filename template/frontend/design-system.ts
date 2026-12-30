@@ -332,6 +332,44 @@ function guideProblems(): Problem[] {
   return problems
 }
 
+function namesFrom(source: string, path: string): string[] {
+  const statement = new RegExp(
+    String.raw`^import\s+\{([^}]*)\}\s+from\s*['"]${path}['"]`,
+    'gm',
+  )
+  return [...source.matchAll(statement)].flatMap(([, list]) =>
+    (list ?? '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter((name) => /^[A-Z]/.test(name)),
+  )
+}
+
+function inCardProblems(): Problem[] {
+  const guide = read(GUIDE)
+  if (!/<InCard[\s>]/.test(guide)) {
+    return []
+  }
+  const placed = [...guide.matchAll(/<(InCard|PageWide)[\s>][\s\S]*?<\/\1>/g)]
+    .map(([block]) => block)
+    .join('\n')
+  return entries(PATTERNS)
+    .map(({ name }) => name.replace(/\.tsx$/, ''))
+    .filter((name) => {
+      const parts = namesFrom(guide, `@/components/patterns/${name}`)
+      return (
+        parts.length > 0 &&
+        !parts.some((part) => new RegExp(String.raw`<${part}\b`).test(placed))
+      )
+    })
+    .map((name) => ({
+      rule: 'not-shown-in-a-card',
+      path: `${PATTERNS}/${name}.tsx`,
+      text: `the design guide does not show it inside a card, where it can look wrong. In ${GUIDE}, show it a second time in <InCard>, or in <PageWide> if it is as wide as the page.`,
+      guide: true,
+    }))
+}
+
 function withoutComments(css: string): string {
   return css.replaceAll(/\/\*[\s\S]*?\*\//g, '')
 }
@@ -500,6 +538,7 @@ function designSystemProblems(): Problem[] {
     ...uiProblems(),
     ...patternProblems(),
     ...guideProblems(),
+    ...inCardProblems(),
     ...colourProblems(),
     ...stylesheetProblems(),
   ]

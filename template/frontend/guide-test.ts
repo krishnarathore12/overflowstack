@@ -66,15 +66,7 @@ async function scanOpened(
       `"${name}" in the design guide says it opens something, but nothing opened`,
     )
     .toBeGreaterThan(alreadyThere)
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter(({ effect }) => effect?.getTiming().iterations !== Infinity)
-        .map((animation) => animation.finished.catch(() => animation)),
-    ),
-  )
-  await expectCleanDesign(page, `open-${index + 1}`)
+  await expectCleanDesign(page, `open-${index + 1}`, false)
 }
 
 for (const size of sizes) {

@@ -266,6 +266,18 @@ DESIGN_SYSTEM_CANARIES = [
         "save-bar.tsx: not shown in the design guide",
     ),
     Canary(
+        "pattern that is not shown inside a card",
+        "frontend-design",
+        replace(COMPONENTS / "design-guide.tsx", "      <InCard>\n        <Hint>Page 2 of 3</Hint>\n      </InCard>\n", ""),
+        "hint.tsx: the design guide does not show it inside a card",
+    ),
+    Canary(
+        "rows with a border, which are wrong only inside a card",
+        "design-guide",
+        replace(ROW_LIST, " in-data-[slot=card]:rounded-none in-data-[slot=card]:bg-transparent in-data-[slot=card]:shadow-none in-data-[slot=card]:ring-0", ""),
+        "nested-cards: Card inside card",
+    ),
+    Canary(
         "own piece exported from a shadcn file",
         "frontend-design",
         append(UI / "card.tsx", "\nexport function StatCard() {\n  return <Card>1</Card>\n}\n"),
@@ -307,6 +319,19 @@ def plant_card_in_card(project: Path) -> None:
     prepend(NOTES_PAGE, "import { Card, CardContent } from '@/components/ui/card'\n")(project)
 
 
+RING = "function Ring() {\n  return (\n    <svg width={92} height={92} viewBox=\"0 0 92 92\" aria-hidden>\n      <circle cx={46} cy={46} r={40} />\n    </svg>\n  )\n}\n"
+
+
+def on_the_notes_page(markup: str, part: str = "") -> Mutation:
+    def mutate(project: Path) -> None:
+        replace(NOTES_PAGE, "      <NoteForm />\n", f"      {markup}\n      <NoteForm />\n")(project)
+        used = "import { Button } from '@/components/ui/button'\n" if "<Button" in markup else ""
+        prepend(NOTES_PAGE, used)(project)
+        append(NOTES_PAGE, f"\n{part}" if part else "")(project)
+
+    return mutate
+
+
 SHARED_CANARIES = [
     Canary(
         "card inside a card, named by its place on the page",
@@ -319,6 +344,30 @@ SHARED_CANARIES = [
         "design-guide",
         replace(COMPONENTS / "design-guide.tsx", '    <Section title="Card">\n', f'    <Section title="Card">\n      {CARD_IN_CARD}\n'),
         "nested-cards: Card inside card, at #planted",
+    ),
+    Canary(
+        "ring that asks for 92 pixels, squashed by the button it is in",
+        "browser-tests",
+        on_the_notes_page('<Button variant="ghost"><Ring /></Button>', RING),
+        "drawing-shrunk: a drawing asks for 92 by 92 pixels and is shown at 16 by 16",
+    ),
+    Canary(
+        "text that runs out of a narrow column",
+        "browser-tests",
+        on_the_notes_page('<div className="flex gap-4"><p className="w-20 whitespace-nowrap">Cordelia Sky</p><p>2 nights</p></div>'),
+        'text-runs-out: "Cordelia Sky" runs',
+    ),
+    Canary(
+        "text cut off without an ellipsis",
+        "browser-tests",
+        on_the_notes_page('<p className="w-32 overflow-hidden whitespace-nowrap">Sails from Mumbai to Goa on 8 January</p>'),
+        'text-cut-off: "Sails from Mumbai to Goa on 8 January" is cut off',
+    ),
+    Canary(
+        "text on top of other text",
+        "browser-tests",
+        on_the_notes_page('<div><p>Sails on 8 January</p><p className="-mt-5">Two nights in Goa</p></div>'),
+        'text-on-text: "Two nights in Goa" lies on top of "Sails on 8 January"',
     ),
     Canary(
         "icon taken past the icons file",
@@ -1728,7 +1777,7 @@ def command_looks(args: argparse.Namespace) -> int:
 
     refused("a pick that leaves out the font is refused", ["pick=Cobalt, Square"], "Also name the font")
     done = run(["make", "screen", "name=notes"], project)
-    results.append(expect(done.returncode != 0 and "A look is still being chosen" in done.stdout, "no picture of a screen is taken while the bar is up", done.stdout + done.stderr))
+    results.append(expect(done.returncode != 0 and "A look is still being chosen" in done.stdout and "No picture was saved" in done.stdout, "no picture of a screen is taken while the bar is up", done.stdout + done.stderr))
     kept_bar = project / "frontend/.looks-kept"
     shutil.copytree(project / LOOKS, kept_bar)
     done = run(["make", "looks", "pick=none"], project)
@@ -1764,16 +1813,17 @@ def command_looks(args: argparse.Namespace) -> int:
 
 
 INVOICES = NOTES_FRONTEND.parent / "invoices"
-INVOICE_SAMPLE = """import type { Invoice, InvoicePage } from './schema'
+INVOICE_SAMPLE = """import { ApiError } from '@/lib/api/client'
 
-const invoices: Invoice[] = [
-  { id: 1, title: 'Lamp', created_at: '2026-12-01T09:00:00Z' },
-  {
-    id: 2,
-    title: `Table for ${'a very long name '.repeat(8)}`.trim(),
-    created_at: '2026-12-02T09:00:00Z',
-  },
-]
+import type { Invoice, InvoicePage } from './schema'
+
+const invoices: Invoice[] = ['Buy milk', 'a'.repeat(200)].map(
+  (title, index) => ({
+    id: index + 1,
+    title,
+    created_at: '2026-01-01T09:00:00Z',
+  }),
+)
 
 globalThis.addEventListener('hashchange', () => {
   globalThis.location.reload()
@@ -1782,30 +1832,62 @@ globalThis.addEventListener('hashchange', () => {
 export function listInvoices(): Promise<InvoicePage> {
   const state = globalThis.location.hash
   if (state === '#error') {
-    return Promise.reject(new Error('Made up'))
+    const headers = { 'X-Request-ID': 'abc123' }
+    return Promise.reject(
+      new ApiError(new Response(null, { status: 500, headers })),
+    )
   }
   const items = state === '#empty' ? [] : invoices
-  return Promise.resolve({ items, pages: items.length > 0 ? 1 : 0 })
+  return Promise.resolve({ items, pages: items.length > 0 ? 3 : 0 })
 }
 """
+NO_DATABASE = {"DATABASE_URL": "postgresql+psycopg://nobody@127.0.0.1:9/nothing"}
+NOT_JUDGED = "No check can tell if a screen is good."
+
+
+def saved_pictures(folder: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in sorted(folder.glob("*.png")) if path.read_bytes().startswith(b"\x89PNG")}
+
+
+def finished_page(project: Path) -> list[bool]:
+    kept, drafts = project / "design/notes/approved", project / "frontend/test-results/screens/notes"
+    done = run(["make", "screen-approved", "name=nothing"], project)
+    results = [expect(done.returncode != 0 and "There are: app, notes" in done.stdout, "make screen-approved names the browser tests there are", done.stdout + done.stderr)]
+    create("design/notes/data-desktop.png", "from an older version")(project)
+    done = run(["make", "screen-approved", "name=notes"], project)
+    approved = saved_pictures(kept)
+    states = {name.partition("--")[0] for name in approved}
+    widths = {re.sub(r".*-(\d+)\.png", r"\1", name) for name in approved}
+    results.append(expect(done.returncode == 0 and len(states) == 4 and widths == {"1280", "390"} and len(approved) == 8 and not (project / "design/notes/data-desktop.png").exists(), "a finished page is approved from its browser test, without made-up data, in each state on a desktop and a phone", done.stdout + done.stderr + str(sorted(approved))))
+    done = run(["make", "check", "name=browser-tests"], project)
+    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout and "not compared" not in done.stdout, "a page that did not change since then is not named", done.stdout))
+    replace(PAGE_HEADER, "<h1>", '<h1 className="text-primary underline">')(project)
+    done = run(["make", "check", "name=browser-tests"], project)
+    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since you approved them: notes" in done.stdout, "make verify says which approved page changed, and does not fail", done.stdout))
+    done = run(["make", "screen", "name=notes"], project)
+    page = (drafts / "compare.html").read_text() if (drafts / "compare.html").is_file() else ""
+    both = all(f'src="{side}/{name}"' in page and (drafts / side / name).is_file() for name in approved for side in ("approved", "now"))
+    results.append(expect(done.returncode == 0 and "8 of 8 differ" in done.stdout and both and saved_pictures(kept) == approved, "make screen puts the new pictures beside the approved ones, and approves nothing", done.stdout + done.stderr))
+    (kept / "made-with.txt").write_text("another computer\n")
+    done = run(["make", "check", "name=browser-tests"], project)
+    results.append(expect(done.returncode == 0 and "so not compared: notes" in done.stdout and "Changed since" not in done.stdout, "pictures from another computer are not compared, and it says so", done.stdout))
+    replace(NOTES_E2E, "  await page.setViewportSize({ width: 390, height: 844 })\n", "")(project)
+    done = run(["make", "screen-approved", "name=notes"], project)
+    results.append(expect(done.returncode != 0 and "Show it on a desktop, 1280, and on a phone, 390" in done.stdout and saved_pictures(kept) == approved, "a page that its test never shows on a phone cannot be approved", done.stdout + done.stderr))
+    reset(project)
+    return results
 
 
 def command_screens(args: argparse.Namespace) -> int:
     project = project_path(args)
     reset(project)
-    results = []
-    kept = project / "design/invoices"
-    names = sorted(f"{state}-{size}.png" for state in ("data", "empty", "error") for size in ("desktop", "phone"))
-
-    def saved(folder: Path) -> list[str]:
-        return sorted(path.name for path in folder.glob("*.png") if path.read_bytes().startswith(b"\x89PNG"))
+    results = finished_page(project)
+    kept, drafts = project / "design/invoices/approved", project / "frontend/test-results/screens/invoices/now"
 
     must(["make", "design-approved", "stock=1"], project)
     must(["make", "feature", "name=invoices"], project)
     replace("frontend/src/routes/__root.tsx", "      </AppHeader>\n", '        <AppHeaderLink to="/invoices">Invoices</AppHeaderLink>\n      </AppHeader>\n')(project)
     must(["make", "api-types"], project)
-    done = run(["make", "screen-approved", "name=invoices"], project)
-    results.append(expect(done.returncode != 0 and "sample.ts is missing" in done.stdout and not kept.exists(), "make screen-approved refuses a screen without made-up data", done.stdout + done.stderr))
 
     hooks = project / INVOICES / "hooks.ts"
     real = hooks.read_text()
@@ -1817,7 +1899,7 @@ def command_screens(args: argparse.Namespace) -> int:
     copied = tests.read_text()
     tests.write_text(
         "import { screen } from '@testing-library/react'\nimport { expect, test } from 'vitest'\n\nimport { renderPage } from '@/test/render'\n\n"
-        "test('lists the invoices', async () => {\n  renderPage('/invoices')\n\n  expect(await screen.findByText('Lamp')).toBeVisible()\n})\n"
+        "test('lists the invoices', async () => {\n  renderPage('/invoices')\n\n  expect(await screen.findByText('Buy milk')).toBeVisible()\n})\n"
     )
     create("design/invoices.design/one.html", "<p>A layout</p>\n")(project)
     create("design/invoices/brief.md", "# Invoices\n")(project)
@@ -1825,26 +1907,35 @@ def command_screens(args: argparse.Namespace) -> int:
     results.append(expect(done.returncode == 0, "the quick checks pass with made-up data, so an agent can stop and ask", done.stdout + done.stderr))
     done = run(["make", "check", "name=no-sample-data"], project)
     results.append(expect(done.returncode != 0 and "still feeds made-up data" in done.stdout, "make verify fails while made-up data is left", done.stdout + done.stderr))
-    done = run(["make", "screen", "name=invoices"], project)
-    results.append(expect(done.returncode == 0 and saved(project / "frontend/test-results/screens/invoices") == names and not saved(kept), "make screen takes six pictures and approves nothing", done.stdout + done.stderr))
-    done = run(["make", "screen-approved", "name=invoices"], project)
-    results.append(expect(done.returncode == 0 and saved(kept) == names, "make screen-approved keeps six pictures beside the brief", done.stdout + done.stderr))
+    done = run(["make", "screen", "name=invoices"], project, NO_DATABASE)
+    shown = saved_pictures(drafts)
+    states = {name.partition("--")[0] for name in shown}
+    results.append(expect(done.returncode == 0 and len(shown) == 8 and len(states) == 4 and not kept.exists(), "make screen shows a page on made-up data without a database or an API, and approves nothing", done.stdout + done.stderr))
+    done = run(["make", "screen-approved", "name=invoices"], project, NO_DATABASE)
+    approved = saved_pictures(kept)
+    results.append(expect(done.returncode == 0 and approved == shown, "make screen-approved keeps those pictures beside the brief", done.stdout + done.stderr))
     listed = changed_files(project)
-    results.append(expect("design/invoices/brief.md" in listed and "design/invoices/data-phone.png" in listed and not [path for path in listed if ".design/" in path], "git keeps the brief and the pictures and ignores the canvas", "\n".join(listed)))
+    results.append(expect("design/invoices/brief.md" in listed and any(path.startswith("design/invoices/approved/") for path in listed) and not [path for path in listed if ".design/" in path], "git keeps the brief and the pictures and ignores the canvas", "\n".join(listed)))
     done = run(["make", "check", "name=ratchet"], project)
     report = (project / ".verify/ratchet.txt").read_text()
-    results.append(expect(done.returncode == 0 and "pictures of approved screens changed" in report and "design/invoices/data-phone.png" in report, "the pull request summary lists the approved pictures", report))
-    before = {name: (kept / name).read_bytes() for name in names}
+    results.append(expect(done.returncode == 0 and "pictures of approved screens changed" in report and "design/invoices/approved/" in report, "the pull request summary lists the approved pictures", report))
     sample.write_text(INVOICE_SAMPLE.replace("state === '#empty' ? [] : invoices", "invoices"))
-    done = run(["make", "screen-approved", "name=invoices"], project)
-    results.append(expect(done.returncode != 0 and "says the same as the data one" in done.stdout and before == {name: (kept / name).read_bytes() for name in names}, "made-up data that ignores #empty is refused and the kept pictures stay", done.stdout + done.stderr))
+    done = run(["make", "screen-approved", "name=invoices"], project, NO_DATABASE)
+    results.append(expect(done.returncode != 0 and "the empty list looks right" in done.stdout and "No picture was saved" in done.stdout and saved_pictures(kept) == approved, "made-up data that ignores #empty is refused and the kept pictures stay", done.stdout + done.stderr))
+    sample.write_text(INVOICE_SAMPLE)
+    spec = project / "frontend/e2e/invoices.spec.ts"
+    whole = spec.read_text()
+    spec.write_text(re.sub(r"test\('(the empty list|a filter that matches nothing) looks right'", r"test('\1 is shown'", whole))
+    done = run(["make", "screen-approved", "name=invoices"], project, NO_DATABASE)
+    results.append(expect(done.returncode != 0 and "Only 2 tests named" in done.stdout and saved_pictures(kept) == approved, "a page on made-up data that leaves out a state cannot be approved", done.stdout + done.stderr))
+    spec.write_text(whole)
 
     sample.unlink()
     hooks.write_text(real)
     tests.write_text(copied)
     must(["make", "migration", "m=add invoices"], project)
     done = run(["make", "verify"], project)
-    results.append(expect(done.returncode == 0, "every check passes once the screen uses the real API", done.stdout[-5000:] + done.stderr))
+    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout, "every check passes once the screen uses the real API, and it still looks as it was approved", done.stdout[-5000:] + done.stderr))
     reset(project)
     shutil.rmtree(project / "design/invoices.design", ignore_errors=True)
     print(f"\n{sum(results)} of {len(results)} screen-first behaviours confirmed")

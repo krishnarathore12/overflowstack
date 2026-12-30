@@ -43,7 +43,7 @@ baseline: ## Allow the problems this project already has, and lower the count af
 debt: ## The old problems that are left, by area: make debt name=leads
 	@$(PY) scripts/baseline.py debt $(if $(name),--name "$(name)")
 
-pictures: db-up ## Pictures of a feature from its browser test, to compare a refactor: make pictures name=leads save=before, later save=after
+pictures: ## Pictures of a feature from its browser test, to compare a refactor: make pictures name=leads save=before, later save=after
 	@$(PY) scripts/pictures.py "$(name)" "$(save)"
 
 fingerprint:
@@ -99,11 +99,11 @@ design-approved: ## The user approves the design system, so screens can be built
 canvas: ## A design to draw layouts of a page in, with the design system's styles and parts: make canvas name=visits
 	@$(FRONTEND) canvas "$(name)"
 
-screen: ## Pictures of a screen that still uses made-up data: with data, empty and failed: make screen name=refunds
-	@$(FRONTEND) screen "$(name)"
+screen: ## Pictures of a page from its browser test, beside the ones the user approved: make screen name=refunds
+	@$(PY) scripts/pictures.py "$(name)" draft
 
-screen-approved: ## The user approves that screen: keep its pictures in design/: make screen-approved name=refunds
-	@$(FRONTEND) screen-approved "$(name)"
+screen-approved: ## The user approves that page, on made-up data or finished: keep its pictures in design/: make screen-approved name=refunds
+	@$(PY) scripts/pictures.py "$(name)" approved
 
 format: ## Format every file
 	@$(BACKEND) ruff format .

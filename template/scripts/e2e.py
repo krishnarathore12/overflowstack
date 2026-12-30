@@ -168,7 +168,7 @@ def with_a_database(suite: Suite, env: dict[str, str]) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run the browser tests. Other words go to Playwright, such as e2e/notes.spec.ts.")
+    parser = argparse.ArgumentParser(description="Run the browser tests. Other words go to Playwright, such as e2e/notes.spec.ts.", allow_abbrev=False)
     parser.add_argument("--guide", action="store_true", help="Run the test of the design guide instead. It needs no database.")
     parser.add_argument("--without-api", action="store_true", help="Leave out the API and the database, for a page on made-up data.")
     parser.add_argument("--built", action="store_true", help="Use the build that is there.")

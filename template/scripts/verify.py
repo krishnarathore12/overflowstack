@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from browser_report import FROZE, FROZE_EXIT
+from pictures import since_approved
 
 ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / ".verify"
@@ -64,7 +65,8 @@ INPUTS = {
 TAIL_LINES = 40
 DEFAULT_JOBS = 8
 BUILD = "frontend-build"
-OPEN_THE_BUILD = {"browser-tests", "design-guide"}
+PAGES = "browser-tests"
+OPEN_THE_BUILD = {PAGES, "design-guide"}
 AFTER_A_FREEZE = {
     FROZE_EXIT: "The browser froze. This is not a design problem, so do not change the design or the test. "
     "Run the check again. If it freezes every time, look for code in the page that never ends."
@@ -258,7 +260,7 @@ def builtin_checks() -> list[Check]:
             after=("frontend-types",),
         ),
         Check(
-            "browser-tests",
+            PAGES,
             full,
             BACKEND,
             [*UV, "python", "../scripts/e2e.py"],
@@ -283,7 +285,7 @@ def builtin_checks() -> list[Check]:
             ROOT,
             [*PY, "scripts/accept.py", "--unused"],
             "Delete the entry from accepted.json. The user agreed to an exception that is not there any more.",
-            after=("browser-tests", "design-guide"),
+            after=(PAGES, "design-guide"),
         ),
     ]
     checks = [replace(check, inputs=INPUTS.get(check.name, ())) for check in checks]
@@ -470,6 +472,15 @@ def report_failure(check: Check, code: int, output: str) -> None:
         print(f"       What to do: {hint} {STOP_AND_TELL}")
 
 
+def say_what_was_not_judged() -> None:
+    changed, elsewhere = since_approved()
+    print("No check can tell if a screen is good.")
+    if changed:
+        print(f"Changed since you approved them: {', '.join(changed)}. `make screen name={changed[0]}` shows old and new side by side.")
+    if elsewhere:
+        print(f"Approved on another computer or browser, so not compared: {', '.join(elsewhere)}")
+
+
 def run(mode: str, only: list[str]) -> int:
     available = [*builtin_checks(), *project_checks()]
     selected = [c for c in available if (c.name in only if only else mode in c.modes)]
@@ -533,7 +544,9 @@ def run(mode: str, only: list[str]) -> int:
         print(f"\nNOT VERIFIED: {len(failed)} of {len(results)} checks failed in {total:.1f}s: {', '.join(failed)}")
         return 1
     skipped = f", {len(unchanged)} unchanged since they last passed" if unchanged else ""
-    print(f"\nVerified: {len(results)} checks passed in {total:.1f}s ({record['mode']}{skipped}). Evidence: .verify/last.json")
+    print(f"\n{len(results)} check{'' if len(results) == 1 else 's'} passed in {total:.1f}s ({record['mode']}{skipped}). Evidence: .verify/last.json")
+    if PAGES in [check.name for check in selected]:
+        say_what_was_not_judged()
     return 0
 
 

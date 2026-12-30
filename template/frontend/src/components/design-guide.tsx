@@ -173,6 +173,26 @@ function Example({
   )
 }
 
+function InCard({ children }: { children: React.ReactNode }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>In a card</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">{children}</CardContent>
+    </Card>
+  )
+}
+
+function PageWide({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <Hint>As wide as the page, so it is never in a card.</Hint>
+      {children}
+    </div>
+  )
+}
+
 function Colours() {
   return (
     <Section title="Colours">
@@ -606,10 +626,12 @@ function Empties() {
 function AppHeaders() {
   return (
     <Section title="App header">
-      <AppHeader name="App name">
-        <AppHeaderLink to="/design">Current page</AppHeaderLink>
-        <AppHeaderLink to="/">Other page</AppHeaderLink>
-      </AppHeader>
+      <PageWide>
+        <AppHeader name="App name">
+          <AppHeaderLink to="/design">Current page</AppHeaderLink>
+          <AppHeaderLink to="/">Other page</AppHeaderLink>
+        </AppHeader>
+      </PageWide>
     </Section>
   )
 }
@@ -622,6 +644,12 @@ function RowLists() {
         <Row>Call the plumber about the kitchen sink</Row>
         <Row>{'a'.repeat(120)}</Row>
       </RowList>
+      <InCard>
+        <RowList>
+          <Row>Buy milk</Row>
+          <Row>{'a'.repeat(120)}</Row>
+        </RowList>
+      </InCard>
     </Section>
   )
 }
@@ -629,39 +657,41 @@ function RowLists() {
 function PageHeaders() {
   return (
     <Section title="Page header">
-      <Example label="Title only">
-        <PageHeader title="Invoices" />
-      </Example>
-      <Example label="With a description and actions">
-        <PageHeader
-          title="Invoices"
-          description="Sent in the last 30 days."
-          actions={
-            <>
-              <Button variant="outline">
-                <Download data-icon="inline-start" />
-                Export
-              </Button>
+      <PageWide>
+        <Example label="Title only">
+          <PageHeader title="Invoices" />
+        </Example>
+        <Example label="With a description and actions">
+          <PageHeader
+            title="Invoices"
+            description="Sent in the last 30 days."
+            actions={
+              <>
+                <Button variant="outline">
+                  <Download data-icon="inline-start" />
+                  Export
+                </Button>
+                <Button>
+                  <Plus data-icon="inline-start" />
+                  New invoice
+                </Button>
+              </>
+            }
+          />
+        </Example>
+        <Example label="Long title">
+          <PageHeader
+            title={'a'.repeat(80)}
+            description="The title wraps and the actions move below it."
+            actions={
               <Button>
                 <Plus data-icon="inline-start" />
                 New invoice
               </Button>
-            </>
-          }
-        />
-      </Example>
-      <Example label="Long title">
-        <PageHeader
-          title={'a'.repeat(80)}
-          description="The title wraps and the actions move below it."
-          actions={
-            <Button>
-              <Plus data-icon="inline-start" />
-              New invoice
-            </Button>
-          }
-        />
-      </Example>
+            }
+          />
+        </Example>
+      </PageWide>
     </Section>
   )
 }
@@ -673,6 +703,9 @@ function Hints() {
       <Hint className="wrap-anywhere">
         Request ID: <code>4b8f0c2e9d6a4f7e8c1b2a3d4e5f6a7b</code>
       </Hint>
+      <InCard>
+        <Hint>Page 2 of 3</Hint>
+      </InCard>
     </Section>
   )
 }

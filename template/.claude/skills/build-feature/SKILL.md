@@ -35,15 +35,16 @@ Leave the rest of the backend as it was copied until the user has approved the s
 
    export function listRefunds(): Promise<{ items: Refund[]; pages: number }> {
      const state = globalThis.location.hash
-     if (state === '#error') return Promise.reject(new Error('Made up'))
+     if (state === '#error') return Promise.reject(new ApiError(new Response(null, { status: 500 })))
      const items = state === '#empty' ? [] : refunds
      return Promise.resolve({ items, pages: items.length > 0 ? 1 : 0 })
    }
    ```
 
-3. **Screen.** Before writing it, list the components it needs and compare them with `frontend/src/components/ui/` and `frontend/src/components/patterns/`. Prefer a shadcn component to building one, such as tabs to toggled buttons. Add the missing ones with the `design-system` skill first. Keep filters and page numbers in the address, through the route's search schema. Change the copied unit tests to match. The copied browser test can wait.
-4. **Look.** Run `make screen name=<plural>`, open its six pictures, and fix what is wrong. Then walk through the page as section 4 of the `product-ux` skill says.
-5. **Ask.** Run `make verify-fast`, start `make dev-web`, and ask the user to open `/<plural>`, `/<plural>#empty` and `/<plural>#error`. Do not use `make dev` yet, because it would apply the copied migration. Stop until they approve. Then run `make screen-approved name=<plural>`, never on your own judgment.
+3. **Screen.** Before writing it, list the components it needs and compare them with `frontend/src/components/ui/` and `frontend/src/components/patterns/`. Prefer a shadcn component to building one, such as tabs to toggled buttons. Add the missing ones with the `design-system` skill first. Keep filters and page numbers in the address, through the route's search schema. Change the copied unit tests to match.
+4. **Browser test.** In `frontend/e2e/<plural>.spec.ts`, make each test whose name ends in "looks right" pass on this screen: with data, at `#empty` and at `#error`, on a desktop and a phone. Only these run while there is a `sample.ts`, and they need no database. Let them answer the API with the same data as `sample.ts`, so that the pictures stay the same later. The other copied tests can wait.
+5. **Look.** Run `make screen name=<plural>`, open its pictures, and fix what is wrong. Then walk through the page as section 4 of the `product-ux` skill says.
+6. **Ask.** Run `make verify-fast`, start `make dev-web`, and ask the user to open `/<plural>`, `/<plural>#empty` and `/<plural>#error`. Do not use `make dev` yet, because it would apply the copied migration. Stop until they approve. Then run `make screen-approved name=<plural>`, never on your own judgment.
 
 `make verify` fails while a `sample.ts` is left, so say "not verified" until the real data is in.
 
@@ -54,7 +55,7 @@ Leave the rest of the backend as it was copied until the user has approved the s
 3. **Schemas, service, router.** A route for one item answers 404 when it is missing, and declares that response. Lists go through `paginate` in `app/core/pages.py`.
 4. **API types.** Run `make api-types`.
 5. **Real data.** Make `schema.ts` and `api.ts` describe the real API, import from them in `hooks.ts` and the components, and delete `sample.ts`. Do not change the layout the user approved.
-6. **Tests.** Turn the names from step 1 into real tests. Keep the design scans, with data, when empty and on an error.
+6. **Tests.** Turn the names from step 1 into real tests. Keep the ones that end in "looks right", with their names and their data, and run `make screen name=<plural>`: it lists what differs from the pictures the user approved.
 
 ## What the sample does not show
 
