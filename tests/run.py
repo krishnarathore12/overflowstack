@@ -231,6 +231,8 @@ DESIGN_SYSTEM_CANARIES = [
         "no-built-class-names",
     ),
     Canary("look passed through a tone prop", "frontend-design", screen('<Hint tone="bg-muted text-foreground">Saved</Hint>', "import { Hint } from '@/components/patterns/hint'\n"), "no-own-look"),
+    Canary("look that the list of forbidden classes did not know", "frontend-design", screen('<div className="p-2 mask-b-from-50% grayscale-50" />'), 'no-own-look] "mask-b-from-50% grayscale-50"'),
+    Canary("class that is not a layout class", "frontend-design", screen('<div className="flex fancy-row" />'), 'no-own-look] "fancy-row"'),
     Canary("hand-drawn SVG in a screen", "frontend-design", screen('<svg viewBox="0 0 10 10" aria-hidden="true" />'), "no-inline-svg"),
     Canary("hover colour", "frontend-design", screen('<div className="p-2 hover:bg-muted" />'), "no-own-look"),
     Canary("inline style", "frontend-design", screen("<div style={{ color: 'red' }} />"), "no-inline-style"),
@@ -508,7 +510,7 @@ SHARED_CANARIES = [
     Canary(
         "coloured bar down one side",
         "frontend-design",
-        replace(ROW_LIST, 'className="max-w-prose px-4 py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 border-primary p-3"'),
+        replace(ROW_LIST, 'className="max-w-prose px-4 py-3 wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 border-primary p-3"'),
         "side-tab",
     ),
     Canary(
@@ -833,7 +835,7 @@ def command_hooks(args: argparse.Namespace) -> int:
     planted = (
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 text-gray-400"', "no-raw-colors"),
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 rounded-lg border"', "no-own-look"),
-        (ROW_LIST, 'className="max-w-prose px-4 py-3 wrap-anywhere"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
+        (ROW_LIST, 'className="max-w-prose px-4 py-3 wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
     )
     for relative, old, new, rule in planted:
         edited = project / relative
@@ -1033,6 +1035,17 @@ def exceptions(project: Path, work: Path, scratch: Path) -> list[bool]:
     done = judged_by_main(main, change, RATCHET_BASE=merged)
     results.append(expect(done.returncode == 0 and "allow nothing now" in done.stdout, "accept: after the merge the exception needs no label, and excuses no later deletion", done.stdout))
     must(["git", "worktree", "remove", "--force", str(change)], work)
+
+    old_guide = "frontend/e2e/design.spec.ts"
+    outcomes = []
+    for spec in (OLD_GUIDE_SPEC.split("\ntest('the guide names")[0], OLD_GUIDE_SPEC):
+        create(old_guide, spec)(work)
+        must(["git", "add", "-A"], work)
+        must(["git", "commit", "-q", "--no-verify", "-m", "an older project"], work)
+        (work / old_guide).unlink()
+        outcomes.append(diff_check(work, "HEAD"))
+    results.append(expect(outcomes[0].returncode == 0 and outcomes[1].returncode != 0, "the old copy of the guide's test may be deleted, but not with a test of the project's own in it", outcomes[0].stdout + outcomes[1].stdout))
+    must(["git", "reset", "-q", "--hard"], work)
 
     by_hand("test-file-deleted", first)
     must(["git", "checkout", "-q", "main", "--", str(first)], work)

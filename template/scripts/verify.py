@@ -205,7 +205,7 @@ def builtin_checks() -> list[Check]:
             "frontend-design",
             fast,
             FRONTEND,
-            script("design-system", "design-rules", "design-scan", paths="src index.html"),
+            script("design-system", "design-rules", "own-look", "design-scan", paths="src index.html"),
             "Change the design as the message says. Do not hide the finding.",
         ),
         Check(

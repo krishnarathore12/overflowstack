@@ -99,7 +99,8 @@ CHECKER_CONFIG = (
     "frontend/.oxlintrc*.json",
     "frontend/tsconfig*.json",
     "frontend/knip.json",
-    "frontend/sgconfig.yml",
+    "frontend/sgconfig*.yml",
+    "frontend/own-look.ts",
     "frontend/.ast-grep/*",
     "frontend/.impeccable/*",
     ".impeccable/*",
@@ -116,7 +117,6 @@ CHECKER_CONFIG = (
     "frontend/looks.ts",
     "frontend/canvas.ts",
     "frontend/browser-test.ts",
-    "frontend/sgconfig.design.yml",
     "frontend/pnpm-workspace.yaml",
 )
 DESIGN_SYSTEM = (

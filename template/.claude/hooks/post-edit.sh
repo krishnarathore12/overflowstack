@@ -69,6 +69,7 @@ case "$REL" in
     OUT=$(sh -c "$(jq -r '.scripts.lint' package.json) \"\$1\"" lint "$FILE" 2>&1) || report "Lint errors" "$OUT"
     OUT=$(sh -c "$(jq -r '.scripts["no-comments"]' package.json) \"\$1\"" no-comments "$FILE" 2>&1) || report "Comments" "$OUT"
     OUT=$(sh -c "$(jq -r '.scripts["design-rules"]' package.json) \"\$1\"" design-rules "$FILE" 2>&1) || report "Design problems" "$OUT"
+    OUT=$(sh -c "$(jq -r '.scripts["own-look"]' package.json) \"\$1\"" own-look "$FILE" 2>&1) || report "Design problems" "$OUT"
     OUT=$(sh -c "$(jq -r '.scripts["design-scan"]' package.json) \"\$1\"" design-scan "$FILE" 2>&1) || report "Design problems" "$OUT"
     case "$REL" in
       frontend/src/components/patterns/* | frontend/src/components/design-guide.tsx)
