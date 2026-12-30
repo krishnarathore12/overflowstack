@@ -1,4 +1,5 @@
 import { getRouteApi } from '@tanstack/react-router'
+import { CircleAlert, RotateCw } from 'lucide-react'
 
 import { Row, RowList } from '@/components/patterns/row-list'
 import { RequestId } from '@/components/request-id'
@@ -7,6 +8,7 @@ import {
   Empty,
   EmptyContent,
   EmptyHeader,
+  EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -35,6 +37,9 @@ export function NoteList() {
     return (
       <Empty>
         <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <CircleAlert />
+          </EmptyMedia>
           <EmptyTitle role="alert">Could not load notes.</EmptyTitle>
           <RequestId error={notes.error} />
         </EmptyHeader>
@@ -46,6 +51,7 @@ export function NoteList() {
               void notes.refetch()
             }}
           >
+            <RotateCw data-icon="inline-start" />
             Try again
           </Button>
         </EmptyContent>

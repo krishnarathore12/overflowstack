@@ -86,7 +86,7 @@ component: ## Add shadcn components to the design system, keeping your changed f
 looks: ## Try colours, fonts and corners in the running app, then keep one mix: make looks fonts="geist mona-sans" chars="₹", then pick=shown for the look on the screen, or pick="Cobalt, Mona Sans, Square"
 	@$(FRONTEND) looks --fonts "$(fonts)" --chars "$(chars)" --pick "$(pick)"
 
-design-approved: ## The user approves the design system, so screens can be built. stock=1 keeps the plain shadcn look
+design-approved: ## The user approves the design system, so screens can be built. stock=1 keeps the starting look
 	@$(PY) scripts/design.py $(if $(stock),--stock)
 
 canvas: ## A design to draw layouts of a page in, with the design system's styles and parts: make canvas name=visits

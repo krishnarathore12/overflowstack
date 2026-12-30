@@ -1,8 +1,13 @@
 import { getRouteApi } from '@tanstack/react-router'
+import { Search } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from '@/components/ui/input-group'
 
 const route = getRouteApi('/notes')
 
@@ -24,14 +29,19 @@ export function NoteFilter() {
         <Field>
           <FieldLabel htmlFor="note-filter">Find notes</FieldLabel>
           <div className="flex gap-2">
-            <Input
-              key={q}
-              id="note-filter"
-              name="q"
-              type="search"
-              maxLength={200}
-              defaultValue={q}
-            />
+            <InputGroup>
+              <InputGroupInput
+                key={q}
+                id="note-filter"
+                name="q"
+                type="search"
+                maxLength={200}
+                defaultValue={q}
+              />
+              <InputGroupAddon>
+                <Search />
+              </InputGroupAddon>
+            </InputGroup>
             <Button type="submit" variant="outline">
               Find
             </Button>

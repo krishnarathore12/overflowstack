@@ -9,18 +9,35 @@ Screens only arrange things. How anything looks lives in three layers:
 
 | Layer | Where |
 |---|---|
-| Tokens: colours, type, radius, shadow, and styles for plain elements such as `h1` | `frontend/src/index.css` |
+| Tokens: colours, type, radius, depth, and styles for plain elements such as `h1` | `frontend/src/index.css` |
 | shadcn components, tuned to this project | `frontend/src/components/ui/` |
 | Patterns: pieces the product repeats, such as `PageHeader` and `Hint` | `frontend/src/components/patterns/` |
 
 The guide, `frontend/src/components/design-guide.tsx`, shows every component and pattern at `/design`. `index.css` styles no class of its own but `.dark`, and a file in `ui` exports only the parts of its component, named after the file. `"design"` in `app.json` says whether the user has approved the system.
 
+## Depth
+
+Four levels, each with one shade and one shadow. Use them for every new component and pattern:
+
+| Level | For | Classes |
+|---|---|---|
+| Sunk in | inputs, selects, text areas | `bg-field inset-shadow-xs` |
+| Page | the page itself | `bg-background` |
+| Raised | cards, lists, tables; outline buttons use `shadow-xs` | `bg-card shadow-sm ring-1 ring-foreground/10` |
+| Floating | menus, popovers, dialogs | `bg-popover shadow-lg ring-1 ring-foreground/10` |
+
+`shadow-main` is for the main button only. Rows and text stay flat. In the dark a shadow hardly shows, so a higher level is lighter: keep `background`, `card` and `popover` apart in every palette.
+
+## Icons
+
+Icons come from lucide-react. Give one to an action, a search field, a status, an error or an empty state, so it is recognised faster. Put it before the text, as `<Plus data-icon="inline-start" />`, and put a search icon in an `InputGroup`. A button with only an icon needs an `aria-label`. Use the same icon for the same action everywhere. Leave icons out where they would repeat, such as the same one on every row, and out of headings.
+
 ## Build it
 
 Do this when `app.json` has `"design": "none"`, or `"stock"` and the user now wants a whole look of their own. Write no screen until the user approves.
 
-1. **Agree the direction.** Ask what the product is and who uses it, for a brand, or for a site or app whose look they like. Also ask whether they have a logo, as a file. Ask three questions at most. Follow the `design-taste` skill when choosing what to offer. If they want the plain shadcn look, ask them to confirm, then still do step 4, if they have a logo, and steps 6 and 7: even the stock select must match the button's text size on a phone, which the browser test measures. Then run `make design-approved stock=1` and stop.
-2. **Choose in the running app.** Never offer only names or colour codes in chat. Write three palettes that suit the product to `frontend/.looks/palettes.json`, as `{"Cobalt": {"light": {"background": "oklch(1 0 0)"}, "dark": {}}}`, each with every colour that `index.css` has in `:root` and `.dark`. Leave out the sidebar and chart colours unless the product needs its own: they are filled in from the main ones. `success` and `warning` mean good and needs attention, so keep them green and amber. Choose three to five variable fonts from fontsource.org. Then run `make looks fonts="geist mona-sans host-grotesk" chars="₹"`, with the characters the product needs beyond English. It refuses text that is hard to read, a missing colour, and a font that lacks a character or whose numbers do not line up. Fix what it names. For a script such as Hindi, join a second font: `geist+noto-sans-devanagari`. Start `make dev`, or `make dev-web` without a database, and ask the user to try the bar at the bottom on `/design` and on a real page. Recommend one mix. When they say they like what they see, even as "I like the blue one", run `make looks pick=shown`. It writes the colours, font and corners on their screen to `index.css`, prints them, and removes the bar. Tell them what it printed. If they name another mix, run `make looks pick="Cobalt, Mona Sans, Square"`. If they keep the look they had, run `make looks pick=none`. Then set the shadows.
+1. **Agree the direction.** Ask what the product is and who uses it, for a brand, or for a site or app whose look they like. Also ask whether they have a logo, as a file. Ask three questions at most. Follow the `design-taste` skill when choosing what to offer. If they want the starting look, ask them to confirm, then still do step 4, if they have a logo, and steps 6 and 7: even the stock select must match the button's text size on a phone, which the browser test measures. Then run `make design-approved stock=1` and stop.
+2. **Choose in the running app.** Never offer only names or colour codes in chat. Write three palettes that suit the product to `frontend/.looks/palettes.json`, as `{"Cobalt": {"light": {"background": "oklch(1 0 0)"}, "dark": {}}}`, each with every colour that `index.css` has in `:root` and `.dark`. Leave out the sidebar and chart colours unless the product needs its own: they are filled in from the main ones. `success` and `warning` mean good and needs attention, so keep them green and amber. Choose three to five variable fonts from fontsource.org. Then run `make looks fonts="geist mona-sans host-grotesk" chars="₹"`, with the characters the product needs beyond English. It refuses text that is hard to read, a missing colour, and a font that lacks a character or whose numbers do not line up. Fix what it names. For a script such as Hindi, join a second font: `geist+noto-sans-devanagari`. Start `make dev`, or `make dev-web` without a database, and ask the user to try the bar at the bottom on `/design` and on a real page. Recommend one mix. When they say they like what they see, even as "I like the blue one", run `make looks pick=shown`. It writes the colours, font and corners on their screen to `index.css`, prints them, and removes the bar. Tell them what it printed. If they name another mix, run `make looks pick="Cobalt, Mona Sans, Square"`. If they keep the look they had, run `make looks pick=none`. The shade of fields and the shadows are mixed from the palette, so they follow it: check them under Depth in the guide.
 3. **Components.** If you know what the first screens need, add the missing components now, as in "Add a missing component" below. Tune each file in `components/ui` so they agree with each other: heights, radius, padding, shadow, and the hover, focus, disabled and invalid states.
 4. **Logo.** If they have one, make a `Logo` pattern in `patterns/logo.tsx` from their file, unchanged, with the product's name as its text or label. Show it in `AppHeader` in place of the plain name, and in the guide. Put its mark in `frontend/public/favicon.svg` for the browser tab; for a PNG, also change the icon line in `frontend/index.html`. Check that it can be seen in light, in dark and at 16 pixels. If they have none, keep the name as text and say that the tab still shows the template's icon. Never draw or invent a logo unless they ask for one.
 5. **Patterns.** Add one now only for something the product will repeat on several screens, such as a stat, a description list or a danger zone. It may use components from `ui` or plain elements with token classes, but no raw control such as `<button>` and no UI library. A screen that combines components without a look of its own needs no pattern.
