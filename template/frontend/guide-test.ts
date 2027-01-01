@@ -197,6 +197,7 @@ async function watchMotion(page: Page): Promise<void> {
         const { effect } = animation
         if (
           seen.has(animation) ||
+          !(animation.timeline instanceof DocumentTimeline) ||
           !(effect instanceof KeyframeEffect) ||
           effect.target !== target ||
           effect.pseudoElement !== null
