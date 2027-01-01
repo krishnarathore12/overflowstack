@@ -184,7 +184,8 @@ def allowed_by_a_comment(project: Path) -> None:
 
 
 OUR_OUTLINE = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-PLANTED_OPENERS = """
+PLANTED_OPENERS = {
+    "PlantedSlide": """
 function PlantedSlide() {
   const [open, setOpen] = useState(false)
   return (
@@ -194,7 +195,8 @@ function PlantedSlide() {
     </>
   )
 }
-
+""",
+    "PlantedMenu": """
 function PlantedMenu() {
   const [open, setOpen] = useState(false)
   return (
@@ -204,13 +206,14 @@ function PlantedMenu() {
     </>
   )
 }
-"""
+""",
+}
 
 
 def planted_opener(name: str) -> Mutation:
     def mutate(project: Path) -> None:
         guide = COMPONENTS / "design-guide.tsx"
-        append(guide, PLANTED_OPENERS)(project)
+        append(guide, PLANTED_OPENERS[name])(project)
         replace(guide, "      <Colours />\n", f"      <{name} />\n      <Colours />\n")(project)
 
     return mutate
@@ -364,7 +367,7 @@ DESIGN_SYSTEM_CANARIES = [
     Canary("time written by hand", "frontend-design", replace(ROW_LIST, 'className="group/row"', 'className="group/row transition-colors duration-500"'), "`duration-500` is a time written by hand"),
     Canary("slide that less motion does not stop", "design-guide", planted_opener("PlantedSlide"), "moves or changes size when it opens, though less motion is asked for"),
     Canary("menu that pushes the page", "design-guide", planted_opener("PlantedMenu"), 'Something jumped while "Push the page" opened'),
-    Canary("placeholder taller than the rows", "browser-tests", replace(ROW_LIST, "flex h-lh items-center", "flex h-10 items-center"), '"What comes below the list" jumped'),
+    Canary("placeholder taller than the rows", "browser-tests", replace(ROW_LIST, "flex h-lh items-center", "flex h-10 items-center"), 'What comes below the list\\" jumped'),
     Canary(
         "button disabled while it saves",
         "frontend-design",
@@ -403,7 +406,7 @@ def on_the_notes_page(markup: str, part: str = "") -> Mutation:
 
 def without_menus_in_the_guide_test(project: Path) -> None:
     path = project / "frontend/guide-test.ts"
-    path.write_text(path.read_text().split("\nfor (const { size, theme } of menusOpenIn)")[0])
+    path.write_text(path.read_text().split("\nfor (const { size, theme, motion } of menusOpenIn)")[0])
 
 
 SHARED_CANARIES = [

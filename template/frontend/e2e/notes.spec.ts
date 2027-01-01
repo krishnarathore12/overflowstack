@@ -92,7 +92,7 @@ test('the button shows that it saves, and a second Enter saves nothing more', as
       return
     }
     sent.push(route.request().postData() ?? '')
-    await new Promise((done) => setTimeout(done, 1_000))
+    await new Promise((done) => setTimeout(done, 2_000))
     await route.fallback()
   })
   await page.goto('/notes')
@@ -102,11 +102,13 @@ test('the button shows that it saves, and a second Enter saves nothing more', as
   await page.getByLabel('Title').press('Enter')
 
   await expect(button).toHaveAttribute('aria-disabled', 'true')
+  await expect(button.locator('.animate-spin')).toBeVisible()
   await expect(
     page.getByRole('status').filter({ hasText: 'Saving' }),
   ).toBeAttached()
   expect((await button.boundingBox())?.width).toBe(width)
   await page.getByLabel('Title').press('Enter')
+  await expect(button).toHaveAttribute('aria-disabled', 'true')
   await expect(page.getByRole('listitem').first()).toHaveText(title)
   expect(sent).toHaveLength(1)
 })
