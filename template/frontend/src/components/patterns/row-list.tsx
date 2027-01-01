@@ -77,7 +77,8 @@ export function Row({ children, actions, fresh = false, removed }: RowProps) {
           <div
             inert={isRemoved}
             className={cn(
-              'col-start-1 row-start-1 flex items-center justify-between gap-2',
+              'col-start-1 row-start-1 grid grid-cols-1 items-center',
+              actions !== undefined && 'grid-cols-[minmax(0,1fr)_auto] gap-2',
               isRemoved && 'invisible',
             )}
           >
@@ -85,7 +86,7 @@ export function Row({ children, actions, fresh = false, removed }: RowProps) {
               {children}
             </div>
             {actions !== undefined && (
-              <div className="flex shrink-0 gap-2 pe-4 in-data-[slot=card]:pe-0">
+              <div className="flex gap-2 pe-4 in-data-[slot=card]:pe-0">
                 {actions}
               </div>
             )}
