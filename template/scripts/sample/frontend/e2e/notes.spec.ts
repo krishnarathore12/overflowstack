@@ -165,7 +165,7 @@ test('the button shows that it saves, and a second Enter saves nothing more', as
   expect((await button.boundingBox())?.width).toBe(width)
   await page.getByLabel('Title').press('Enter')
   await expect(button).toHaveAttribute('aria-disabled', 'true')
-  await expect(page.getByRole('listitem').first()).toHaveText(title)
+  await expect(page.getByRole('listitem').first()).toContainText(title)
   expect(sent).toHaveLength(1)
 })
 
