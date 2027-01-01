@@ -22,6 +22,13 @@ export const noteCreateSchema = z.object({
     .refine(hasNoNul, 'Title contains a character that cannot be saved'),
 }) satisfies z.ZodType<NoteCreate>
 
+export const noteChangeSchema = z.object({
+  id: z.number(),
+  removed: z.boolean(),
+})
+
+export type NoteChange = z.output<typeof noteChangeSchema>
+
 export const notesSearchSchema = z.object({
   page: z.int().min(1).max(LAST_PAGE_ALLOWED).default(1).catch(1),
   q: z.coerce

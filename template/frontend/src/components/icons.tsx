@@ -1,4 +1,5 @@
 export {
+  Check,
   CircleAlert,
   CircleCheck,
   Clock,
@@ -6,6 +7,7 @@ export {
   Download,
   House,
   Inbox,
+  LoaderCircle,
   Paperclip,
   Pencil,
   Plus,

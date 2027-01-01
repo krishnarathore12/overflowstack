@@ -50,7 +50,7 @@ export function NoteForm() {
             }
             {...form.register('title')}
           />
-          <Button type="submit" disabled={createNote.isPending}>
+          <Button type="submit" busy={createNote.isPending}>
             <Plus data-icon="inline-start" />
             Add note
           </Button>

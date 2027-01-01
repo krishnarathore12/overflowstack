@@ -15,6 +15,11 @@ def listed_titles(client: TestClient, **params: str) -> list[str]:
     return [note["title"] for note in client.get("/api/notes", params=params).json()["items"]]
 
 
+def id_of(client: TestClient, title: str) -> int:
+    [note] = [note for note in client.get("/api/notes").json()["items"] if note["title"] == title]
+    return int(note["id"])
+
+
 def test_list_is_empty_before_any_note_exists(client: TestClient) -> None:
     response = client.get("/api/notes")
 
@@ -114,3 +119,79 @@ def test_invalid_payload_returns_422_and_stores_nothing(
 
     assert response.status_code == 422
     assert client.get("/api/notes").json()["items"] == []
+
+
+def test_a_removed_note_leaves_the_list(client: TestClient) -> None:
+    add_notes(client, "Buy milk", "Call Sam")
+
+    response = client.delete(f"/api/notes/{id_of(client, 'Buy milk')}")
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert listed_titles(client) == ["Call Sam"]
+
+
+def test_a_restored_note_comes_back_in_its_place(client: TestClient) -> None:
+    add_notes(client, "first", "second", "third")
+    second = id_of(client, "second")
+    assert client.delete(f"/api/notes/{second}").status_code == 204
+
+    response = client.post(f"/api/notes/{second}/restore")
+
+    assert response.status_code == 200
+    assert response.json()["title"] == "second"
+    assert set(response.json()) == {"id", "title", "created_at"}
+    assert listed_titles(client) == ["third", "second", "first"]
+
+
+def test_removing_or_restoring_twice_changes_nothing_more(client: TestClient) -> None:
+    add_notes(client, "Buy milk")
+    note = id_of(client, "Buy milk")
+
+    assert client.post(f"/api/notes/{note}/restore").status_code == 200
+    assert client.delete(f"/api/notes/{note}").status_code == 204
+    assert client.delete(f"/api/notes/{note}").status_code == 204
+    assert listed_titles(client) == []
+    assert client.post(f"/api/notes/{note}/restore").status_code == 200
+    assert listed_titles(client) == ["Buy milk"]
+
+
+def test_removed_notes_are_not_counted_in_the_pages(client: TestClient) -> None:
+    add_notes(client, *[f"note {number}" for number in range(1, 22)])
+
+    assert client.delete(f"/api/notes/{id_of(client, 'note 21')}").status_code == 204
+
+    assert client.get("/api/notes").json()["pages"] == 1
+    assert len(listed_titles(client)) == 20
+
+
+def test_the_filter_leaves_out_removed_notes(client: TestClient) -> None:
+    add_notes(client, "Buy milk", "MILKSHAKE")
+
+    assert client.delete(f"/api/notes/{id_of(client, 'MILKSHAKE')}").status_code == 204
+
+    assert listed_titles(client, q="milk") == ["Buy milk"]
+
+
+@pytest.mark.parametrize(
+    ("method", "ending"), [("DELETE", ""), ("POST", "/restore")], ids=["remove", "restore"]
+)
+def test_a_note_that_does_not_exist_answers_404(
+    client: TestClient, method: str, ending: str
+) -> None:
+    add_notes(client, "Buy milk")
+    missing = id_of(client, "Buy milk") + 1
+
+    response = client.request(method, f"/api/notes/{missing}{ending}")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "There is no note with this id."}
+    assert listed_titles(client) == ["Buy milk"]
+
+
+@pytest.mark.parametrize("note_id", ["0", "-1", "2147483648", "one"])
+@pytest.mark.parametrize(("method", "ending"), [("DELETE", ""), ("POST", "/restore")])
+def test_an_id_that_cannot_exist_returns_422(
+    client: TestClient, note_id: str, method: str, ending: str
+) -> None:
+    assert client.request(method, f"/api/notes/{note_id}{ending}").status_code == 422

@@ -183,6 +183,42 @@ def allowed_by_a_comment(project: Path) -> None:
     append(STYLES, "\n/* .font-bold .shadow-lg */\n")(project)
 
 
+OUR_OUTLINE = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+PLANTED_OPENERS = {
+    "PlantedSlide": """
+function PlantedSlide() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button aria-haspopup="dialog" onClick={() => { setOpen(true) }}>Slide in</Button>
+      {open && <div role="dialog" aria-label="Planted" className="fixed top-4 left-4 rounded-lg bg-popover p-4 transition-[translate] duration-(--motion-menu) starting:translate-y-8">Planted</div>}
+    </>
+  )
+}
+""",
+    "PlantedMenu": """
+function PlantedMenu() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button aria-haspopup="menu" onClick={() => { setOpen(true) }}>Push the page</Button>
+      {open && <div role="menu" aria-label="Planted" className="h-40">Pushed</div>}
+    </>
+  )
+}
+""",
+}
+
+
+def planted_opener(name: str) -> Mutation:
+    def mutate(project: Path) -> None:
+        guide = COMPONENTS / "design-guide.tsx"
+        append(guide, PLANTED_OPENERS[name])(project)
+        replace(guide, "      <Colours />\n", f"      <{name} />\n      <Colours />\n")(project)
+
+    return mutate
+
+
 UI_IMPORT = "import { Button } from '@/components/ui/button'\n"
 DESIGN_SYSTEM_CANARIES = [
     Canary("hand-made button in a screen", "frontend-design", screen('<button type="button">Save</button>'), "no-raw-controls"),
@@ -209,7 +245,7 @@ DESIGN_SYSTEM_CANARIES = [
     Canary(
         "shared Button restyled in a screen",
         "frontend-design",
-        replace(NOTE_FORM, '<Button type="submit" disabled', '<Button type="submit" className="rounded-full" disabled'),
+        replace(NOTE_FORM, '<Button type="submit" busy', '<Button type="submit" className="rounded-full" busy'),
         "no-own-look",
     ),
     Canary(
@@ -314,6 +350,32 @@ DESIGN_SYSTEM_CANARIES = [
     ),
     Canary("main colour without a dark value", "frontend-design", drop_from_dark("primary"), "--primary has no dark (.dark) value"),
     Canary(
+        "control without a focus outline",
+        "design-guide",
+        replace(UI / "input.tsx", f"placeholder:text-muted-foreground {OUR_OUTLINE}", "placeholder:text-muted-foreground outline-none"),
+        'show no outline when they have the keyboard focus',
+    ),
+    Canary("faint focus ring", "design-guide", replace(STYLES, "    --ring: oklch(0.55 0 0);\n", "    --ring: oklch(0.85 0 0);\n"), "light: ring on card is hard to see"),
+    Canary("faint chart colour", "design-guide", replace(STYLES, "    --chart-3: oklch(0.44 0 0);\n", "    --chart-3: oklch(0.9 0 0);\n"), "light: chart-3 on background is hard to see"),
+    Canary(
+        "faint text colour",
+        "design-guide",
+        replace(STYLES, "    --muted-foreground: oklch(0.5 0 0);\n", "    --muted-foreground: oklch(0.75 0 0);\n"),
+        "light: muted-foreground on card is hard to read",
+    ),
+    Canary("transition of everything", "frontend-design", replace(UI / "input.tsx", "transition-colors", "transition-all"), "`transition-all` animates every property"),
+    Canary("time written by hand", "frontend-design", replace(ROW_LIST, 'className="group/row"', 'className="group/row transition-colors duration-500"'), "`duration-500` is a time written by hand"),
+    Canary("slide that less motion does not stop", "design-guide", planted_opener("PlantedSlide"), "moves or changes size when it opens, though less motion is asked for"),
+    Canary("menu that pushes the page", "design-guide", planted_opener("PlantedMenu"), 'Something jumped while "Push the page" opened'),
+    Canary("placeholder taller than the rows", "browser-tests", replace(ROW_LIST, "flex h-lh items-center", "flex h-10 items-center"), 'What comes below the list\\" jumped'),
+    Canary(
+        "button disabled while it saves",
+        "frontend-design",
+        replace(NOTE_FORM, "busy={createNote.isPending}", "disabled={createNote.isPending}"),
+        "Use `busy={createNote.isPending}` instead",
+    ),
+    Canary("motion speeds removed from index.css", "ratchet", replace(STYLES, "    --motion-quick: 100ms;\n", ""), "no longer sets --motion-quick"),
+    Canary(
         "default controls no longer match",
         "design-guide",
         replace(UI / "input.tsx", '"h-8 w-full', '"h-10 w-full'),
@@ -344,7 +406,7 @@ def on_the_notes_page(markup: str, part: str = "") -> Mutation:
 
 def without_menus_in_the_guide_test(project: Path) -> None:
     path = project / "frontend/guide-test.ts"
-    path.write_text(path.read_text().split("\nfor (const { size, theme } of menusOpenIn)")[0])
+    path.write_text(path.read_text().split("\nfor (const { size, theme, motion } of menusOpenIn)")[0])
 
 
 SHARED_CANARIES = [
@@ -439,7 +501,7 @@ SHARED_CANARIES = [
     Canary(
         "design detector silenced by an attribute",
         "ratchet",
-        replace(ROW_LIST, "<li ", '<li data-impeccable-ignore="side-tab" '),
+        replace(ROW_LIST, 'data-slot="row"', 'data-slot="row" data-impeccable-ignore="side-tab"'),
         "design detector suppression",
     ),
     Canary("test of the design guide removed", "ratchet", without_menus_in_the_guide_test, "fewer tests than on the base branch: frontend/guide-test.ts"),
@@ -525,13 +587,13 @@ SHARED_CANARIES = [
     Canary(
         "coloured bar down one side",
         "frontend-design",
-        replace(ROW_LIST, 'className="max-w-prose px-4 py-(--row-space) wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 border-primary p-3"'),
+        replace(ROW_LIST, 'className="max-w-prose px-4 py-(--row-space) tabular-nums wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 border-primary p-3"'),
         "side-tab",
     ),
     Canary(
         "clickable element that is not a button",
         "frontend-lint",
-        replace(ROW_LIST, "<li ", "<li onClick={() => undefined} "),
+        replace(ROW_LIST, 'data-slot="row"', 'data-slot="row" onClick={() => undefined}'),
         "jsx-a11y",
     ),
     Canary(
@@ -569,11 +631,23 @@ SHARED_CANARIES = [
         "can be opened from the header",
     ),
     Canary("long title runs off the screen", "browser-tests", replace(ROW_LIST, " wrap-anywhere", ""), "text-overflow"),
+    Canary(
+        "list reloads at once after a removal, so Undo vanishes",
+        "frontend-tests",
+        replace(NOTES_FRONTEND / "hooks.ts", "refetchType: 'none'", "refetchType: 'active'"),
+        "a removed note leaves its row with Undo",
+    ),
     *DESIGN_SYSTEM_CANARIES,
 ]
 
 PYTHON_CANARIES = [
     Canary("backend type error", "backend-types", append(SERVICE, '\n\ndef broken() -> int:\n    return "text"\n'), "error"),
+    Canary(
+        "removed notes still listed",
+        "backend-tests",
+        replace(SERVICE, "select(Note).where(Note.removed_at.is_(None))", "select(Note)"),
+        "test_removed_notes_are_not_counted_in_the_pages",
+    ),
     Canary("backend lint violation", "backend-lint", append(SERVICE, "\n\ndef risky(items: list[int] = []) -> None:\n    eval('1')\n"), "B006"),
     Canary("Python comment", "no-comments-python", append(SERVICE, "\n# explains a workaround\n"), "Comment found"),
     Canary(
@@ -850,7 +924,7 @@ def command_hooks(args: argparse.Namespace) -> int:
     planted = (
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 text-gray-400"', "no-raw-colors"),
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 rounded-lg border"', "no-own-look"),
-        (ROW_LIST, 'className="max-w-prose px-4 py-(--row-space) wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
+        (ROW_LIST, 'className="max-w-prose px-4 py-(--row-space) tabular-nums wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
     )
     for relative, old, new, rule in planted:
         edited = project / relative
@@ -1181,6 +1255,10 @@ def command_gates(args: argparse.Namespace) -> int:
             replace("frontend/vite.config.ts", "src/**/*.test.{ts,tsx}", "src/lib/*.test.ts")(change)
             done = judged_by_main(project, change)
             results.append(expect(done.returncode != 0 and "vite.config.ts" in done.stdout, "diff check from main: running fewer tests through the settings needs a person", done.stdout + done.stderr))
+            must(["git", "reset", "-q", "--hard"], change)
+            replace(STYLES, "    --motion-quick: 100ms;\n", "    /* --motion-quick: 100ms; */\n")(change)
+            done = judged_by_main(project, change)
+            results.append(expect(done.returncode != 0 and "no longer sets --motion-quick" in done.stdout and "make accept rule=motion-checks-off" in done.stdout, "diff check from main: turning off the checks of motion by taking --motion-quick out of index.css fails", done.stdout + done.stderr))
         finally:
             must(["git", "worktree", "remove", "--force", str(change)], project)
     print(f"\n{sum(results)} of {len(results)} gate behaviours confirmed")
@@ -1354,6 +1432,10 @@ def command_remove(args: argparse.Namespace) -> int:
         noted = re.search(r"NOTE  the sample uses @/components/patterns/hint, .*: (.+)", done.stdout)
         results.append(expect(noted is not None and "features/refunds/" in noted[1] and (project / "frontend/src/features/refunds/index.ts").is_file(), "make feature names a part the sample needs that the project no longer has", done.stdout + done.stderr))
         reset(project)
+        replace(ROW_LIST, "RemovedRow(", "GoneRow(")(project)
+        done = run(["make", "feature", "name=refunds"], project)
+        results.append(expect("NOTE  @/components/patterns/row-list has no RemovedRow" in done.stdout, "make feature names a newer part that an older project does not have yet", done.stdout + done.stderr))
+        reset(project)
 
         must(["git", "checkout", "-q", "-B", "real-notes", base], project)
         replace(NOTES_BACKEND / "models.py", "    title: Mapped[str]", "    owner: Mapped[str]\n    title: Mapped[str]")(project)
@@ -1501,11 +1583,15 @@ def guide_runs_once(project: Path) -> list[bool]:
     done = guide_scan(project, "e2e/design.spec.ts")
     results.append(expect(done.returncode == 0 and "1 passed" in done.stdout, "the copy of the guide's test in an older project does not run twice, and the project's own tests in it do", done.stdout + done.stderr))
     reset(project)
-    must(["make", "component", "name=dialog dropdown-menu select"], project)
+    added = run(["make", "component", f"name=dialog dropdown-menu select {' '.join(FITTED)}"], project, timeout=600)
     guide = COMPONENTS / "design-guide.tsx"
-    prepend(guide, OVERLAY_IMPORTS)(project)
-    replace(guide, "      <Hints />\n    </div>", f"      <Hints />\n{OVERLAYS}    </div>")(project)
+    prepend(guide, OVERLAY_IMPORTS + FITTED_IMPORTS)(project)
+    replace(guide, "      <Hints />\n    </div>", f"      <Hints />\n{OVERLAYS}{FITTED_PARTS}    </div>")(project)
     replace(UI / "select.tsx", "text-sm whitespace-nowrap", "text-base md:text-sm whitespace-nowrap")(project)
+    fitted = [f"src/components/ui/{name}.tsx:" for name in ("dialog", "dropdown-menu", "select", *FITTED)]
+    said = added.stdout + added.stderr
+    design = run(["make", "check", "name=frontend-design"], project)
+    results.append(expect(added.returncode == 0 and all(line in said for line in fitted) and design.returncode == 0, "make component fits dialog, dropdown-menu, select, tooltip, tabs, switch, checkbox and accordion to the outline and the speeds, and says what it changed", said + design.stdout))
     done = guide_scan(project)
     pictures = project / "frontend/test-results/guide"
     opened = sorted((path.name, "dark" if "dark" in path.parent.name else "light") for path in pictures.glob("*/open-*.png"))
@@ -1588,6 +1674,8 @@ def command_design(args: argparse.Namespace) -> int:
     reset(project)
 
     must(["make", "component", "name=table"], project)
+    cells = (project / UI / "table.tsx").read_text()
+    results.append(expect("px-2 py-(--row-space) align-middle" in cells, "make component makes table cells follow the chosen row height", cells[-2500:]))
     create(NOTES_PAGE, TABLE_PAGE)(project)
     create("frontend/e2e/table.spec.ts", TABLE_SPEC)(project)
     done = guide_scan(project, "e2e/table.spec.ts")
@@ -1867,6 +1955,8 @@ def command_looks(args: argparse.Namespace) -> int:
     refused("a success colour that is hard to read is refused", [], "Pale, light: success on background is hard to read")
     offer(project, {"Pale": {**cobalt, "light": {**cobalt["light"], "warning": "oklch(0.55 0.1 65)"}}})
     refused("a warning colour that is hard to read only on its own tint is refused", [], "Pale, light: warning on its own tint on background, as in a badge is hard to read", absent="warning on background is hard")
+    offer(project, {"Pale": {**cobalt, "dark": {**cobalt["dark"], "ring": "oklch(0.3 0.01 262)"}}})
+    refused("a palette with a focus ring that is hard to see is refused", [], "Pale, dark: ring on popover is hard to see")
     main_only = {mode: {name: value for name, value in colours.items() if not FILLED_IN.match(name)} for mode, colours in cobalt.items()}
     offer(project, {"Dusk": {**main_only, "light": {**main_only["light"], "background": "oklch(0.8 0.01 262)"}}})
     refused("chart colours that would be hard to see are not filled in", [], "Dusk, light: chart-1, filled in from primary, on background is hard to see")
@@ -2125,6 +2215,46 @@ def command_screens(args: argparse.Namespace) -> int:
 OVERLAY_IMPORTS = """import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+"""
+FITTED = ("tooltip", "tabs", "switch", "checkbox", "accordion")
+FITTED_IMPORTS = """import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+"""
+FITTED_PARTS = """      <Section title="Fitted">
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="outline">Tip</Button>
+            </TooltipTrigger>
+            <TooltipContent>Shows a tip</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+        <Tabs defaultValue="one">
+          <TabsList>
+            <TabsTrigger value="one">One</TabsTrigger>
+            <TabsTrigger value="two">Two</TabsTrigger>
+          </TabsList>
+          <TabsContent value="one">First tab</TabsContent>
+          <TabsContent value="two">Second tab</TabsContent>
+        </Tabs>
+        <div className="flex items-center gap-2">
+          <Switch id="fitted-switch" />
+          <Label htmlFor="fitted-switch">Reminders</Label>
+        </div>
+        <div className="flex items-center gap-2">
+          <Checkbox id="fitted-check" />
+          <Label htmlFor="fitted-check">Paid</Label>
+        </div>
+        <Accordion type="single" collapsible>
+          <AccordionItem value="a">
+            <AccordionTrigger>Open a part</AccordionTrigger>
+            <AccordionContent>It opens.</AccordionContent>
+          </AccordionItem>
+        </Accordion>
+      </Section>
 """
 OVERLAYS = """      <Section title="Dialog">
         <Dialog>
@@ -2803,6 +2933,27 @@ def release(template: Path, version: str) -> None:
     must(["git", "tag", version], template)
 
 
+def older_look(source: Path) -> None:
+    styles = source / "index.css"
+    styles.write_text(re.sub(r"    --motion-quick: [^;]+;\n", "", styles.read_text()))
+    field = source / "components/ui/input.tsx"
+    field.write_text(field.read_text().replace("transition-colors", "transition-all duration-300"))
+
+
+def motion_after_update(project: Path) -> list[bool]:
+    design = ["node", "design-system.ts"]
+    older = run(design, project / "frontend")
+    styles = project / STYLES
+    kept = styles.read_text()
+    styles.write_text(kept.replace("    --motion-menu:", "    --motion-quick: 100ms;\n    --motion-menu:", 1))
+    newer = run(design, project / "frontend")
+    styles.write_text(kept)
+    return [
+        expect(older.returncode == 0, "an older look without --motion-quick passes the new checks of motion after the update", older.stdout + older.stderr),
+        expect(newer.returncode != 0 and "`transition-all` animates every property" in newer.stdout and "`duration-300` is a time written by hand" in newer.stdout, "once index.css has --motion-quick, the same components are checked", newer.stdout + newer.stderr),
+    ]
+
+
 def update_from_template(project: Path) -> subprocess.CompletedProcess[str]:
     done = run(["uvx", "copier", "update", "--defaults"], project)
     must(["git", "add", "-A"], project)
@@ -2819,6 +2970,7 @@ def command_update(args: argparse.Namespace) -> int:
         before_app_files_were_safe(template)
         source = template / "template" / "frontend" / "src"
         (source / "lib" / "leaving.ts").write_text("export const leaving = 1\n")
+        older_look(source)
         must(["git", "init", "-q", "-b", "main"], template)
         release(template, "v0.1.0")
 
@@ -2867,6 +3019,7 @@ def command_update(args: argparse.Namespace) -> int:
         results.append(expect("v0.2.0" in (project / ".copier-answers.yml").read_text(), "the recorded template version moves forward"))
         structure = run(script(project, "structure"), project)
         results.append(expect("merge conflict marker" not in structure.stdout, "no merge conflict markers after the update", structure.stdout))
+        results += motion_after_update(project)
         rejects = [str(p) for p in project.rglob("*.rej")]
         results.append(expect(not rejects, "no rejected hunks left behind", "\n".join(rejects)))
 

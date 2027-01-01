@@ -1,7 +1,12 @@
 import { getRouteApi } from '@tanstack/react-router'
 
 import { CircleAlert, RotateCw } from '@/components/icons'
-import { Row, RowList } from '@/components/patterns/row-list'
+import {
+  RemovedRow,
+  Row,
+  RowList,
+  RowListLoading,
+} from '@/components/patterns/row-list'
 import { RequestId } from '@/components/request-id'
 import { Button } from '@/components/ui/button'
 import {
@@ -11,27 +16,80 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty'
-import { Skeleton } from '@/components/ui/skeleton'
+import { FieldError } from '@/components/ui/field'
 
-import { useNotes } from '../hooks'
+import {
+  useChangeNote,
+  useJustAddedNote,
+  useNotes,
+  useRemovedNotes,
+} from '../hooks'
+import type { Note } from '../schema'
 import { NotePages } from './note-pages'
 import { NotesEmpty } from './notes-empty'
 
 const route = getRouteApi('/notes')
 
+type NoteRowProps = {
+  note: Note
+  fresh: boolean
+  removed: boolean
+}
+
+function NoteRow({ note, fresh, removed }: NoteRowProps) {
+  const change = useChangeNote()
+
+  return (
+    <Row
+      fresh={fresh}
+      actions={
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`Remove ${note.title}`}
+          busy={change.isPending}
+          busyLabel={`Removing ${note.title}`}
+          onClick={() => {
+            change.mutate({ id: note.id, removed: true })
+          }}
+        >
+          Remove
+        </Button>
+      }
+      removed={
+        removed && (
+          <RemovedRow
+            name={note.title}
+            busy={change.isPending}
+            problem={
+              change.isError ? 'Could not bring the note back.' : undefined
+            }
+            onUndo={() => {
+              change.mutate({ id: note.id, removed: false })
+            }}
+          />
+        )
+      }
+    >
+      {note.title}
+      {change.isError && !removed && (
+        <div className="flex flex-col gap-1 pt-1">
+          <FieldError>Could not remove the note.</FieldError>
+          <RequestId error={change.error} />
+        </div>
+      )}
+    </Row>
+  )
+}
+
 export function NoteList() {
   const search = route.useSearch()
   const notes = useNotes(search)
+  const justAdded = useJustAddedNote()
+  const removed = useRemovedNotes()
 
   if (notes.isPending) {
-    return (
-      <div className="flex flex-col gap-6 py-4">
-        <output className="sr-only">Loading notes…</output>
-        <Skeleton className="h-4 w-2/3" />
-        <Skeleton className="h-4 w-1/2" />
-        <Skeleton className="h-4 w-3/5" />
-      </div>
-    )
+    return <RowListLoading rows={5} label="Loading notes…" />
   }
   if (notes.isError) {
     return (
@@ -46,7 +104,8 @@ export function NoteList() {
         <EmptyContent>
           <Button
             variant="outline"
-            disabled={notes.isFetching}
+            busy={notes.isFetching}
+            busyLabel="Loading notes"
             onClick={() => {
               void notes.refetch()
             }}
@@ -65,7 +124,12 @@ export function NoteList() {
     <div className="flex flex-col gap-4" aria-busy={notes.isPlaceholderData}>
       <RowList>
         {notes.data.items.map((note) => (
-          <Row key={note.id}>{note.title}</Row>
+          <NoteRow
+            key={note.id}
+            note={note}
+            fresh={note.id === justAdded}
+            removed={removed.has(note.id)}
+          />
         ))}
       </RowList>
       <NotePages page={search.page} pages={notes.data.pages} />

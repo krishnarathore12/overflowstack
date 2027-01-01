@@ -17,9 +17,16 @@ import {
 } from '@/components/icons'
 import { AppHeader, AppHeaderLink } from '@/components/patterns/app-header'
 import { Hint } from '@/components/patterns/hint'
+import { OpenLink } from '@/components/patterns/open-link'
 import { PageHeader } from '@/components/patterns/page-header'
-import { Row, RowList } from '@/components/patterns/row-list'
+import {
+  RemovedRow,
+  Row,
+  RowList,
+  RowListLoading,
+} from '@/components/patterns/row-list'
 import { ScrollBox } from '@/components/patterns/scroll-box'
+import { Stat } from '@/components/patterns/stat'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -135,6 +142,16 @@ const spaces = [
   { step: '10', bar: 'h-3 w-10 bg-primary' },
 ]
 
+const textStyles = [
+  { use: 'Page, section and part titles', parts: ['h1', 'h2', 'h3'] },
+  { use: 'Sentences and rows', parts: ['p', 'Row'] },
+  { use: 'Names of fields', parts: ['FieldLabel'] },
+  { use: 'Small grey text', parts: ['Hint'] },
+  { use: 'A total, with its name', parts: ['Stat'] },
+]
+
+const tried = ['Pay the rent', 'Book a table for Friday']
+
 const buttonVariants = [
   { variant: 'default', name: 'Default' },
   { variant: 'secondary', name: 'Secondary' },
@@ -243,6 +260,20 @@ function Type() {
       <p>
         Code such as <code>make verify</code> uses the monospace font.
       </p>
+      <Example label="Which to use">
+        <dl className="grid max-w-prose grid-cols-[auto_1fr] gap-x-6 gap-y-2">
+          {textStyles.map(({ use, parts }) => (
+            <div key={use} className="contents">
+              <dt>{use}</dt>
+              <dd className="flex flex-wrap gap-2">
+                {parts.map((part) => (
+                  <code key={part}>{part}</code>
+                ))}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Example>
     </Section>
   )
 }
@@ -285,52 +316,84 @@ function Depth() {
   )
 }
 
-function MotionAndRows() {
+const speeds = [
+  {
+    name: 'Menu, 150 ms: menus, tooltips and fades. They stay when less motion is asked for.',
+    label: 'Fade a menu in and out',
+    text: 'A menu fades in and out, and never moves.',
+    shape:
+      'rounded-lg bg-popover px-3 py-2 shadow-lg ring-1 ring-foreground/10 transition-[opacity,visibility] duration-(--motion-menu) ease-(--ease-enter) data-[state=closed]:invisible data-[state=closed]:opacity-0',
+  },
+  {
+    name: 'Panel: dialogs, side panels and a row that opens. 250 ms when calm, 400 ms when lively, and none when still or when less motion is asked for.',
+    label: 'Open and close a panel',
+    text: 'A panel opens as far as it must, and then it is still.',
+    shape:
+      'grid basis-full transition-[grid-template-rows,visibility] duration-(--motion-panel) ease-(--ease-move) data-[state=closed]:invisible data-[state=closed]:grid-rows-[0fr] data-[state=open]:grid-rows-[1fr]',
+  },
+]
+
+function Speed({ speed }: { speed: (typeof speeds)[number] }) {
+  const [shown, setShown] = useState(false)
+  return (
+    <Example label={speed.name}>
+      <Button
+        variant="outline"
+        aria-expanded={shown}
+        onClick={() => {
+          setShown(!shown)
+        }}
+      >
+        {speed.label}
+      </Button>
+      <div data-state={shown ? 'open' : 'closed'} className={speed.shape}>
+        <div className="overflow-hidden">
+          <p>{speed.text}</p>
+        </div>
+      </div>
+    </Example>
+  )
+}
+
+function Mover() {
   const [moved, setMoved] = useState(false)
   return (
-    <Section title="Motion and row height">
+    <Example label="What changes place, at the speed of a panel">
+      <Button
+        variant="outline"
+        aria-pressed={moved}
+        onClick={() => {
+          setMoved(!moved)
+        }}
+      >
+        Move it
+      </Button>
+      <div className="w-40">
+        <div
+          className={cn(
+            'h-10 w-20 rounded-lg bg-card shadow-sm ring-1 ring-foreground/10 transition-[translate] duration-(--motion-panel) ease-(--ease-move)',
+            moved && 'translate-x-20',
+          )}
+        />
+      </div>
+    </Example>
+  )
+}
+
+function Motion() {
+  return (
+    <Section title="Motion">
       <Hint>
-        Both are chosen with make looks. When a computer asks for less motion,
-        nothing moves or grows.
+        Motion shows what changed. It is short, never decoration, and never for
+        what the keyboard starts.
       </Hint>
-      <Example label="Press and hold: the button moves down, shrinks a little, or stays">
+      <Example label="Quick, 100 ms: hover and press, and anything that leaves. Hold it: it sinks, shrinks a little, or stays.">
         <Button variant="outline">Press and hold</Button>
       </Example>
-      <Example label="A panel that moves, as a side panel or a row that opens does">
-        <Button
-          variant="outline"
-          aria-pressed={moved}
-          onClick={() => {
-            setMoved(!moved)
-          }}
-        >
-          Move it
-        </Button>
-        <div className="w-40">
-          <div
-            className={cn(
-              'h-10 w-20 rounded-lg bg-card shadow-sm ring-1 ring-foreground/10 transition-transform duration-(--motion-panel) ease-(--ease-move)',
-              moved && 'translate-x-20',
-            )}
-          />
-        </div>
-      </Example>
-      <Example label="Rows, with a small button that keeps its height">
-        <div className="w-full max-w-prose">
-          <RowList>
-            <Row>
-              <div className="flex items-center justify-between gap-3">
-                Pay the electricity bill
-                <Button variant="outline" size="xs">
-                  <Pencil data-icon="inline-start" />
-                  Edit
-                </Button>
-              </div>
-            </Row>
-            <Row>Book a table for Friday</Row>
-          </RowList>
-        </div>
-      </Example>
+      {speeds.map((speed) => (
+        <Speed key={speed.name} speed={speed} />
+      ))}
+      <Mover />
     </Section>
   )
 }
@@ -400,6 +463,24 @@ function Buttons() {
         <Button variant="destructive">
           <Trash2 data-icon="inline-start" />
           Delete
+        </Button>
+      </Example>
+      <Example label="Busy, while it saves: it keeps its width and the focus">
+        <Button busy>
+          <Plus data-icon="inline-start" />
+          Add note
+        </Button>
+        <Button variant="outline" busy>
+          Save
+        </Button>
+      </Example>
+      <Example label="Done, until something changes">
+        <Button variant="outline" done>
+          <Download data-icon="inline-start" />
+          Export
+        </Button>
+        <Button variant="secondary" done>
+          Save
         </Button>
       </Example>
       <Example label="Icon only, with a name for screen readers">
@@ -688,6 +769,71 @@ function AppHeaders() {
   )
 }
 
+function TryRows() {
+  const [rows, setRows] = useState(() =>
+    tried.map((title, index) => ({ id: index, title, removed: false })),
+  )
+  const [added, setAdded] = useState<number>()
+  const mark = (id: number, removed: boolean) => {
+    setRows((now) =>
+      now.map((row) => (row.id === id ? { ...row, removed } : row)),
+    )
+  }
+  return (
+    <Example label="Try it: a new row opens with a tint that fades, and a removed one keeps its place with Undo">
+      <div className="flex w-full flex-col gap-3">
+        <div>
+          <Button
+            variant="outline"
+            onClick={() => {
+              const id = rows.length
+              setRows((now) => [
+                { id, title: `Row ${id + 1}`, removed: false },
+                ...now,
+              ])
+              setAdded(id)
+            }}
+          >
+            <Plus data-icon="inline-start" />
+            Add a row
+          </Button>
+        </div>
+        <RowList>
+          {rows.map(({ id, title, removed }) => (
+            <Row
+              key={id}
+              fresh={id === added}
+              actions={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    mark(id, true)
+                  }}
+                >
+                  Remove
+                </Button>
+              }
+              removed={
+                removed && (
+                  <RemovedRow
+                    name={title}
+                    onUndo={() => {
+                      mark(id, false)
+                    }}
+                  />
+                )
+              }
+            >
+              {title}
+            </Row>
+          ))}
+        </RowList>
+      </div>
+    </Example>
+  )
+}
+
 function RowLists() {
   return (
     <Section title="Row list">
@@ -696,11 +842,126 @@ function RowLists() {
         <Row>Call the plumber about the kitchen sink</Row>
         <Row>{'a'.repeat(120)}</Row>
       </RowList>
+      <TryRows />
+      <Example label="Removed, with a long name, and when Undo failed">
+        <div className="w-full">
+          <RowList>
+            <Row
+              removed={
+                <RemovedRow name={'a'.repeat(120)} onUndo={() => undefined} />
+              }
+            >
+              {'a'.repeat(120)}
+            </Row>
+            <Row
+              removed={
+                <RemovedRow
+                  name="Buy milk"
+                  problem="Could not bring it back."
+                  onUndo={() => undefined}
+                />
+              }
+            >
+              Buy milk
+            </Row>
+          </RowList>
+        </div>
+      </Example>
+      <Example label="Numbers line up">
+        <div className="w-full">
+          <RowList>
+            <Row>1,111.10</Row>
+            <Row>8,808.00</Row>
+          </RowList>
+        </div>
+      </Example>
+      <Example label="Loading, the same shape as the list. It shows after a second">
+        <div className="w-full">
+          <RowListLoading rows={3} label="Loading rows…" />
+        </div>
+      </Example>
       <InCard>
         <RowList>
           <Row>Buy milk</Row>
           <Row>{'a'.repeat(120)}</Row>
+          <Row
+            removed={<RemovedRow name="Buy milk" onUndo={() => undefined} />}
+          >
+            Buy milk
+          </Row>
         </RowList>
+      </InCard>
+    </Section>
+  )
+}
+
+function OpenLinks() {
+  return (
+    <Section title="Open link">
+      <Hint>
+        The title of a row or a card that opens something. The whole row or card
+        can be clicked, and its other buttons still work by themselves.
+      </Hint>
+      <RowList>
+        <Row
+          actions={
+            <Button variant="ghost" size="sm" onClick={() => undefined}>
+              Remove
+            </Button>
+          }
+        >
+          <OpenLink to="/design" hash="opened-row">
+            Invoice 1041
+          </OpenLink>
+        </Row>
+        <Row>
+          <OpenLink to="/design" hash="opened-long-row">
+            {'a'.repeat(120)}
+          </OpenLink>
+        </Row>
+      </RowList>
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <OpenLink to="/design" hash="opened-card">
+              Monthly plan
+            </OpenLink>
+          </CardTitle>
+          <CardDescription>Billed on the first of each month.</CardDescription>
+          <CardAction>
+            <Button variant="outline" size="sm" onClick={() => undefined}>
+              <Pencil data-icon="inline-start" />
+              Change
+            </Button>
+          </CardAction>
+        </CardHeader>
+      </Card>
+      <InCard>
+        <RowList>
+          <Row>
+            <OpenLink to="/design" hash="opened-row-in-a-card">
+              Invoice 1042
+            </OpenLink>
+          </Row>
+        </RowList>
+      </InCard>
+    </Section>
+  )
+}
+
+function Stats() {
+  return (
+    <Section title="Stat">
+      <div className="flex flex-wrap gap-x-10 gap-y-4">
+        <Stat label="Paid this month">$12,400</Stat>
+        <Stat label="Overdue">$1,111</Stat>
+        <Stat label="Open invoices">18</Stat>
+      </div>
+      <InCard>
+        <div className="flex flex-wrap gap-x-10 gap-y-4">
+          <Stat label="Paid this month">$12,400</Stat>
+          <Stat label="Overdue">$1,111</Stat>
+        </div>
       </InCard>
     </Section>
   )
@@ -805,7 +1066,7 @@ export function DesignGuide() {
       <Type />
       <SpacingAndRadius />
       <Depth />
-      <MotionAndRows />
+      <Motion />
       <Controls />
       <Buttons />
       <Inputs />
@@ -820,6 +1081,8 @@ export function DesignGuide() {
       <AppHeaders />
       <PageHeaders />
       <RowLists />
+      <OpenLinks />
+      <Stats />
       <ScrollBoxes />
       <Hints />
     </div>

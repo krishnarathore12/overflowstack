@@ -1,14 +1,16 @@
 from typing import Annotated
 
-from fastapi import Query
+from fastapi import Path, Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.features.notes.models import TITLE_MAX_LENGTH
 
 NOT_BLANK_AND_NO_NUL = r"^[^\x00]*[^\s\x00][^\x00]*$"
 NO_NUL = r"^[^\x00]*$"
+LARGEST_ID = 2_147_483_647
 
 TitleFilter = Annotated[str, Query(max_length=TITLE_MAX_LENGTH, pattern=NO_NUL)]
+NoteId = Annotated[int, Path(ge=1, le=LARGEST_ID)]
 
 
 class NoteCreate(BaseModel):
