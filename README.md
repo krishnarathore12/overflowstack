@@ -238,11 +238,11 @@ Results on 2 January 2027, for this version, on an Apple-silicon Mac. The marked
 | Screens and their approval (`screens`) | 17 of 17 behaviours: a page on made-up data passes the quick checks, fails `make verify`, and can be approved without a database; a finished page is approved from its browser test; the next change is named and shown beside the approved pictures; and every check passes after the switch to the real API, with the page still as it was approved |
 | Deleting notes (`remove`) | 15 of 15 behaviours: every check passes without notes, `make feature` then makes a feature that passes every check, and notes that became a real feature, or a migration that drops more than its table, are still refused |
 | Drawing screens (`canvas`) | 9 of 9 behaviours: classes the app has never used show up in a drawing, a class without a style is named, an open dialog, menu and select are saved as HTML, and running it again changes no drawing |
-| A frozen browser (`freezes`) | 11 of 11 behaviours: a page that locks up once passes the second time and `make verify` says so; one that locks up every time, a design problem, and a freeze beside a real failure all fail. The freezes were planted |
+| A frozen browser (`freezes`) *** | 11 of 11 behaviours: a page that locks up once passes the second time and `make verify` says so; one that locks up every time, a design problem, and a freeze beside a real failure all fail. The freezes were planted |
 | Old problems (`baseline`) | 28 of 28 behaviours: the problems a project already has are allowed, a new one fails, and the counts only go down |
 | Refactoring (`refactor`) | 23 of 23 behaviours: on a `refactor/` branch, a change to a recorded test, an answer of the API, a picture from before or the database is refused |
 | `copier update` between made-up versions (`update`) | 26 of 26 behaviours: no conflict markers, the app's own files are left alone, the sample that `make feature` copies and the test of the design guide are improved, and a Rust project is refused and left as it is. A Python project made before Rust was removed also updates without a conflict |
-| Two projects side by side | 7 of 7 isolation behaviours |
+| Two projects side by side *** | 7 of 7 isolation behaviours |
 | Two projects, each with its own Docker Postgres * | both pass all 21 checks at the same time, and a note saved in one does not appear in the other |
 | `make setup` then `make doctor` * | works, and is safe to run again |
 | `git commit` and `git push` hooks ** | a bad commit is refused; a good push runs every check |
