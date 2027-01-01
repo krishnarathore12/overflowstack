@@ -15,7 +15,7 @@ export function Row({ children }: { children: React.ReactNode }) {
   return (
     <li data-slot="row" className="group/row">
       <Separator className="group-first/row:hidden" />
-      <div className="max-w-prose px-4 py-3 wrap-anywhere in-data-[slot=card]:px-0">
+      <div className="max-w-prose px-4 py-(--row-space) wrap-anywhere in-data-[slot=card]:px-0">
         {children}
       </div>
     </li>
