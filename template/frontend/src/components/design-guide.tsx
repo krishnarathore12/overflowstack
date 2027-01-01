@@ -143,7 +143,7 @@ const textStyles = [
   { use: 'A total, with its name', parts: ['Stat'] },
 ]
 
-const tried = ['Buy milk', 'Call the plumber about the kitchen sink']
+const tried = ['Pay the rent', 'Book a table for Friday']
 
 const buttonVariants = [
   { variant: 'default', name: 'Default' },
