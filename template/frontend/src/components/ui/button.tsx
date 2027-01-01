@@ -50,20 +50,39 @@ function isIcon(child: React.ReactNode): boolean {
   )
 }
 
+const LATE = "delay-300 duration-(--motion-quick) fill-mode-both"
+
 function marked(children: React.ReactNode, busy: boolean) {
-  const Mark = busy ? LoaderCircle : Check
-  const spin = busy ? "animate-spin" : undefined
+  const gone = busy ? cn("animate-out fade-out", LATE) : "opacity-0"
+  const mark = (
+    <span
+      className={cn(
+        "absolute inset-0 flex items-center justify-center",
+        busy && "animate-in fade-in",
+        busy && LATE
+      )}
+    >
+      {busy ? <LoaderCircle className="animate-spin" /> : <Check />}
+    </span>
+  )
   if (React.Children.toArray(children).some(isIcon)) {
     return React.Children.map(children, (child) =>
-      isIcon(child) ? <Mark data-icon="inline-start" className={spin} /> : child
+      isIcon(child) ? (
+        <span data-icon="inline-start" className="relative inline-flex">
+          <span className={cn("inline-flex", gone)}>{child}</span>
+          {mark}
+        </span>
+      ) : (
+        child
+      )
     )
   }
   return (
     <>
-      <span className="invisible contents">{children}</span>
-      <span className="absolute inset-0 flex items-center justify-center">
-        <Mark className={spin} />
+      <span className={cn("inline-flex items-center gap-[inherit]", gone)}>
+        {children}
       </span>
+      {mark}
     </>
   )
 }
