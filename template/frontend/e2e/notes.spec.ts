@@ -92,6 +92,7 @@ test('a removed note with a long title fits in its row', async ({ page }) => {
   await page.goto('/notes')
   await page.getByRole('button', { name: `Remove ${longTitle}` }).click()
   await expect(page.getByRole('button', { name: 'Undo' })).toBeFocused()
+  await page.mouse.move(0, 0)
   await expectCleanAtBothWidths(page)
 })
 

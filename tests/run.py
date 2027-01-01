@@ -2002,6 +2002,47 @@ def tells_pictures_apart(project: Path) -> bool:
     return expect(done.stdout == "[true,false,false,false]", "a faint flicker in one spot is the same picture; a clear spot, a faint change of the whole page and another size are not", done.stdout + done.stderr)
 
 
+def pixels(path: Path) -> tuple[int, int, int, list[bytearray]]:
+    data, at, header = b"", 8, b""
+    file = path.read_bytes()
+    while at < len(file):
+        size, kind = int.from_bytes(file[at : at + 4], "big"), file[at + 4 : at + 8]
+        body = file[at + 8 : at + 8 + size]
+        header, data = (body, data) if kind == b"IHDR" else (header, data + body if kind == b"IDAT" else data)
+        at += size + 12
+    width, height, step = int.from_bytes(header[:4], "big"), int.from_bytes(header[4:8], "big"), 4 if header[9] == 6 else 3
+    raw, rows, up = zlib.decompress(data), [], bytearray(width * step)
+    for y in range(height):
+        start = y * (width * step + 1)
+        method, row = raw[start], bytearray(raw[start + 1 : start + 1 + width * step])
+        for x in range(len(row)):
+            left, corner = (row[x - step], up[x - step]) if x >= step else (0, 0)
+            guess = left + up[x] - corner
+            nearest = min((left, up[x], corner), key=lambda value: abs(guess - value))
+            row[x] = (row[x] + (0, left, up[x], (left + up[x]) // 2, nearest)[method]) % 256
+        rows.append(row)
+        up = row
+    return width, height, step, rows
+
+
+def what_differs(project: Path, feature: str) -> str:
+    said = ["", "Pictures that are not the same:"]
+    for old in sorted((project / f"design/{feature}/approved").glob("*.png")):
+        test, _, name = old.name.rpartition("--")
+        new = project / "frontend/test-results/pages" / f"{test}-chromium" / name
+        if not new.is_file() or new.read_bytes() == old.read_bytes():
+            said += [] if new.is_file() else [f"{old.name}: not taken"]
+            continue
+        (*size, step, first), (*other, _, second) = pixels(old), pixels(new)
+        if size != other:
+            said.append(f"{old.name}: {size} and {other}")
+            continue
+        places = [(x // step, y, abs(one - two)) for y, (a, b) in enumerate(zip(first, second, strict=True)) if a != b for x, (one, two) in enumerate(zip(a, b, strict=True)) if one != two]
+        across, down = [place[0] for place in places], [place[1] for place in places]
+        said.append(f"{old.name}: {len(places)} values, by {max(place[2] for place in places)} at most, from {min(across)},{min(down)} to {max(across)},{max(down)}")
+    return "\n".join(said)
+
+
 def finished_page(project: Path) -> list[bool]:
     kept, drafts = project / "design/notes/approved", project / "frontend/test-results/screens/notes"
     done = run(["make", "screen-approved", "name=nothing"], project)
@@ -2013,7 +2054,7 @@ def finished_page(project: Path) -> list[bool]:
     widths = {re.sub(r".*-(\d+)\.png", r"\1", name) for name in approved}
     results.append(expect(done.returncode == 0 and len(states) == 5 and widths == {"1280", "390"} and len(approved) == 10 and not (project / "design/notes/data-desktop.png").exists(), "a finished page is approved from its browser test, without made-up data, in each state on a desktop and a phone", done.stdout + done.stderr + str(sorted(approved))))
     done = run(["make", "check", "name=browser-tests"], project)
-    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout and "not compared" not in done.stdout, "a page that did not change since then is not named", done.stdout))
+    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout and "not compared" not in done.stdout, "a page that did not change since then is not named", done.stdout + what_differs(project, "notes")))
     replace(PAGE_HEADER, "<h1>", '<h1 className="text-primary underline">')(project)
     done = run(["make", "check", "name=browser-tests"], project)
     results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since you approved them: notes" in done.stdout, "make verify says which approved page changed, and does not fail", done.stdout))
@@ -2088,7 +2129,7 @@ def command_screens(args: argparse.Namespace) -> int:
     tests.write_text(copied)
     must(["make", "migration", "m=add invoices"], project)
     done = run(["make", "verify"], project)
-    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout, "every check passes once the screen uses the real API, and it still looks as it was approved", done.stdout[-5000:] + done.stderr))
+    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout, "every check passes once the screen uses the real API, and it still looks as it was approved", done.stdout[-5000:] + done.stderr + what_differs(project, "invoices")))
     reset(project)
     shutil.rmtree(project / "design/invoices.design", ignore_errors=True)
     print(f"\n{sum(results)} of {len(results)} screen-first behaviours confirmed")
