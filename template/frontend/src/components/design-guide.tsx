@@ -320,14 +320,14 @@ function MotionAndRows() {
           <RowList>
             <Row>
               <div className="flex items-center justify-between gap-3">
-                Buy milk
+                Pay the electricity bill
                 <Button variant="outline" size="xs">
                   <Pencil data-icon="inline-start" />
                   Edit
                 </Button>
               </div>
             </Row>
-            <Row>Call the plumber about the kitchen sink</Row>
+            <Row>Book a table for Friday</Row>
           </RowList>
         </div>
       </Example>
