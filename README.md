@@ -265,7 +265,8 @@ Results on 30 December 2026, for this version, on an Apple-silicon Mac. The mark
 - Dark mode in the screens. The design guide is scanned in dark at both widths, but nothing in the sample screens turns dark mode on, so no scan covers them in dark.
 - The GitHub Actions workflows inside a generated project, including `diff-check`, and `scripts/github_ruleset.sh`. They have never run.
 - Changed-line coverage, the migration SQL report and the weekly reports. Written, not run.
-- Safari, Firefox and a real phone. The browser tests use Chromium, at the width of a desktop and of a phone.
+- Safari, Firefox and a real phone. The browser tests use Chromium, at the width of a desktop and of a phone. `ScrollBox` has no `tabindex`, because the lint rules refuse one on a region; Chromium and Firefox let Tab reach a box that scrolls by themselves, and Safari does not.
+- Lively and Still as a person sees them. The tests read the speeds and the press from the page, and check that less motion wins; nobody has judged the spring by eye yet.
 - Windows. The ast-grep call in `frontend/package.json` uses a path that will not work on Windows.
 
 ## Licence

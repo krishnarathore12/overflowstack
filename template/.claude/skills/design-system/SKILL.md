@@ -30,11 +30,7 @@ Four levels, each with one shade and one shadow. Use them for every new componen
 
 ## Motion and rows
 
-`make looks` offers three kinds of motion. **Calm** is where every project starts: things move and grow in 250 ms, and a pressed button sinks 1 px. **Lively** takes 400 ms with a small spring, and a pressed button shrinks to 97%. **Still** moves nothing: it gives everyone what the `@media (prefers-reduced-motion: reduce)` block in `index.css` gives those who ask for less motion, by adding `, all` to that line. A later pick takes it off again. Whatever is chosen, a computer that asks for less motion gets Still. Use `--motion-panel` and `--ease-move` for anything that changes place or size, so it follows the choice.
-
-Rows are **Normal**, 12 px above and below, or **Compact**, 6 px, through `--row-space`. `Row` uses it. A table from `make component name=table` does not yet: in `TableCell`, replace `p-2` with `px-2 py-(--row-space)`. Buttons and fields keep their height in compact rows, so they stay easy to press.
-
-A list that scrolls inside a card, a dialog or a side panel goes in `ScrollBox`, with a `label` and a height such as `max-h-96`. Its edges fade where there is more to scroll, and it can be reached with Tab. When a project waits for AI, add a `Thinking` pattern made from shadcn's `shimmer` class, which is already imported; it stops by itself for those who ask for less motion.
+`make looks` also offers motion. **Calm**, where every project starts, moves things in 250 ms and sinks a pressed button 1 px. **Lively** takes 400 ms with a small spring and shrinks a pressed button to 97%. **Still** adds `, all` to the `@media (prefers-reduced-motion: reduce)` line in `index.css`, so everyone gets what those who ask for less motion get; a later pick takes it off. Those who ask always get Still. Use `--motion-panel` and `--ease-move` for anything that changes place or size. Rows are **Normal**, 12 px above and below, or **Compact**, 6 px, through `--row-space`, which `Row` uses; after `make component name=table`, replace `p-2` in `TableCell` with `px-2 py-(--row-space)`. Buttons keep their height. Put a list that scrolls inside a card, a dialog or a side panel in `ScrollBox`, with a `label` and a height such as `max-h-96`: its edges fade where there is more. When a project waits for AI, add a `Thinking` pattern made from shadcn's `shimmer` class, which is already imported and stops for those who ask for less motion.
 
 ## Icons
 
