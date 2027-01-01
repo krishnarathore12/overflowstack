@@ -166,14 +166,14 @@ test('the button shows that it saves, and a second Enter saves nothing more', as
 })
 
 test('nothing jumps while the notes load slowly', async ({ page }) => {
-  const notes = Array.from({ length: 5 }, (_, index) => ({
+  const five = Array.from({ length: 5 }, (_, index) => ({
     id: index + 1,
     title: `Note ${index + 1}`,
     created_at: '2026-01-01T09:00:00Z',
   }))
   await page.route(notesApi, async (route) => {
     await new Promise((done) => setTimeout(done, 1_500))
-    await route.fulfill({ json: { items: notes, pages: 1 } })
+    await route.fulfill({ json: { items: five, pages: 1 } })
   })
   await page.goto('/notes')
   await expect(page.getByRole('heading', { name: 'Notes' })).toBeVisible()
