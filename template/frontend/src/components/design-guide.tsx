@@ -1011,7 +1011,7 @@ function PageHeaders() {
 
 const changes = Array.from(
   { length: 12 },
-  (_, index) => `Version ${12 - index}: the notes list is faster`,
+  (_, index) => `Version ${12 - index}: lists open faster`,
 )
 
 function ScrollBoxes() {
@@ -1029,7 +1029,7 @@ function ScrollBoxes() {
         ))}
       </ScrollBox>
       <InCard>
-        <ScrollBox label="Notes in a card" className="max-h-48">
+        <ScrollBox label="Changes in a card" className="max-h-48">
           <RowList>
             {changes.map((change) => (
               <Row key={change}>{change}</Row>
