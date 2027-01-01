@@ -185,29 +185,43 @@ function commentsBlanked(css: string): string {
   )
 }
 
-function depthAt(code: string, at: number): number {
-  const before = code.slice(0, at)
-  return before.split('{').length - before.split('}').length
+function insideMedia(code: string, at: number): boolean {
+  const open: string[] = []
+  let from = 0
+  for (let index = 0; index < at; index += 1) {
+    const letter = code[index]
+    if (letter === '{') {
+      open.push(code.slice(from, index).trim())
+    } else if (letter === '}') {
+      open.pop()
+    }
+    from = '{};'.includes(letter ?? '') ? index + 1 : from
+  }
+  return open.some((prelude) => prelude.startsWith('@media'))
 }
 
 function blocks(
   css: string,
   opener: RegExp,
-  top = false,
+  always = false,
 ): { start: number; end: number }[] {
   const code = commentsBlanked(css)
   return [...code.matchAll(opener)].flatMap((match) => {
     const start = match.index + match[0].length
     const end = code.indexOf('}', start)
-    return top && depthAt(code, start - 1) > 0
+    return always && insideMedia(code, start - 1)
       ? []
       : [{ start, end: end === -1 ? css.length : end }]
   })
 }
 
-function tokens(css: string, opener: RegExp, top = false): Map<string, string> {
+function tokens(
+  css: string,
+  opener: RegExp,
+  always = false,
+): Map<string, string> {
   const found = new Map<string, string>()
-  for (const { start, end } of blocks(css, opener, top)) {
+  for (const { start, end } of blocks(css, opener, always)) {
     const body = commentsBlanked(css).slice(start, end)
     for (const [, name, value] of body.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) {
       found.set(name ?? '', (value ?? '').trim())
@@ -221,11 +235,11 @@ function withToken(
   opener: RegExp,
   name: string,
   value: string,
-  top = false,
+  always = false,
 ): string {
   const declared = new RegExp(String.raw`(--${name}\s*:\s*)[^;]+;`)
   const code = commentsBlanked(css)
-  const places = blocks(css, opener, top)
+  const places = blocks(css, opener, always)
   for (const { start, end } of places) {
     const found = declared.exec(code.slice(start, end))
     if (found !== null) {
