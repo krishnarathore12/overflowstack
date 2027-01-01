@@ -439,7 +439,7 @@ SHARED_CANARIES = [
     Canary(
         "design detector silenced by an attribute",
         "ratchet",
-        replace(ROW_LIST, "<li ", '<li data-impeccable-ignore="side-tab" '),
+        replace(ROW_LIST, 'data-slot="row"', 'data-slot="row" data-impeccable-ignore="side-tab"'),
         "design detector suppression",
     ),
     Canary("test of the design guide removed", "ratchet", without_menus_in_the_guide_test, "fewer tests than on the base branch: frontend/guide-test.ts"),
@@ -531,7 +531,7 @@ SHARED_CANARIES = [
     Canary(
         "clickable element that is not a button",
         "frontend-lint",
-        replace(ROW_LIST, "<li ", "<li onClick={() => undefined} "),
+        replace(ROW_LIST, 'data-slot="row"', 'data-slot="row" onClick={() => undefined}'),
         "jsx-a11y",
     ),
     Canary(
@@ -569,11 +569,23 @@ SHARED_CANARIES = [
         "can be opened from the header",
     ),
     Canary("long title runs off the screen", "browser-tests", replace(ROW_LIST, " wrap-anywhere", ""), "text-overflow"),
+    Canary(
+        "list reloads at once after a removal, so Undo vanishes",
+        "frontend-tests",
+        replace(NOTES_FRONTEND / "hooks.ts", "refetchType: 'none'", "refetchType: 'active'"),
+        "a removed note leaves its row with Undo",
+    ),
     *DESIGN_SYSTEM_CANARIES,
 ]
 
 PYTHON_CANARIES = [
     Canary("backend type error", "backend-types", append(SERVICE, '\n\ndef broken() -> int:\n    return "text"\n'), "error"),
+    Canary(
+        "removed notes still listed",
+        "backend-tests",
+        replace(SERVICE, "select(Note).where(Note.removed_at.is_(None))", "select(Note)"),
+        "test_removed_notes_are_not_counted_in_the_pages",
+    ),
     Canary("backend lint violation", "backend-lint", append(SERVICE, "\n\ndef risky(items: list[int] = []) -> None:\n    eval('1')\n"), "B006"),
     Canary("Python comment", "no-comments-python", append(SERVICE, "\n# explains a workaround\n"), "Comment found"),
     Canary(
