@@ -84,7 +84,7 @@ test('the list looks right', async ({ page }) => {
   await expectCleanAtBothWidths(page)
 })
 
-test('a removed note with a long title looks right', async ({ page }) => {
+test('a removed note with a long title fits in its row', async ({ page }) => {
   await page.route(notesApi, (route) =>
     route.fulfill({ json: { items: notes, pages: 3 } }),
   )
