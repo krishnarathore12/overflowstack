@@ -2144,19 +2144,34 @@ def pixels(path: Path) -> tuple[int, int, int, list[bytearray]]:
     return width, height, step, rows
 
 
-def what_differs(project: Path, feature: str) -> str:
+def taken_since(project: Path, name: str) -> Path:
+    test, _, picture = name.rpartition("--")
+    return project / "frontend/test-results/pages" / f"{test}-chromium" / picture
+
+
+def keep_both(old: Path, new: Path) -> None:
+    if "RUNNER_TEMP" in os.environ:
+        folder = Path(os.environ["RUNNER_TEMP"]) / "pictures-that-differ"
+        folder.mkdir(exist_ok=True)
+        for side, path in (("old", old), ("new", new)):
+            shutil.copyfile(path, folder / f"{old.stem}-{side}.png")
+
+
+def what_differs(kept: Path, newer: Callable[[str], Path]) -> str:
     said = ["", "Pictures that are not the same:"]
-    for old in sorted((project / f"design/{feature}/approved").glob("*.png")):
-        test, _, name = old.name.rpartition("--")
-        new = project / "frontend/test-results/pages" / f"{test}-chromium" / name
+    for old in sorted(kept.glob("*.png")):
+        new = newer(old.name)
         if not new.is_file() or new.read_bytes() == old.read_bytes():
             said += [] if new.is_file() else [f"{old.name}: not taken"]
             continue
-        (*size, step, first), (*other, _, second) = pixels(old), pixels(new)
-        if size != other:
+        keep_both(old, new)
+        (*size, step, first), (*other, other_step, second) = pixels(old), pixels(new)
+        if (size, step) != (other, other_step):
             said.append(f"{old.name}: {size} and {other}")
             continue
         places = [(x // step, y, abs(one - two)) for y, (a, b) in enumerate(zip(first, second, strict=True)) if a != b for x, (one, two) in enumerate(zip(a, b, strict=True)) if one != two]
+        if not places:
+            continue
         across, down = [place[0] for place in places], [place[1] for place in places]
         said.append(f"{old.name}: {len(places)} values, by {max(place[2] for place in places)} at most, from {min(across)},{min(down)} to {max(across)},{max(down)}")
     return "\n".join(said)
@@ -2173,7 +2188,7 @@ def finished_page(project: Path) -> list[bool]:
     widths = {re.sub(r".*-(\d+)\.png", r"\1", name) for name in approved}
     results.append(expect(done.returncode == 0 and len(states) == 5 and widths == {"1280", "390"} and len(approved) == 10 and not (project / "design/notes/data-desktop.png").exists(), "a finished page is approved from its browser test, without made-up data, in each state on a desktop and a phone", done.stdout + done.stderr + str(sorted(approved))))
     done = run(["make", "check", "name=browser-tests"], project)
-    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout and "not compared" not in done.stdout, "a page that did not change since then is not named", done.stdout + what_differs(project, "notes")))
+    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout and "not compared" not in done.stdout, "a page that did not change since then is not named", done.stdout + what_differs(kept, lambda name: taken_since(project, name))))
     replace(PAGE_HEADER, "<h1>", '<h1 className="text-primary underline">')(project)
     done = run(["make", "check", "name=browser-tests"], project)
     results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since you approved them: notes" in done.stdout, "make verify says which approved page changed, and does not fail", done.stdout))
@@ -2248,7 +2263,7 @@ def command_screens(args: argparse.Namespace) -> int:
     tests.write_text(copied)
     must(["make", "migration", "m=add invoices"], project)
     done = run(["make", "verify"], project)
-    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout, "every check passes once the screen uses the real API, and it still looks as it was approved", done.stdout[-5000:] + done.stderr + what_differs(project, "invoices")))
+    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout, "every check passes once the screen uses the real API, and it still looks as it was approved", done.stdout[-5000:] + done.stderr + what_differs(kept, lambda name: taken_since(project, name))))
     reset(project)
     shutil.rmtree(project / "design/invoices.design", ignore_errors=True)
     print(f"\n{sum(results)} of {len(results)} screen-first behaviours confirmed")
@@ -2949,7 +2964,9 @@ def command_refactor(args: argparse.Namespace) -> int:
             record(done.returncode == 0 and len(names) > 1 and all(f'src="{side}/{name}"' in compared for name in names for side in ("before", "after")) and "<h2>The empty list looks right, 1280 pixels wide</h2>" in compared, "save=after puts every changed picture beside the one from before", done)
             reset(project)
             done = pictures("after")
-            record(done.returncode == 0 and "0 of " in done.stdout, "without a change in the page, no picture differs", done)
+            same = done.returncode == 0 and "0 of " in done.stdout
+            done.stderr += "" if same else what_differs(before, lambda name: before.parent / "after" / name)
+            record(same, "without a change in the page, no picture differs", done)
     finally:
         reset(project)
         must(["git", "switch", "-q", "main"], project)

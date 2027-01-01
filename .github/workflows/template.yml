@@ -57,3 +57,10 @@ jobs:
         run: uv run --no-project --python 3.13 python tests/run.py isolation
       - name: Updating a project leaves no conflicts
         run: uv run --no-project --python 3.13 python tests/run.py update
+      - name: Keep the pictures that differ
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: pictures-that-differ
+          path: ${{ runner.temp }}/pictures-that-differ
+          if-no-files-found: ignore
