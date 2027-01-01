@@ -1591,7 +1591,9 @@ def guide_runs_once(project: Path) -> list[bool]:
     fitted = [f"src/components/ui/{name}.tsx:" for name in ("dialog", "dropdown-menu", "select", *FITTED)]
     said = added.stdout + added.stderr
     design = run(["make", "check", "name=frontend-design"], project)
-    results.append(expect(added.returncode == 0 and all(line in said for line in fitted) and design.returncode == 0, "make component fits dialog, dropdown-menu, select, tooltip, tabs, switch, checkbox and accordion to the outline and the speeds, and says what it changed", said + design.stdout))
+    results.append(expect(added.returncode == 0 and all(line in said for line in fitted) and design.returncode == 0, "make component fits dialog, dropdown-menu, select, tooltip, tabs, switch, checkbox, accordion and progress to the outline and the speeds, and says what it changed", said + design.stdout))
+    bar = (project / UI / "progress.tsx").read_text()
+    results.append(expect("transition-[transform] duration-(--motion-panel) ease-(--ease-move)" in bar, "a progress bar glides to its new value, as what moves it is in its style and not in its classes", bar))
     done = guide_scan(project)
     pictures = project / "frontend/test-results/guide"
     opened = sorted((path.name, "dark" if "dark" in path.parent.name else "light") for path in pictures.glob("*/open-*.png"))
@@ -2257,14 +2259,16 @@ OVERLAY_IMPORTS = """import { Dialog, DialogContent, DialogTitle, DialogTrigger 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 """
-FITTED = ("tooltip", "tabs", "switch", "checkbox", "accordion")
+FITTED = ("tooltip", "tabs", "switch", "checkbox", "accordion", "progress")
 FITTED_IMPORTS = """import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Progress } from '@/components/ui/progress'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 """
 FITTED_PARTS = """      <Section title="Fitted">
+        <Progress aria-label="Done" value={60} />
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
