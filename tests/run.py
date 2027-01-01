@@ -2161,7 +2161,7 @@ def command_screens(args: argparse.Namespace) -> int:
 
     hooks = project / INVOICES / "hooks.ts"
     real = hooks.read_text()
-    faked = replace_once(real, "import { createInvoice, listInvoices, removeInvoice, restoreInvoice } from './api'\n", "import { createInvoice, removeInvoice, restoreInvoice } from './api'\nimport { listInvoices } from './sample'\n", hooks)
+    faked = replace_once(real, "import {\n  createInvoice,\n  listInvoices,\n  removeInvoice,\n  restoreInvoice,\n} from './api'\n", "import { createInvoice, removeInvoice, restoreInvoice } from './api'\nimport { listInvoices } from './sample'\n", hooks)
     hooks.write_text(replace_once(faked, "() => listInvoices(search)", "listInvoices", hooks))
     sample = project / INVOICES / "sample.ts"
     sample.write_text(INVOICE_SAMPLE)

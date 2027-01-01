@@ -6,6 +6,13 @@ import { test } from '../browser-test.ts'
 import { expectCleanDesign, expectNothingJumps } from '../design-scan.ts'
 
 const notesApi = /\/api\/notes(\?|$)/
+const oneNoteApi = /\/api\/notes\/\d+$/
+const longTitle = 'a'.repeat(200)
+const notes = ['Buy milk', longTitle].map((title, index) => ({
+  id: index + 1,
+  title,
+  created_at: '2026-01-01T09:00:00Z',
+}))
 
 async function expectCleanAtBothWidths(page: Page): Promise<void> {
   await expectCleanDesign(page)
@@ -69,11 +76,6 @@ test('a removed note can be brought back until the list loads again', async ({
 })
 
 test('the list looks right', async ({ page }) => {
-  const notes = ['Buy milk', 'a'.repeat(200)].map((title, index) => ({
-    id: index + 1,
-    title,
-    created_at: '2026-01-01T09:00:00Z',
-  }))
   await page.route(notesApi, (route) =>
     route.fulfill({ json: { items: notes, pages: 3 } }),
   )
@@ -83,18 +85,12 @@ test('the list looks right', async ({ page }) => {
 })
 
 test('a removed note with a long title looks right', async ({ page }) => {
-  const title = 'a'.repeat(200)
   await page.route(notesApi, (route) =>
-    route.fulfill({
-      json: {
-        items: [{ id: 1, title, created_at: '2026-01-01T09:00:00Z' }],
-        pages: 1,
-      },
-    }),
+    route.fulfill({ json: { items: notes, pages: 3 } }),
   )
-  await page.route('**/api/notes/1', (route) => route.fulfill({ status: 204 }))
+  await page.route(oneNoteApi, (route) => route.fulfill({ status: 204 }))
   await page.goto('/notes')
-  await page.getByRole('button', { name: `Remove ${title}` }).click()
+  await page.getByRole('button', { name: `Remove ${longTitle}` }).click()
   await expect(page.getByRole('button', { name: 'Undo' })).toBeFocused()
   await expectCleanAtBothWidths(page)
 })
