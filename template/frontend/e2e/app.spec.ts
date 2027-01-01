@@ -58,3 +58,34 @@ test('a page that fails to load looks right', async ({ page }) => {
   ).toBeVisible()
   await expectCleanDesign(page)
 })
+
+test('a row or card that opens something opens from anywhere on it, but not from its buttons', async ({
+  page,
+}) => {
+  await page.goto('/design')
+  const row = page
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: 'Invoice 1041' }) })
+  await row.getByRole('button', { name: 'Remove' }).click()
+  await expect(page).toHaveURL(/\/design$/)
+
+  const box = await row.boundingBox()
+  expect(box).not.toBeNull()
+  await page.mouse.click(
+    (box?.x ?? 0) + (box?.width ?? 0) - 120,
+    (box?.y ?? 0) + (box?.height ?? 0) / 2,
+  )
+  await expect(page).toHaveURL(/\/design#opened-row$/)
+
+  const card = page
+    .locator('[data-slot=card]')
+    .filter({ has: page.getByRole('link', { name: 'Monthly plan' }) })
+  await card.getByRole('button', { name: 'Change' }).click()
+  await expect(page).toHaveURL(/\/design#opened-row$/)
+  const corner = await card.boundingBox()
+  await page.mouse.click(
+    (corner?.x ?? 0) + (corner?.width ?? 0) - 8,
+    (corner?.y ?? 0) + (corner?.height ?? 0) - 8,
+  )
+  await expect(page).toHaveURL(/\/design#opened-card$/)
+})

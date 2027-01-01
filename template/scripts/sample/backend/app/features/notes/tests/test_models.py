@@ -28,3 +28,4 @@ def test_database_fills_created_at(session: Session) -> None:
     session.refresh(note)
 
     assert note.created_at.tzinfo is not None
+    assert note.removed_at is None

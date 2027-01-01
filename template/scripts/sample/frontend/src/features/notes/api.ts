@@ -17,3 +17,19 @@ export async function createNote(body: NoteCreate): Promise<Note> {
   }
   return data
 }
+
+export async function removeNote(id: number): Promise<void> {
+  await api.DELETE('/api/notes/{note_id}', {
+    params: { path: { note_id: id } },
+  })
+}
+
+export async function restoreNote(id: number): Promise<Note> {
+  const { data } = await api.POST('/api/notes/{note_id}/restore', {
+    params: { path: { note_id: id } },
+  })
+  if (data === undefined) {
+    throw new Error('The server did not bring the note back')
+  }
+  return data
+}

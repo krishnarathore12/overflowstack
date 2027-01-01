@@ -12,6 +12,7 @@ function Card({
       data-size={size}
       className={cn(
         "group/card flex max-w-prose flex-col gap-(--card-spacing) overflow-hidden rounded-xl bg-card py-(--card-spacing) text-card-foreground shadow-sm ring-1 ring-foreground/10 [--card-spacing:--spacing(4)] has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3)] data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:text-sm *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
+        "has-[[data-slot=card-title]_[data-slot=open-link]]:relative has-[[data-slot=card-title]_[data-slot=open-link]]:hover:bg-[color-mix(in_oklch,var(--card),var(--muted))] has-[[data-slot=card-title]_[data-slot=open-link]:focus-visible]:outline-2 has-[[data-slot=card-title]_[data-slot=open-link]:focus-visible]:outline-offset-2 has-[[data-slot=card-title]_[data-slot=open-link]]:[&_:is(a,button,input):not([data-slot=open-link])]:relative has-[[data-slot=card-title]_[data-slot=open-link]]:[&_:is(a,button,input):not([data-slot=open-link])]:z-1",
         className
       )}
       {...props}

@@ -364,7 +364,7 @@ DESIGN_SYSTEM_CANARIES = [
         "light: muted-foreground on card is hard to read",
     ),
     Canary("transition of everything", "frontend-design", replace(UI / "input.tsx", "transition-colors", "transition-all"), "`transition-all` animates every property"),
-    Canary("time written by hand", "frontend-design", replace(ROW_LIST, 'className="group/row"', 'className="group/row transition-colors duration-500"'), "`duration-500` is a time written by hand"),
+    Canary("time written by hand", "frontend-design", replace(ROW_LIST, "'group/row grid", "'group/row transition-colors duration-500 grid"), "`duration-500` is a time written by hand"),
     Canary("slide that less motion does not stop", "design-guide", planted_opener("PlantedSlide"), "moves or changes size when it opens, though less motion is asked for"),
     Canary("menu that pushes the page", "design-guide", planted_opener("PlantedMenu"), 'Something jumped while "Push the page" opened'),
     Canary("placeholder taller than the rows", "browser-tests", replace(ROW_LIST, "flex h-lh items-center", "flex h-10 items-center"), 'What comes below the list\\" jumped'),
@@ -501,7 +501,7 @@ SHARED_CANARIES = [
     Canary(
         "design detector silenced by an attribute",
         "ratchet",
-        replace(ROW_LIST, "<li ", '<li data-impeccable-ignore="side-tab" '),
+        replace(ROW_LIST, 'data-slot="row"', 'data-slot="row" data-impeccable-ignore="side-tab"'),
         "design detector suppression",
     ),
     Canary("test of the design guide removed", "ratchet", without_menus_in_the_guide_test, "fewer tests than on the base branch: frontend/guide-test.ts"),
@@ -593,7 +593,7 @@ SHARED_CANARIES = [
     Canary(
         "clickable element that is not a button",
         "frontend-lint",
-        replace(ROW_LIST, "<li ", "<li onClick={() => undefined} "),
+        replace(ROW_LIST, 'data-slot="row"', 'data-slot="row" onClick={() => undefined}'),
         "jsx-a11y",
     ),
     Canary(
@@ -631,11 +631,23 @@ SHARED_CANARIES = [
         "can be opened from the header",
     ),
     Canary("long title runs off the screen", "browser-tests", replace(ROW_LIST, " wrap-anywhere", ""), "text-overflow"),
+    Canary(
+        "list reloads at once after a removal, so Undo vanishes",
+        "frontend-tests",
+        replace(NOTES_FRONTEND / "hooks.ts", "refetchType: 'none'", "refetchType: 'active'"),
+        "a removed note leaves its row with Undo",
+    ),
     *DESIGN_SYSTEM_CANARIES,
 ]
 
 PYTHON_CANARIES = [
     Canary("backend type error", "backend-types", append(SERVICE, '\n\ndef broken() -> int:\n    return "text"\n'), "error"),
+    Canary(
+        "removed notes still listed",
+        "backend-tests",
+        replace(SERVICE, "select(Note).where(Note.removed_at.is_(None))", "select(Note)"),
+        "test_removed_notes_are_not_counted_in_the_pages",
+    ),
     Canary("backend lint violation", "backend-lint", append(SERVICE, "\n\ndef risky(items: list[int] = []) -> None:\n    eval('1')\n"), "B006"),
     Canary("Python comment", "no-comments-python", append(SERVICE, "\n# explains a workaround\n"), "Comment found"),
     Canary(
@@ -1420,6 +1432,10 @@ def command_remove(args: argparse.Namespace) -> int:
         noted = re.search(r"NOTE  the sample uses @/components/patterns/hint, .*: (.+)", done.stdout)
         results.append(expect(noted is not None and "features/refunds/" in noted[1] and (project / "frontend/src/features/refunds/index.ts").is_file(), "make feature names a part the sample needs that the project no longer has", done.stdout + done.stderr))
         reset(project)
+        replace(ROW_LIST, "RemovedRow(", "GoneRow(")(project)
+        done = run(["make", "feature", "name=refunds"], project)
+        results.append(expect("NOTE  @/components/patterns/row-list has no RemovedRow" in done.stdout, "make feature names a newer part that an older project does not have yet", done.stdout + done.stderr))
+        reset(project)
 
         must(["git", "checkout", "-q", "-B", "real-notes", base], project)
         replace(NOTES_BACKEND / "models.py", "    title: Mapped[str]", "    owner: Mapped[str]\n    title: Mapped[str]")(project)
@@ -1986,6 +2002,47 @@ def tells_pictures_apart(project: Path) -> bool:
     return expect(done.stdout == "[true,false,false,false]", "a faint flicker in one spot is the same picture; a clear spot, a faint change of the whole page and another size are not", done.stdout + done.stderr)
 
 
+def pixels(path: Path) -> tuple[int, int, int, list[bytearray]]:
+    data, at, header = b"", 8, b""
+    file = path.read_bytes()
+    while at < len(file):
+        size, kind = int.from_bytes(file[at : at + 4], "big"), file[at + 4 : at + 8]
+        body = file[at + 8 : at + 8 + size]
+        header, data = (body, data) if kind == b"IHDR" else (header, data + body if kind == b"IDAT" else data)
+        at += size + 12
+    width, height, step = int.from_bytes(header[:4], "big"), int.from_bytes(header[4:8], "big"), 4 if header[9] == 6 else 3
+    raw, rows, up = zlib.decompress(data), [], bytearray(width * step)
+    for y in range(height):
+        start = y * (width * step + 1)
+        method, row = raw[start], bytearray(raw[start + 1 : start + 1 + width * step])
+        for x in range(len(row)):
+            left, corner = (row[x - step], up[x - step]) if x >= step else (0, 0)
+            guess = left + up[x] - corner
+            nearest = min((left, up[x], corner), key=lambda value: abs(guess - value))
+            row[x] = (row[x] + (0, left, up[x], (left + up[x]) // 2, nearest)[method]) % 256
+        rows.append(row)
+        up = row
+    return width, height, step, rows
+
+
+def what_differs(project: Path, feature: str) -> str:
+    said = ["", "Pictures that are not the same:"]
+    for old in sorted((project / f"design/{feature}/approved").glob("*.png")):
+        test, _, name = old.name.rpartition("--")
+        new = project / "frontend/test-results/pages" / f"{test}-chromium" / name
+        if not new.is_file() or new.read_bytes() == old.read_bytes():
+            said += [] if new.is_file() else [f"{old.name}: not taken"]
+            continue
+        (*size, step, first), (*other, _, second) = pixels(old), pixels(new)
+        if size != other:
+            said.append(f"{old.name}: {size} and {other}")
+            continue
+        places = [(x // step, y, abs(one - two)) for y, (a, b) in enumerate(zip(first, second, strict=True)) if a != b for x, (one, two) in enumerate(zip(a, b, strict=True)) if one != two]
+        across, down = [place[0] for place in places], [place[1] for place in places]
+        said.append(f"{old.name}: {len(places)} values, by {max(place[2] for place in places)} at most, from {min(across)},{min(down)} to {max(across)},{max(down)}")
+    return "\n".join(said)
+
+
 def finished_page(project: Path) -> list[bool]:
     kept, drafts = project / "design/notes/approved", project / "frontend/test-results/screens/notes"
     done = run(["make", "screen-approved", "name=nothing"], project)
@@ -1995,16 +2052,16 @@ def finished_page(project: Path) -> list[bool]:
     approved = saved_pictures(kept)
     states = {name.partition("--")[0] for name in approved}
     widths = {re.sub(r".*-(\d+)\.png", r"\1", name) for name in approved}
-    results.append(expect(done.returncode == 0 and len(states) == 4 and widths == {"1280", "390"} and len(approved) == 8 and not (project / "design/notes/data-desktop.png").exists(), "a finished page is approved from its browser test, without made-up data, in each state on a desktop and a phone", done.stdout + done.stderr + str(sorted(approved))))
+    results.append(expect(done.returncode == 0 and len(states) == 5 and widths == {"1280", "390"} and len(approved) == 10 and not (project / "design/notes/data-desktop.png").exists(), "a finished page is approved from its browser test, without made-up data, in each state on a desktop and a phone", done.stdout + done.stderr + str(sorted(approved))))
     done = run(["make", "check", "name=browser-tests"], project)
-    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout and "not compared" not in done.stdout, "a page that did not change since then is not named", done.stdout))
+    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout and "not compared" not in done.stdout, "a page that did not change since then is not named", done.stdout + what_differs(project, "notes")))
     replace(PAGE_HEADER, "<h1>", '<h1 className="text-primary underline">')(project)
     done = run(["make", "check", "name=browser-tests"], project)
     results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since you approved them: notes" in done.stdout, "make verify says which approved page changed, and does not fail", done.stdout))
     done = run(["make", "screen", "name=notes"], project)
     page = (drafts / "compare.html").read_text() if (drafts / "compare.html").is_file() else ""
     both = all(f'src="{side}/{name}"' in page and (drafts / side / name).is_file() for name in approved for side in ("approved", "now"))
-    results.append(expect(done.returncode == 0 and "8 of 8 differ" in done.stdout and both and saved_pictures(kept) == approved, "make screen puts the new pictures beside the approved ones, and approves nothing", done.stdout + done.stderr))
+    results.append(expect(done.returncode == 0 and "10 of 10 differ" in done.stdout and both and saved_pictures(kept) == approved, "make screen puts the new pictures beside the approved ones, and approves nothing", done.stdout + done.stderr))
     (kept / "made-with.txt").write_text("another computer\n")
     done = run(["make", "check", "name=browser-tests"], project)
     results.append(expect(done.returncode == 0 and "so not compared: notes" in done.stdout and "Changed since" not in done.stdout, "pictures from another computer are not compared, and it says so", done.stdout))
@@ -2028,7 +2085,7 @@ def command_screens(args: argparse.Namespace) -> int:
 
     hooks = project / INVOICES / "hooks.ts"
     real = hooks.read_text()
-    faked = replace_once(real, "import { createInvoice, listInvoices } from './api'\n", "import { createInvoice } from './api'\nimport { listInvoices } from './sample'\n", hooks)
+    faked = replace_once(real, "import {\n  createInvoice,\n  listInvoices,\n  removeInvoice,\n  restoreInvoice,\n} from './api'\n", "import { createInvoice, removeInvoice, restoreInvoice } from './api'\nimport { listInvoices } from './sample'\n", hooks)
     hooks.write_text(replace_once(faked, "() => listInvoices(search)", "listInvoices", hooks))
     sample = project / INVOICES / "sample.ts"
     sample.write_text(INVOICE_SAMPLE)
@@ -2072,7 +2129,7 @@ def command_screens(args: argparse.Namespace) -> int:
     tests.write_text(copied)
     must(["make", "migration", "m=add invoices"], project)
     done = run(["make", "verify"], project)
-    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout, "every check passes once the screen uses the real API, and it still looks as it was approved", done.stdout[-5000:] + done.stderr))
+    results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout, "every check passes once the screen uses the real API, and it still looks as it was approved", done.stdout[-5000:] + done.stderr + what_differs(project, "invoices")))
     reset(project)
     shutil.rmtree(project / "design/invoices.design", ignore_errors=True)
     print(f"\n{sum(results)} of {len(results)} screen-first behaviours confirmed")

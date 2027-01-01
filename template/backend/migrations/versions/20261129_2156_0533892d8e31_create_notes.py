@@ -32,6 +32,7 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
+        sa.Column("removed_at", sa.DateTime(timezone=True), nullable=True),
         sa.CheckConstraint("title ~ '\\S'", name=op.f("ck_notes_title_not_blank")),
         sa.CheckConstraint("char_length(title) <= 200", name=op.f("ck_notes_title_max_length")),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_notes")),

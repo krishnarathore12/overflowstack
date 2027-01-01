@@ -5,7 +5,7 @@ description: Build a new feature end to end, from the request to a working scree
 
 # Build a feature
 
-`make feature` copies a small sample, notes, from `scripts/sample/`. The sample only lists and creates things with a title, so most of the work is making the copy describe the real thing.
+`make feature` copies a small sample, notes, from `scripts/sample/`. The sample lists, adds and removes things with a title, with Undo, so most of the work is making the copy describe the real thing.
 
 ## 1. Say what it is for
 
@@ -50,7 +50,7 @@ Leave the rest of the backend as it was copied until the user has approved the s
 
 ## 4. Make it real, in this order
 
-1. **Model.** Replace `title` with the real fields. Put each limit in the database too, as the sample does with `CheckConstraint`. Index the columns you filter or sort by, and foreign keys.
+1. **Model.** Replace `title` with the real fields, and keep `removed_at`. Put each limit in the database too, as the sample does with `CheckConstraint`. Index the columns you filter or sort by, and foreign keys.
 2. **Migration.** Run `make migration m="add <plural>"`, then read the file. A rename shows up as a drop and an add, which loses the data: rewrite it as a rename.
 3. **Schemas, service, router.** A route for one item answers 404 when it is missing, and declares that response. Lists go through `paginate` in `app/core/pages.py`.
 4. **API types.** Run `make api-types`.
@@ -59,8 +59,9 @@ Leave the rest of the backend as it was copied until the user has approved the s
 
 ## What the sample does not show
 
-- **Edit and delete.** Confirm a delete, or offer undo. After each change, cancel and then invalidate the query key the list uses, as `useCreateNote` does. Without the cancel, a list that is still loading keeps its old answer.
-- **A page for one item.** Add `frontend/src/routes/<plural>_.$id.tsx`, then run `make routes`. When the error is an `ApiError` with status 404, return `<NotFoundScreen />`.
+- **Edit.** After each change, cancel and then invalidate the query key the list uses, as `useCreateNote` does. Without the cancel, a list that is still loading keeps its old answer.
+- **Removing what cannot come back.** The sample offers Undo in the row, because the server can restore. Where it cannot, such as money sent or an account closed, drop Undo and ask first in a dialog. Removed rows stay in the database: for anything personal, ask the user how long they stay, since people may have the right to real deletion, and write the answer in the brief.
+- **A page for one item.** Add `frontend/src/routes/<plural>_.$id.tsx`, then run `make routes`. In the list, make the row's title an `OpenLink` to it. When the error is an `ApiError` with status 404, return `<NotFoundScreen />`.
 - **Links between features.** Backend features cannot import each other. Point at the other table by name, `ForeignKey("customers.id")`, and pass ids between services. If two features need the same code, move it to `app/core`.
 - **On the frontend**, import another feature only from `@/features/<name>`.
 - **A component you do not have.** Add it with `make component name=<component>`, never with `shadcn add` itself, then style it as the `design-system` skill says.

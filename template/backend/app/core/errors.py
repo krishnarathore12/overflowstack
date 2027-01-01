@@ -24,6 +24,13 @@ MALFORMED_BODY: dict[int | str, dict[str, Any]] = {
     },
 }
 
+NOT_FOUND: dict[int | str, dict[str, Any]] = {
+    status.HTTP_404_NOT_FOUND: {
+        "model": ErrorDetail,
+        "description": "There is nothing with this id.",
+    },
+}
+
 
 def allowed_methods(request: Request) -> list[str]:
     methods: set[str] = set()
