@@ -364,7 +364,7 @@ DESIGN_SYSTEM_CANARIES = [
         "light: muted-foreground on card is hard to read",
     ),
     Canary("transition of everything", "frontend-design", replace(UI / "input.tsx", "transition-colors", "transition-all"), "`transition-all` animates every property"),
-    Canary("time written by hand", "frontend-design", replace(ROW_LIST, 'className="group/row"', 'className="group/row transition-colors duration-500"'), "`duration-500` is a time written by hand"),
+    Canary("time written by hand", "frontend-design", replace(ROW_LIST, "'group/row grid", "'group/row transition-colors duration-500 grid"), "`duration-500` is a time written by hand"),
     Canary("slide that less motion does not stop", "design-guide", planted_opener("PlantedSlide"), "moves or changes size when it opens, though less motion is asked for"),
     Canary("menu that pushes the page", "design-guide", planted_opener("PlantedMenu"), 'Something jumped while "Push the page" opened'),
     Canary("placeholder taller than the rows", "browser-tests", replace(ROW_LIST, "flex h-lh items-center", "flex h-10 items-center"), 'What comes below the list\\" jumped'),
