@@ -61,6 +61,7 @@ const CHANGES: [RegExp, string[]][] = [
   [/^-?rotate-/, ['rotate']],
 ]
 const COLOURS = new Set(['color', 'background-color', 'border-color'])
+const MOVES_INLINE = /(?:^|[{,\s])(transform|translate|scale|width|height)\s*:/g
 const TOOLTIP_WAIT = /\bdelayDuration = 0\b/
 const TABLE_CELL = /"p-2 align-middle/
 const ROW_SPACE = /--row-space\s*:/
@@ -283,8 +284,16 @@ function variantsOf(name: string): { variants: string[]; utility: string } {
   return { variants, utility: name.slice(start) }
 }
 
-function namedTransition(classes: string[]): string {
-  const named = new Set<string>()
+function movesInline(source: string, at: number): string[] {
+  const tag = source.slice(source.lastIndexOf('<', at)).split(/(?<!=)>/, 1)[0]
+  const style = /\bstyle=\{\{([\s\S]*?)\}\}/.exec(tag ?? '')?.[1] ?? ''
+  return [...style.matchAll(MOVES_INLINE)].map(([, property]) =>
+    String(property),
+  )
+}
+
+function namedTransition(classes: string[], moves: string[]): string {
+  const named = new Set(moves)
   for (const name of classes) {
     const { variants, utility } = variantsOf(name)
     if (variants.length === 0 || variants.includes('focus-visible')) {
@@ -304,7 +313,11 @@ function namedTransition(classes: string[]): string {
     : `transition-[${[...named].join(',')}]`
 }
 
-function fitClasses(text: string, noted: (change: string) => void): string {
+function fitClasses(
+  text: string,
+  moves: string[],
+  noted: (change: string) => void,
+): string {
   const classes = text.split(' ')
   const focus = classes.filter((name) =>
     variantsOf(name).variants.some((variant) => variant.startsWith('focus')),
@@ -334,7 +347,7 @@ function fitClasses(text: string, noted: (change: string) => void): string {
     const { variants, utility } = variantsOf(name)
     const prefix = variants.map((variant) => `${variant}:`).join('')
     if (utility === 'transition-all') {
-      const named = namedTransition(fitted)
+      const named = namedTransition(fitted, moves)
       noted(`transition-all -> ${named}`)
       return `${prefix}${named}`
     }
@@ -349,9 +362,10 @@ function fitClasses(text: string, noted: (change: string) => void): string {
   const timed = fitted.some((name) =>
     variantsOf(name).utility.startsWith('duration-'),
   )
-  if (opens && !timed) {
+  const slides = moves.length > 0 && classes.includes('transition-all')
+  if ((opens || slides) && !timed) {
     fitted.push('duration-(--motion-panel)', 'ease-(--ease-move)')
-    noted('opening -> duration-(--motion-panel)')
+    noted(`${opens ? 'opening' : 'moving'} -> duration-(--motion-panel)`)
   }
   return fitted.join(' ')
 }
@@ -365,11 +379,13 @@ function fit(paths: string[]): Map<string, string[]> {
     const noted = (change: string) => {
       changes.set(change, (changes.get(change) ?? 0) + 1)
     }
-    let after = before.replaceAll(/"([^"\n]*)"/g, (whole, text: string) =>
-      /\s/.test(text) ||
-      /^(?:transition-all|duration-\d+|outline-none)$/.test(text)
-        ? `"${fitClasses(text, noted)}"`
-        : whole,
+    let after = before.replaceAll(
+      /"([^"\n]*)"/g,
+      (whole, text: string, at: number) =>
+        /\s/.test(text) ||
+        /^(?:transition-all|duration-\d+|outline-none)$/.test(text)
+          ? `"${fitClasses(text, movesInline(before, at), noted)}"`
+          : whole,
     )
     if (TOOLTIP_WAIT.test(after)) {
       after = after.replace(TOOLTIP_WAIT, 'delayDuration = 500')

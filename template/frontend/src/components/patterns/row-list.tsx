@@ -87,7 +87,7 @@ export function Row({ children, actions, fresh = false, removed }: RowProps) {
               {children}
             </div>
             {actions !== undefined && (
-              <div className="flex gap-2 pe-4 in-data-[slot=card]:pe-0">
+              <div className="flex items-center gap-2 pe-4 in-data-[slot=card]:pe-0">
                 {actions}
               </div>
             )}
