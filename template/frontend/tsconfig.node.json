@@ -29,6 +29,8 @@
     "guide-test.ts",
     "design-system.ts",
     "own-look.ts",
+    "motion-rules.ts",
+    "contrast.ts",
     "same-picture.ts",
     "add-component.ts",
     "looks.ts",
