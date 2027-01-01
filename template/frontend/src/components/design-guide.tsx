@@ -820,8 +820,8 @@ export function DesignGuide() {
       <AppHeaders />
       <PageHeaders />
       <RowLists />
-      <Hints />
       <ScrollBoxes />
+      <Hints />
     </div>
   )
 }
