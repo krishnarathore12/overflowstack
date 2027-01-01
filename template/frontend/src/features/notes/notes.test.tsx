@@ -12,8 +12,18 @@ function onePage(...items: (typeof OLDER)[]) {
   return { items, pages: items.length === 0 ? 0 : 1 }
 }
 
-function listedTitles(): (string | null)[] {
-  return screen.getAllByRole('listitem').map((item) => item.textContent)
+function listedTitles(): (string | undefined)[] {
+  return screen
+    .getAllByRole('listitem')
+    .map((item) => item.textContent?.replace(/Remove$/, ''))
+}
+
+function rowOf(title: string): HTMLElement {
+  const row = screen.getByText(title).closest('li')
+  if (row === null) {
+    throw new Error(`No row shows ${title}`)
+  }
+  return row
 }
 
 test('shows notes in the order the server returns them, newest first', async () => {
@@ -327,4 +337,113 @@ test('a new note is shown even when another page was open', async () => {
 
   expect(await screen.findByText('Newer note')).toBeVisible()
   expect(router.state.location.search).toEqual({})
+})
+
+test('marks only the note that was just added as new', async () => {
+  const user = userEvent.setup()
+  const fakeApi = installFakeApi()
+  const created = {
+    id: 3,
+    title: 'Buy milk',
+    created_at: '2026-01-03T09:00:00Z',
+  }
+  const stored = [NEWER]
+  fakeApi.on('GET', '/api/notes', () => Response.json(onePage(...stored)))
+  fakeApi.on('POST', '/api/notes', () => {
+    stored.unshift(created)
+    return Response.json(created, { status: 201 })
+  })
+
+  renderPage('/notes')
+  await screen.findByText('Newer note')
+  expect(rowOf('Newer note')).not.toHaveAttribute('data-fresh')
+  await user.type(screen.getByLabelText('Title'), 'Buy milk')
+  await user.click(screen.getByRole('button', { name: 'Add note' }))
+
+  await screen.findByText('Buy milk')
+  expect(rowOf('Buy milk')).toHaveAttribute('data-fresh')
+  expect(rowOf('Newer note')).not.toHaveAttribute('data-fresh')
+})
+
+test('a removed note leaves its row with Undo, which brings it back', async () => {
+  const user = userEvent.setup()
+  const fakeApi = installFakeApi()
+  fakeApi.on('GET', '/api/notes', () => Response.json(onePage(NEWER, OLDER)))
+  fakeApi.on(
+    'DELETE',
+    '/api/notes/2',
+    () => new Response(null, { status: 204 }),
+  )
+  fakeApi.on('POST', '/api/notes/2/restore', () => Response.json(NEWER))
+
+  renderPage('/notes')
+  await screen.findByText('Newer note')
+  await user.click(screen.getByRole('button', { name: 'Remove Newer note' }))
+
+  const undo = await screen.findByRole('button', { name: 'Undo' })
+  expect(undo).toHaveFocus()
+  expect(undo).toHaveAccessibleDescription('Newer note removed')
+  expect(screen.getAllByRole('listitem')).toHaveLength(2)
+  await user.click(undo)
+
+  const remove = await screen.findByRole('button', {
+    name: 'Remove Newer note',
+  })
+  expect(remove).toHaveFocus()
+  expect(
+    fakeApi.requests.map(({ method, path }) => `${method} ${path}`),
+  ).toEqual([
+    'GET /api/notes',
+    'DELETE /api/notes/2',
+    'POST /api/notes/2/restore',
+  ])
+})
+
+test('a note that could not be removed stays, with the reason', async () => {
+  const user = userEvent.setup()
+  const fakeApi = installFakeApi()
+  fakeApi.on('GET', '/api/notes', () => Response.json(onePage(NEWER)))
+  fakeApi.on('DELETE', '/api/notes/2', () =>
+    Response.json(
+      { detail: 'boom' },
+      { status: 500, headers: { 'X-Request-ID': 'abc123' } },
+    ),
+  )
+
+  renderPage('/notes')
+  await user.click(
+    await screen.findByRole('button', { name: 'Remove Newer note' }),
+  )
+
+  const row = rowOf('Newer note')
+  expect(
+    await within(row).findByText('Could not remove the note.'),
+  ).toBeVisible()
+  expect(within(row).getByText('abc123')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+})
+
+test('says so when a removed note could not be brought back', async () => {
+  const user = userEvent.setup()
+  const fakeApi = installFakeApi()
+  fakeApi.on('GET', '/api/notes', () => Response.json(onePage(NEWER)))
+  fakeApi.on(
+    'DELETE',
+    '/api/notes/2',
+    () => new Response(null, { status: 204 }),
+  )
+  fakeApi.on('POST', '/api/notes/2/restore', () =>
+    Response.json({ detail: 'boom' }, { status: 500 }),
+  )
+
+  renderPage('/notes')
+  await user.click(
+    await screen.findByRole('button', { name: 'Remove Newer note' }),
+  )
+  await user.click(await screen.findByRole('button', { name: 'Undo' }))
+
+  expect(
+    await screen.findByText('Could not bring the note back.'),
+  ).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible()
 })
