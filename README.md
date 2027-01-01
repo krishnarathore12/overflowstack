@@ -28,7 +28,7 @@ You need `git`, `make`, [`uv`](https://docs.astral.sh/uv/), Node 26 with `pnpm`,
 
 Copier uses the newest [release](https://github.com/krishnarathore12/overflowstack/releases). Add `--vcs-ref=HEAD` for changes that are not released yet.
 
-Later, `uvx copier update` pulls the checks of a newer release into the project. It leaves your app's own files alone, its look included, and `make template-news` lists what is new for them.
+Later, `uvx copier update` pulls the checks of a newer release into the project. It leaves your app's own files alone, its look included, and `make template-news` lists what is new for them. The checks of motion, the focus outline, the colours in use and busy buttons start only once `index.css` has `--motion-quick`, so an older look keeps passing until you take the new one. The diff check refuses a change that takes that line out.
 
 The backend is Python. An earlier version also offered Rust, with proofs in Lean. It was removed on 29 December 2026, and commit `2af2b73` is the last one that has it. Copier refuses to make or update a Rust project now.
 
@@ -52,7 +52,7 @@ The first baseline, or a higher one after a template update, needs the `ratchet-
 | Backend | Python 3.13, FastAPI, Pydantic 2, SQLAlchemy 2 (typed), psycopg 3, Alembic, structlog, uv |
 | Database | Postgres 17 |
 | Frontend checks | oxlint (type-aware, with accessibility rules), `tsc -b`, Prettier, Vitest, Testing Library, Playwright, knip, ast-grep |
-| Design checks | thirteen ast-grep rules, a short list of the layout classes a screen may use, a check of the design system itself, [impeccable](https://github.com/pbakaus/impeccable)'s detector on the source and on the rendered page, and a check that measures the rendered page for broken layout |
+| Design checks | thirteen ast-grep rules, a short list of the layout classes a screen may use, a check of the design system itself and of how its components move, [impeccable](https://github.com/pbakaus/impeccable)'s detector on the source and on the rendered page, and a check that measures the rendered page for broken layout |
 | Backend checks | Ruff, mypy strict, import-linter, pytest, pytest-alembic, Schemathesis, deptry |
 | Across both | generated API types (openapi-typescript), a route tree check, a layout check, a no-comments check, a diff check |
 
@@ -104,7 +104,7 @@ Each project builds its own design system from shadcn components before it build
 | Patterns | `frontend/src/components/patterns/` | What the product repeats, such as a page header |
 | Screens | `frontend/src/features/`, `frontend/src/routes/` | Arrangement only: flex, grid, gap, padding and width. No colour, font, border, radius or shadow |
 
-The design guide, at `/design` in the running app, shows every component and pattern in each state, and each pattern a second time inside a card, unless it is as wide as the page. Nothing links to it. A check fails when a component or pattern is missing from it. The guide has a check of its own, `design-guide`. It scans the whole guide at both widths, in light and dark, and opens each dialog, menu and select on a desktop in light and on a phone in dark. A menu that is wrong only on a phone in light, or only on a desktop in dark, is missed. The template owns this test, in `frontend/guide-test.ts`, so an update improves it.
+The design guide, at `/design` in the running app, shows every component and pattern in each state, and each pattern a second time inside a card, unless it is as wide as the page. Nothing links to it. A check fails when a component or pattern is missing from it. The guide has a check of its own, `design-guide`. It scans the whole guide at both widths, in light and dark, and opens each dialog, menu and select on a desktop in light and on a phone in dark. A menu that is wrong only on a phone in light, or only on a desktop in dark, is missed. Nothing on the page may jump while one opens, and on the phone, where less motion is asked for, nothing may move or change size. The check also measures the colours in use, text at 4.5 to 1 and chart colours and the focus ring at 3 to 1, and moves through the guide with the Tab key, in normal colours and in high contrast, to find an outline on every control. The template owns this test, in `frontend/guide-test.ts`, so an update improves it.
 
 Building it starts with a choice you make by looking, not by reading names of colours:
 
@@ -116,9 +116,10 @@ make looks pick="Cobalt, Mona Sans, Square"                 # or name a mix
 
 The first command puts a small bar at the bottom of the running app. It switches colours, font, corners, and light or dark on every page. It refuses a palette with text that is hard to read or a colour left out, and a font that lacks a character you need or whose numbers do not line up in a table. The bar saves what your page shows, so "I like the blue one" is enough: `pick=shown` keeps those colours, font and corners. With two tabs open, the one you used last counts. If the choices have changed since, it refuses. The second command writes your choice to `index.css`, installs that one font, and removes the bar. `make looks pick=none` keeps the look you had. The bar never reaches the finished build.
 
-- `make component name="select pagination"` adds components from shadcn. A new component often brings stock copies of ones you already tuned, such as `button`. The command puts yours back, lists what is new, and fails until the type check passes.
+- `make component name="select pagination"` adds components from shadcn. A new component often brings stock copies of ones you already tuned, such as `button`. The command puts yours back, lists what is new, and fails until the type check passes. It gives the new files our focus outline and speeds in place of shadcn's soft ring, `transition-all` and times, makes a tooltip wait 500 ms, and prints what it changed.
 - `make design-approved` records in `app.json` that you approved the design system. Until then, `make feature` refuses. `make design-approved stock=1` keeps the starting look on purpose. Claude Code asks you before running it, and the pull request summary lists the change.
 - A new project has `success` and `warning` colours beside `destructive`, readable as text and on their own tint, in light and dark. A palette needs 20 colours for each; the 13 for sidebars and charts are filled in from them. Pages are 1024 px wide, enough for a table, and paragraphs, list rows, form fields and cards stop at a readable width.
+- Motion has three speeds and two curves in `index.css`: 100 ms for hover and press, 150 ms for menus and fades, 250 ms for panels and what changes place or size. With less motion asked for, nothing moves or grows, and colours and fades stay. Components may not use `transition-all`, `ease-in` or a time written by hand. A button that saves takes `busy`, not `disabled`: it shows a spinner, keeps its width and the focus, and ignores a second press. A list that loads shows `RowListLoading`, with the same panel and rows, after a second. Numbers in tables and rows have digits of equal width. The browser test of the sample checks that nothing jumps while the notes load slowly.
 - Depth has four levels: fields are sunk in, then the page, raised panels, and floating menus. Each has its own shade and shadow, mixed from the palette, so a new palette keeps them. In the dark, a higher level is lighter.
 - Icons come from `src/components/icons.tsx`, which passes on the [Lucide](https://lucide.dev) icons the app uses. Everything else takes them from there, and a check says so, so another icon set means changing one file. shadcn's own components keep the icons they come with. Buttons, search fields, field errors, statuses, and empty and error states have them, and so does the sample that `make feature` copies.
 - If you have a logo, the `design-system` skill puts it in the header, the guide and the browser tab. It never draws one unless you ask.
@@ -167,7 +168,7 @@ Claude Code and Codex share these skills in every generated project. Each folder
 | `add-check` | Turns a correction into a check, and proves it by planting the mistake |
 | `build-feature` | Takes a request to a screen you approve, with made-up data, and then to the database and API behind it |
 | `design-system` | Lets you choose colours, font and corners in the running app, builds the design system before the first screen, and puts every later change of look, and every missing component, into it |
-| `design-taste` | Applies the rules in `design/taste.md` to every look and screen, and adds to them when you say "learn from this". Fifteen rules come with it; they are yours to change |
+| `design-taste` | Applies the rules in `design/taste.md` to every look and screen, and adds to them when you say "learn from this". Sixteen rules come with it; they are yours to change |
 | `product-ux` | Finds out who opens a page and what they decide there, writes it on one page, and waits for your approval |
 | `refactor` | Cleans up a feature that already works, without changing what it does: one pull request records it, the next changes the code |
 | `review-ui` | Opens pictures of the rendered screens, compares them with the ones you approved, and fixes what no detector sees |
