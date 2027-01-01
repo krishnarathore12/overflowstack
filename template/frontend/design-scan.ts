@@ -254,6 +254,11 @@ export async function expectNothingJumps(
   doing: string,
   action: () => Promise<void>,
 ): Promise<void> {
+  await page.evaluate(() =>
+    Promise.all(
+      [...document.fonts].map((face) => face.load().catch(() => face)),
+    ),
+  )
   await page.evaluate(
     ({ jumps, watching }) => {
       const seen: { name: string; across: number; down: number }[] = []

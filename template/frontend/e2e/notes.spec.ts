@@ -123,8 +123,7 @@ test('nothing jumps while the notes load slowly', async ({ page }) => {
   })
   await page.goto('/notes')
   await expect(page.getByRole('heading', { name: 'Notes' })).toBeVisible()
-  await page.evaluate(async () => {
-    await document.fonts.ready
+  await page.evaluate(() => {
     const below = document.createElement('p')
     below.textContent = 'What comes below the list'
     document.body.append(below)
