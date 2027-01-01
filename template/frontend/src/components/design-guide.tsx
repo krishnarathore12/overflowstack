@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 
 import {
   CircleAlert,
@@ -19,6 +19,7 @@ import { AppHeader, AppHeaderLink } from '@/components/patterns/app-header'
 import { Hint } from '@/components/patterns/hint'
 import { PageHeader } from '@/components/patterns/page-header'
 import { Row, RowList } from '@/components/patterns/row-list'
+import { ScrollBox } from '@/components/patterns/scroll-box'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -59,6 +60,7 @@ import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
 
 const colours = [
   { name: 'Background', swatch: 'h-12 bg-background' },
@@ -279,6 +281,56 @@ function Depth() {
           </li>
         ))}
       </ul>
+    </Section>
+  )
+}
+
+function MotionAndRows() {
+  const [moved, setMoved] = useState(false)
+  return (
+    <Section title="Motion and row height">
+      <Hint>
+        Both are chosen with make looks. When a computer asks for less motion,
+        nothing moves or grows.
+      </Hint>
+      <Example label="Press and hold: the button moves down, shrinks a little, or stays">
+        <Button variant="outline">Press and hold</Button>
+      </Example>
+      <Example label="A panel that moves, as a side panel or a row that opens does">
+        <Button
+          variant="outline"
+          aria-pressed={moved}
+          onClick={() => {
+            setMoved(!moved)
+          }}
+        >
+          Move it
+        </Button>
+        <div className="w-40">
+          <div
+            className={cn(
+              'h-10 w-20 rounded-lg bg-card shadow-sm ring-1 ring-foreground/10 transition-transform duration-(--motion-panel) ease-(--ease-move)',
+              moved && 'translate-x-20',
+            )}
+          />
+        </div>
+      </Example>
+      <Example label="Rows, with a small button that keeps its height">
+        <div className="w-full max-w-prose">
+          <RowList>
+            <Row>
+              <div className="flex items-center justify-between gap-3">
+                Buy milk
+                <Button variant="outline" size="xs">
+                  <Pencil data-icon="inline-start" />
+                  Edit
+                </Button>
+              </div>
+            </Row>
+            <Row>Call the plumber about the kitchen sink</Row>
+          </RowList>
+        </div>
+      </Example>
     </Section>
   )
 }
@@ -696,6 +748,38 @@ function PageHeaders() {
   )
 }
 
+const changes = Array.from(
+  { length: 12 },
+  (_, index) => `Version ${12 - index}: the notes list is faster`,
+)
+
+function ScrollBoxes() {
+  return (
+    <Section title="Scroll box">
+      <Hint>
+        The edges fade where there is more to scroll. Keyboard users can reach
+        it with Tab and scroll it with the arrow keys.
+      </Hint>
+      <ScrollBox label="Changes" className="max-h-40">
+        {changes.map((change) => (
+          <p key={change} className="py-1">
+            {change}
+          </p>
+        ))}
+      </ScrollBox>
+      <InCard>
+        <ScrollBox label="Notes in a card" className="max-h-48">
+          <RowList>
+            {changes.map((change) => (
+              <Row key={change}>{change}</Row>
+            ))}
+          </RowList>
+        </ScrollBox>
+      </InCard>
+    </Section>
+  )
+}
+
 function Hints() {
   return (
     <Section title="Hint">
@@ -721,6 +805,7 @@ export function DesignGuide() {
       <Type />
       <SpacingAndRadius />
       <Depth />
+      <MotionAndRows />
       <Controls />
       <Buttons />
       <Inputs />
@@ -736,6 +821,7 @@ export function DesignGuide() {
       <PageHeaders />
       <RowLists />
       <Hints />
+      <ScrollBoxes />
     </div>
   )
 }
