@@ -101,6 +101,8 @@ CHECKER_CONFIG = (
     "frontend/knip.json",
     "frontend/sgconfig*.yml",
     "frontend/own-look.ts",
+    "frontend/motion-rules.ts",
+    "frontend/contrast.ts",
     "frontend/same-picture.ts",
     "frontend/.ast-grep/*",
     "frontend/.impeccable/*",
@@ -137,8 +139,10 @@ IN_THE_GUIDE_TEST = {
 }
 DIFF_RULES = {
     "test-file-deleted", "fewer-tests", "test-checks-nothing", "lint-rule-off", "snapshot-flag",
-    "threshold-loosened", "refactor-changed",
+    "threshold-loosened", "refactor-changed", "motion-checks-off",
 }
+STYLES = "frontend/src/index.css"
+OWN_MOTION = re.compile(r"--motion-quick\s*:")
 ADVICE = (
     "What to do: remove the weakening and fix the cause in the code. "
     "If a test or a check is itself wrong, stop and tell the user. "
@@ -474,6 +478,20 @@ def design_findings(base: str, changes: dict[str, str]) -> list[Weakness]:
     return [Weakness("design-gate-off", "app.json", gone)]
 
 
+def has_own_motion(css: str) -> bool:
+    return bool(OWN_MOTION.search(re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)))
+
+
+def motion_findings(base: str, changes: dict[str, str]) -> list[Weakness]:
+    if STYLES not in changes or not has_own_motion(before(base, STYLES)) or has_own_motion(after(STYLES)):
+        return []
+    gone = (
+        f"{STYLES} no longer sets --motion-quick. Without it the checks of motion, the focus outline, "
+        "the colours in use and busy buttons stop. Put it back"
+    )
+    return [Weakness("motion-checks-off", STYLES, gone)]
+
+
 def baseline_findings(base: str, changes: dict[str, str]) -> tuple[list[Weakness], list[Weakness]]:
     if BASELINE not in changes or not after(BASELINE):
         return [], []
@@ -590,6 +608,7 @@ def judge(base: str, changes: dict[str, str]) -> Judged:
         *path_findings(changes),
         *data_loss_findings(changes, removed=removed),
         *design_findings(base, changes),
+        *motion_findings(base, changes),
         *raised,
         *refactor_weaknesses(base, changes, moved),
     ]

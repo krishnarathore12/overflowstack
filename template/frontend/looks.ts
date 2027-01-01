@@ -16,6 +16,16 @@ import { parseArgs } from 'node:util'
 import { type Browser, chromium, type Page } from '@playwright/test'
 import { z } from 'zod'
 
+import {
+  LEAST_SEEN_CONTRAST,
+  measure,
+  type Mode,
+  contrastProblems,
+  type Reading,
+  readings,
+  ringReadings,
+} from './contrast.ts'
+
 const frontend = fileURLToPath(new URL('.', import.meta.url))
 const LOOKS = join(frontend, '.looks')
 const PALETTES = join(LOOKS, 'palettes.json')
@@ -31,10 +41,6 @@ const KEPT_ON_FAILURE = [
   join(frontend, 'package.json'),
   join(frontend, 'pnpm-lock.yaml'),
 ]
-const LEAST_CONTRAST = 4.5
-const LEAST_CHART_CONTRAST = 3
-const TINTS = { light: 0.1, dark: 0.2 }
-const STATUSES = ['success', 'warning']
 const SIDEBAR_FROM: Record<string, string> = {
   sidebar: 'card',
   'sidebar-foreground': 'card-foreground',
@@ -74,8 +80,6 @@ const USAGE = `Nothing to choose from yet. Give fonts, palettes, or both:
 Font names are the ones on https://fontsource.org, variable fonts only. For a script the font lacks, add a second one: geist+noto-sans-devanagari.
 Palettes go in frontend/.looks/palettes.json, as {"Cobalt": {"light": {"background": "oklch(1 0 0)", ...}, "dark": {...}}}, with every colour in :root of src/index.css. The sidebar and chart colours may be left out: they are filled in from the main ones.`
 
-type Mode = 'light' | 'dark'
-
 const coloursSchema = z.record(z.string(), z.string())
 const optionsSchema = z.object({
   id: z.string().default(''),
@@ -105,7 +109,6 @@ const shownSchema = z.object({
 type Options = z.infer<typeof optionsSchema>
 type Palette = Options['palettes'][string]
 type Font = Options['fonts'][number]
-type Reading = { name: string; under: string[]; text: string }
 
 class Refusal extends Error {}
 
@@ -269,119 +272,30 @@ function readPalettes(wanted: string[]): Record<string, Palette> {
   return palettes
 }
 
-function readings(mode: Mode, colours: Record<string, string>): Reading[] {
-  const colour = (name: string) => colours[name] ?? 'transparent'
-  const background = colour('background')
-  const pairs = Object.keys(colours)
-    .filter((name) => name.endsWith('-foreground'))
-    .map((name) => ({ text: name, on: name.replace(/-foreground$/, '') }))
-    .filter(({ on }) => colours[on] !== undefined)
-  const plain = [
-    ...pairs,
-    { text: 'foreground', on: 'background' },
-    { text: 'muted-foreground', on: 'background' },
-    { text: 'muted-foreground', on: 'card' },
-    { text: 'primary', on: 'background' },
-    { text: 'destructive', on: 'background' },
-    { text: 'destructive', on: 'card' },
-    ...(colours['sidebar'] === undefined
-      ? []
-      : [{ text: 'sidebar-foreground', on: 'sidebar' }]),
-  ].map(({ text, on }) => ({
-    name: `${text} on ${on}`,
-    under: [background, colour(on)],
-    text: colour(text),
-  }))
-  const tint = (name: string) =>
-    `color-mix(in oklab, ${colour(name)} ${TINTS[mode] * 100}%, transparent)`
-  const statuses = STATUSES.filter((name) => colours[name] !== undefined)
-  return [
-    ...plain,
-    {
-      name: 'destructive on its own tint, as in the destructive button',
-      under: [background, tint('destructive')],
-      text: colour('destructive'),
-    },
-    ...statuses.flatMap((name) =>
-      ['background', 'card'].flatMap((on) => [
-        {
-          name: `${name} on ${on}`,
-          under: [background, colour(on)],
-          text: colour(name),
-        },
-        {
-          name: `${name} on its own tint on ${on}, as in a badge`,
-          under: [background, colour(on), tint(name)],
-          text: colour(name),
-        },
-      ]),
-    ),
-  ]
-}
-
-function measure(page: Page, wanted: Reading[]): Promise<(number | null)[]> {
-  return page.evaluate((list) => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 1
-    canvas.height = 1
-    const paint = canvas.getContext('2d', { willReadFrequently: true })
-    const luminance = (layers: string[]): number => {
-      if (paint === null) {
-        return Number.NaN
-      }
-      paint.clearRect(0, 0, 1, 1)
-      for (const layer of layers) {
-        paint.fillStyle = layer
-        paint.fillRect(0, 0, 1, 1)
-      }
-      const [red = 0, green = 0, blue = 0] = [
-        ...paint.getImageData(0, 0, 1, 1).data,
-      ].map((channel) => {
-        const share = channel / 255
-        return share <= 0.04045
-          ? share / 12.92
-          : ((share + 0.055) / 1.055) ** 2.4
-      })
-      return 0.2126 * red + 0.7152 * green + 0.0722 * blue
-    }
-    return list.map(({ under, text }) => {
-      if (![...under, text].every((value) => CSS.supports('color', value))) {
-        return null
-      }
-      const [low = 0, high = 0] = [
-        luminance(under),
-        luminance([...under, text]),
-      ].toSorted((a, b) => a - b)
-      return (high + 0.05) / (low + 0.05)
-    })
-  }, wanted)
-}
-
 async function paletteProblems(
   page: Page,
   palettes: Record<string, Palette>,
 ): Promise<string[]> {
-  const wanted = Object.entries(palettes).flatMap(([name, palette]) =>
-    (['light', 'dark'] as const).flatMap((mode) =>
-      readings(mode, palette[mode]).map((reading) => ({
-        under: reading.under,
-        text: reading.text,
-        name: `${name}, ${mode}: ${reading.name}`,
-      })),
-    ),
-  )
-  const ratios = await measure(page, wanted)
-  return wanted.flatMap(({ name }, index) => {
-    const ratio = ratios[index] ?? null
-    if (ratio === null) {
-      return [`${name} uses a colour the browser does not know.`]
-    }
-    return ratio >= LEAST_CONTRAST
-      ? []
-      : [
-          `${name} is hard to read, ${ratio.toFixed(1)} to 1. It needs ${LEAST_CONTRAST} to 1.`,
-        ]
-  })
+  const named = (
+    found: (mode: Mode, colours: Record<string, string>) => Reading[],
+  ) =>
+    Object.entries(palettes).flatMap(([name, palette]) =>
+      (['light', 'dark'] as const).flatMap((mode) =>
+        found(mode, palette[mode]).map(({ name: what, under, text }) => ({
+          name: `${name}, ${mode}: ${what}`,
+          under,
+          text,
+        })),
+      ),
+    )
+  return [
+    ...(await contrastProblems(page, named(readings))),
+    ...(await contrastProblems(
+      page,
+      named((_, colours) => ringReadings(colours)),
+      LEAST_SEEN_CONTRAST,
+    )),
+  ]
 }
 
 function chartsFrom(
@@ -437,10 +351,10 @@ async function fillChartsIn(
   const ratios = await measure(page, seen)
   return seen.flatMap((reading, index) => {
     const ratio = ratios[index] ?? null
-    return ratio === null || ratio >= LEAST_CHART_CONTRAST
+    return ratio === null || ratio >= LEAST_SEEN_CONTRAST
       ? []
       : [
-          `${reading.name} is hard to see, ${ratio.toFixed(1)} to 1. It needs ${LEAST_CHART_CONTRAST} to 1. Give this palette its own chart colours.`,
+          `${reading.name} is hard to see, ${ratio.toFixed(1)} to 1. It needs ${LEAST_SEEN_CONTRAST} to 1. Give this palette its own chart colours.`,
         ]
   })
 }

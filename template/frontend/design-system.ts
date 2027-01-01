@@ -2,6 +2,8 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { motionProblems } from './motion-rules.ts'
+
 export const SHADCN_COMPONENTS: ReadonlySet<string> = new Set([
   'accordion',
   'alert',
@@ -541,6 +543,7 @@ function designSystemProblems(): Problem[] {
     ...inCardProblems(),
     ...colourProblems(),
     ...stylesheetProblems(),
+    ...motionProblems(),
   ]
 }
 

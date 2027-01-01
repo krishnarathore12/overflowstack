@@ -1,7 +1,12 @@
 import { getRouteApi } from '@tanstack/react-router'
 
 import { CircleAlert, RotateCw } from '@/components/icons'
-import { RemovedRow, Row, RowList } from '@/components/patterns/row-list'
+import {
+  RemovedRow,
+  Row,
+  RowList,
+  RowListLoading,
+} from '@/components/patterns/row-list'
 import { RequestId } from '@/components/request-id'
 import { Button } from '@/components/ui/button'
 import {
@@ -12,7 +17,6 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { FieldError } from '@/components/ui/field'
-import { Skeleton } from '@/components/ui/skeleton'
 
 import {
   useChangeNote,
@@ -43,6 +47,8 @@ function NoteRow({ note, fresh, removed }: NoteRowProps) {
           variant="ghost"
           size="sm"
           aria-label={`Remove ${note.title}`}
+          busy={change.isPending}
+          busyLabel={`Removing ${note.title}`}
           onClick={() => {
             change.mutate({ id: note.id, removed: true })
           }}
@@ -54,6 +60,7 @@ function NoteRow({ note, fresh, removed }: NoteRowProps) {
         removed && (
           <RemovedRow
             name={note.title}
+            busy={change.isPending}
             problem={
               change.isError ? 'Could not bring the note back.' : undefined
             }
@@ -82,14 +89,7 @@ export function NoteList() {
   const removed = useRemovedNotes()
 
   if (notes.isPending) {
-    return (
-      <div className="flex flex-col gap-6 py-4">
-        <output className="sr-only">Loading notes…</output>
-        <Skeleton className="h-4 w-2/3" />
-        <Skeleton className="h-4 w-1/2" />
-        <Skeleton className="h-4 w-3/5" />
-      </div>
-    )
+    return <RowListLoading rows={5} label="Loading notes…" />
   }
   if (notes.isError) {
     return (
@@ -104,7 +104,8 @@ export function NoteList() {
         <EmptyContent>
           <Button
             variant="outline"
-            disabled={notes.isFetching}
+            busy={notes.isFetching}
+            busyLabel="Loading notes"
             onClick={() => {
               void notes.refetch()
             }}

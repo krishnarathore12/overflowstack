@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
 import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
 export function RowList({ children }: { children: React.ReactNode }) {
@@ -82,7 +83,7 @@ export function Row({ children, actions, fresh = false, removed }: RowProps) {
               isRemoved && 'invisible',
             )}
           >
-            <div className="max-w-prose px-4 py-3 wrap-anywhere in-data-[slot=card]:px-0">
+            <div className="max-w-prose px-4 py-3 tabular-nums wrap-anywhere in-data-[slot=card]:px-0">
               {children}
             </div>
             {actions !== undefined && (
@@ -103,10 +104,16 @@ export function Row({ children, actions, fresh = false, removed }: RowProps) {
 type RemovedRowProps = {
   name: string
   onUndo: () => void
+  busy?: boolean
   problem?: React.ReactNode
 }
 
-export function RemovedRow({ name, onUndo, problem }: RemovedRowProps) {
+export function RemovedRow({
+  name,
+  onUndo,
+  busy = false,
+  problem,
+}: RemovedRowProps) {
   const said = useId()
   return (
     <div
@@ -122,12 +129,44 @@ export function RemovedRow({ name, onUndo, problem }: RemovedRowProps) {
           variant="ghost"
           size="sm"
           aria-describedby={said}
+          busy={busy}
+          busyLabel={`Bringing back ${name}`}
           onClick={onUndo}
         >
           Undo
         </Button>
       </div>
       {problem !== undefined && <FieldError>{problem}</FieldError>}
+    </div>
+  )
+}
+
+const widths = ['h-3 w-2/3', 'h-3 w-1/2', 'h-3 w-3/5', 'h-3 w-2/5']
+
+export function RowListLoading({
+  rows,
+  label,
+}: {
+  rows: number
+  label: string
+}) {
+  return (
+    <div
+      data-slot="row-list-loading"
+      className="animate-in delay-1000 duration-(--motion-menu) ease-(--ease-enter) fade-in fill-mode-both"
+    >
+      <output className="sr-only">{label}</output>
+      <div aria-hidden>
+        <RowList>
+          {Array.from({ length: rows }, (_, index) => (
+            <Row key={index}>
+              <div className="flex h-lh items-center">
+                <Skeleton className={widths[index % widths.length]} />
+              </div>
+            </Row>
+          ))}
+        </RowList>
+      </div>
     </div>
   )
 }

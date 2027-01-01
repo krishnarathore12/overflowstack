@@ -19,7 +19,12 @@ import { AppHeader, AppHeaderLink } from '@/components/patterns/app-header'
 import { Hint } from '@/components/patterns/hint'
 import { OpenLink } from '@/components/patterns/open-link'
 import { PageHeader } from '@/components/patterns/page-header'
-import { RemovedRow, Row, RowList } from '@/components/patterns/row-list'
+import {
+  RemovedRow,
+  Row,
+  RowList,
+  RowListLoading,
+} from '@/components/patterns/row-list'
 import { Stat } from '@/components/patterns/stat'
 import { Button } from '@/components/ui/button'
 import {
@@ -309,6 +314,62 @@ function Depth() {
   )
 }
 
+const speeds = [
+  {
+    name: 'Menu, 150 ms: menus, tooltips and fades. They stay when less motion is asked for.',
+    label: 'Fade a menu in and out',
+    text: 'A menu fades in and out, and never moves.',
+    shape:
+      'rounded-lg bg-popover px-3 py-2 shadow-lg ring-1 ring-foreground/10 transition-[opacity,visibility] duration-(--motion-menu) ease-(--ease-enter) data-[state=closed]:invisible data-[state=closed]:opacity-0',
+  },
+  {
+    name: 'Panel, 250 ms: dialogs, side panels and a row that opens. With less motion it is 0 ms.',
+    label: 'Open and close a panel',
+    text: 'A panel opens as far as it must, and then it is still.',
+    shape:
+      'grid basis-full transition-[grid-template-rows,visibility] duration-(--motion-panel) ease-(--ease-move) data-[state=closed]:invisible data-[state=closed]:grid-rows-[0fr] data-[state=open]:grid-rows-[1fr]',
+  },
+]
+
+function Speed({ speed }: { speed: (typeof speeds)[number] }) {
+  const [shown, setShown] = useState(false)
+  return (
+    <Example label={speed.name}>
+      <Button
+        variant="outline"
+        aria-expanded={shown}
+        onClick={() => {
+          setShown(!shown)
+        }}
+      >
+        {speed.label}
+      </Button>
+      <div data-state={shown ? 'open' : 'closed'} className={speed.shape}>
+        <div className="overflow-hidden">
+          <p>{speed.text}</p>
+        </div>
+      </div>
+    </Example>
+  )
+}
+
+function Motion() {
+  return (
+    <Section title="Motion">
+      <Hint>
+        Motion shows what changed. It is short, never decoration, and never for
+        what the keyboard starts.
+      </Hint>
+      <Example label="Quick, 100 ms: hover and press, and anything that leaves.">
+        <Button variant="outline">Hover or press</Button>
+      </Example>
+      {speeds.map((speed) => (
+        <Speed key={speed.name} speed={speed} />
+      ))}
+    </Section>
+  )
+}
+
 function Controls() {
   return (
     <Section title="Controls side by side">
@@ -374,6 +435,24 @@ function Buttons() {
         <Button variant="destructive">
           <Trash2 data-icon="inline-start" />
           Delete
+        </Button>
+      </Example>
+      <Example label="Busy, while it saves: it keeps its width and the focus">
+        <Button busy>
+          <Plus data-icon="inline-start" />
+          Add note
+        </Button>
+        <Button variant="outline" busy>
+          Save
+        </Button>
+      </Example>
+      <Example label="Done, until something changes">
+        <Button variant="outline" done>
+          <Download data-icon="inline-start" />
+          Export
+        </Button>
+        <Button variant="secondary" done>
+          Save
         </Button>
       </Example>
       <Example label="Icon only, with a name for screen readers">
@@ -760,6 +839,19 @@ function RowLists() {
           </RowList>
         </div>
       </Example>
+      <Example label="Numbers line up">
+        <div className="w-full">
+          <RowList>
+            <Row>1,111.10</Row>
+            <Row>8,808.00</Row>
+          </RowList>
+        </div>
+      </Example>
+      <Example label="Loading, the same shape as the list. It shows after a second">
+        <div className="w-full">
+          <RowListLoading rows={3} label="Loading rows…" />
+        </div>
+      </Example>
       <InCard>
         <RowList>
           <Row>Buy milk</Row>
@@ -914,6 +1006,7 @@ export function DesignGuide() {
       <Type />
       <SpacingAndRadius />
       <Depth />
+      <Motion />
       <Controls />
       <Buttons />
       <Inputs />
