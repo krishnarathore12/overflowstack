@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 
 import {
   CircleAlert,
@@ -18,7 +18,7 @@ import {
 import { AppHeader, AppHeaderLink } from '@/components/patterns/app-header'
 import { Hint } from '@/components/patterns/hint'
 import { PageHeader } from '@/components/patterns/page-header'
-import { Row, RowList } from '@/components/patterns/row-list'
+import { Row, RowList, RowListLoading } from '@/components/patterns/row-list'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -283,6 +283,71 @@ function Depth() {
   )
 }
 
+const speeds = [
+  {
+    name: 'Menu, 150 ms',
+    label: 'Fade a menu in and out',
+    hint: 'Menus, tooltips and fades. They stay when less motion is asked for.',
+    shape:
+      'w-fit rounded-lg bg-popover px-3 py-2 shadow-lg ring-1 ring-foreground/10 transition-[opacity,visibility] duration-(--motion-menu) ease-(--ease-enter) data-[shown=false]:invisible data-[shown=false]:opacity-0',
+  },
+  {
+    name: 'Panel, 250 ms',
+    label: 'Open and close a panel',
+    hint: 'Dialogs, side panels and a row that opens. With less motion it is 0 ms.',
+    shape:
+      'grid transition-[grid-template-rows,visibility] duration-(--motion-panel) ease-(--ease-move) data-[shown=false]:invisible data-[shown=false]:grid-rows-[0fr] data-[shown=true]:grid-rows-[1fr]',
+  },
+]
+
+function Speed({ speed }: { speed: (typeof speeds)[number] }) {
+  const [shown, setShown] = useState(false)
+  return (
+    <Example label={speed.name}>
+      <div className="flex flex-col gap-2">
+        <Hint>{speed.hint}</Hint>
+        <Button
+          variant="outline"
+          className="w-fit"
+          aria-expanded={shown}
+          onClick={() => {
+            setShown(!shown)
+          }}
+        >
+          {speed.label}
+        </Button>
+        <div data-shown={shown} className={speed.shape}>
+          <div className="overflow-hidden">
+            <p>It moves only as far as it must, and then it is still.</p>
+          </div>
+        </div>
+      </div>
+    </Example>
+  )
+}
+
+function Motion() {
+  return (
+    <Section title="Motion">
+      <Hint>
+        Motion shows what changed. It is short, never decoration, and never for
+        what the keyboard starts.
+      </Hint>
+      <Example label="Quick, 100 ms">
+        <div className="flex flex-col gap-2">
+          <Hint>Hover and press, and anything that leaves.</Hint>
+          <Button variant="outline" className="w-fit">
+            Hover or press
+          </Button>
+        </div>
+      </Example>
+      {speeds.map((speed) => (
+        <Speed key={speed.name} speed={speed} />
+      ))}
+    </Section>
+  )
+}
+
 function Controls() {
   return (
     <Section title="Controls side by side">
@@ -348,6 +413,24 @@ function Buttons() {
         <Button variant="destructive">
           <Trash2 data-icon="inline-start" />
           Delete
+        </Button>
+      </Example>
+      <Example label="Busy, while it saves: it keeps its width and the focus">
+        <Button busy>
+          <Plus data-icon="inline-start" />
+          Add note
+        </Button>
+        <Button variant="outline" busy>
+          Save
+        </Button>
+      </Example>
+      <Example label="Done, until something changes">
+        <Button variant="outline" done>
+          <Download data-icon="inline-start" />
+          Export
+        </Button>
+        <Button variant="secondary" done>
+          Save
         </Button>
       </Example>
       <Example label="Icon only, with a name for screen readers">
@@ -644,6 +727,17 @@ function RowLists() {
         <Row>Call the plumber about the kitchen sink</Row>
         <Row>{'a'.repeat(120)}</Row>
       </RowList>
+      <Example label="Numbers line up">
+        <RowList>
+          <Row>1,111.10</Row>
+          <Row>8,808.00</Row>
+        </RowList>
+      </Example>
+      <Example label="Loading, the same shape as the list. It shows after a second">
+        <div className="w-full">
+          <RowListLoading rows={3} label="Loading rows…" />
+        </div>
+      </Example>
       <InCard>
         <RowList>
           <Row>Buy milk</Row>
@@ -721,6 +815,7 @@ export function DesignGuide() {
       <Type />
       <SpacingAndRadius />
       <Depth />
+      <Motion />
       <Controls />
       <Buttons />
       <Inputs />

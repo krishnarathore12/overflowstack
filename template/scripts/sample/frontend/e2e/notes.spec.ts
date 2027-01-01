@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, type Page } from '@playwright/test'
 
 import { test } from '../browser-test.ts'
-import { expectCleanDesign } from '../design-scan.ts'
+import { expectCleanDesign, expectNothingJumps } from '../design-scan.ts'
 
 const notesApi = /\/api\/notes(\?|$)/
 
@@ -79,6 +79,59 @@ test('a failure to load looks right', async ({ page }) => {
 test('a failure to load shows the ID of the request', async ({ page }) => {
   await openAfterAFailure(page)
   await expect(page.getByText('abc123')).toBeVisible()
+})
+
+test('the button shows that it saves, and a second Enter saves nothing more', async ({
+  page,
+}) => {
+  const title = `Slow ${randomUUID()}`
+  const sent: string[] = []
+  await page.route(notesApi, async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.fallback()
+      return
+    }
+    sent.push(route.request().postData() ?? '')
+    await new Promise((done) => setTimeout(done, 1_000))
+    await route.fallback()
+  })
+  await page.goto('/notes')
+  const button = page.getByRole('button', { name: 'Add note' })
+  const width = (await button.boundingBox())?.width
+  await page.getByLabel('Title').fill(title)
+  await page.getByLabel('Title').press('Enter')
+
+  await expect(button).toHaveAttribute('aria-disabled', 'true')
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Saving' }),
+  ).toBeAttached()
+  expect((await button.boundingBox())?.width).toBe(width)
+  await page.getByLabel('Title').press('Enter')
+  await expect(page.getByRole('listitem').first()).toHaveText(title)
+  expect(sent).toHaveLength(1)
+})
+
+test('nothing jumps while the notes load slowly', async ({ page }) => {
+  const notes = Array.from({ length: 5 }, (_, index) => ({
+    id: index + 1,
+    title: `Note ${index + 1}`,
+    created_at: '2026-01-01T09:00:00Z',
+  }))
+  await page.route(notesApi, async (route) => {
+    await new Promise((done) => setTimeout(done, 1_500))
+    await route.fulfill({ json: { items: notes, pages: 1 } })
+  })
+  await page.goto('/notes')
+  await expect(page.getByRole('heading', { name: 'Notes' })).toBeVisible()
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    const below = document.createElement('p')
+    below.textContent = 'What comes below the list'
+    document.body.append(below)
+  })
+  await expectNothingJumps(page, 'the notes loaded', async () => {
+    await expect(page.getByText('Note 5')).toBeVisible()
+  })
 })
 
 test('a blank title is rejected in the form', async ({ page }) => {

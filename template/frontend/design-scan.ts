@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
 
 import { expect, type Page, test } from '@playwright/test'
+import { z } from 'zod'
 
 import { isAccepted, type Place } from './accepted.ts'
 import { detect, type Finding } from './detector.ts'
@@ -238,5 +239,95 @@ export async function expectCleanDesign(
   expect(
     places.filter((place) => !isAccepted(place)).map(({ text }) => text),
     'The rendered page has design problems. Fix the design; do not remove the scan. If the user has said that they want it this way, `make accept` writes that down for one place.',
+  ).toEqual([])
+}
+
+const jumpsSchema = z.array(
+  z.object({ name: z.string(), across: z.number(), down: z.number() }),
+)
+const SMALLEST_JUMP_PX = 2
+const JUMPS = 'jumpsSeen'
+const WATCHER = 'jumpWatcher'
+
+export async function expectNothingJumps(
+  page: Page,
+  doing: string,
+  action: () => Promise<void>,
+): Promise<void> {
+  await page.evaluate(
+    ({ jumps, watching }) => {
+      const seen: { name: string; across: number; down: number }[] = []
+      const watcher = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          const sources: unknown = Reflect.get(entry, 'sources')
+          for (const source of Array.isArray(sources) ? sources : []) {
+            const node: unknown = Reflect.get(source, 'node')
+            const before: unknown = Reflect.get(source, 'previousRect')
+            const after: unknown = Reflect.get(source, 'currentRect')
+            const element =
+              node instanceof Element
+                ? node
+                : node instanceof Node
+                  ? node.parentElement
+                  : null
+            if (
+              !(before instanceof DOMRectReadOnly) ||
+              !(after instanceof DOMRectReadOnly)
+            ) {
+              continue
+            }
+            const slot = element?.getAttribute('data-slot')
+            const text = (element?.textContent ?? '').trim().slice(0, 40)
+            seen.push({
+              name:
+                element === null
+                  ? 'a part that is gone now'
+                  : [
+                      `${element.localName}${element.id === '' ? '' : `#${element.id}`}`,
+                      slot === null || slot === undefined
+                        ? ''
+                        : `[data-slot=${slot}]`,
+                      text === '' ? '' : ` "${text}"`,
+                    ].join(''),
+              across: Math.round(after.x - before.x),
+              down: Math.round(after.y - before.y),
+            })
+          }
+        }
+      })
+      watcher.observe({ type: 'layout-shift' })
+      Reflect.set(window, jumps, seen)
+      Reflect.set(window, watching, watcher)
+    },
+    { jumps: JUMPS, watching: WATCHER },
+  )
+  await action()
+  const seen = await page.evaluate(
+    async ({ jumps, watching }) => {
+      await new Promise((done) => {
+        requestAnimationFrame(() => requestAnimationFrame(done))
+      })
+      const watcher: unknown = Reflect.get(window, watching)
+      if (watcher instanceof PerformanceObserver) {
+        watcher.disconnect()
+      }
+      const found: unknown = Reflect.get(window, jumps)
+      return found
+    },
+    { jumps: JUMPS, watching: WATCHER },
+  )
+  const jumps = jumpsSchema.parse(seen)
+
+  expect(
+    jumps
+      .filter(
+        ({ across, down }) =>
+          Math.max(Math.abs(across), Math.abs(down)) >= SMALLEST_JUMP_PX,
+      )
+      .map(
+        ({ name, across, down }) =>
+          `${name} jumped ${across} px across and ${down} px down`,
+      ),
+    `Something jumped while ${doing}. Keep the space that the new part needs, or show it over the page, as a menu does.`,
   ).toEqual([])
 }
