@@ -22,7 +22,7 @@ make doctor     # confirms the setup is complete
 make verify     # every check
 ```
 
-Then ask the agent for a design system and approve it, before the first feature. `make feature` refuses until you do. The project starts with a finished look, which you can see at `/design` after `make dev`: keep it, or choose your own colours, font and corners. See [The design system](#the-design-system).
+Then ask the agent for a design system and approve it, before the first feature. `make feature` refuses until you do. The project starts with a finished look, which you can see at `/design` after `make dev`: keep it, or choose your own colours, font, corners, motion and row height. See [The design system](#the-design-system).
 
 You need `git`, `make`, [`uv`](https://docs.astral.sh/uv/), Node 26 with `pnpm`, `jq`, `gitleaks`, and Postgres (Docker Compose, or any server at `DATABASE_URL`).
 
@@ -99,7 +99,7 @@ Each project builds its own design system from shadcn components before it build
 
 | Layer | Where | What it holds |
 |---|---|---|
-| Tokens | `frontend/src/index.css` | Colours for light and dark, type, radius and depth. Tailwind's own colours are switched off |
+| Tokens | `frontend/src/index.css` | Colours for light and dark, type, radius, depth, motion and row height. Tailwind's own colours are switched off |
 | Components | `frontend/src/components/ui/` | shadcn components, tuned to the project, and nothing shadcn does not have |
 | Patterns | `frontend/src/components/patterns/` | What the product repeats, such as a page header |
 | Screens | `frontend/src/features/`, `frontend/src/routes/` | Arrangement only: flex, grid, gap, padding and width. No colour, font, border, radius or shadow |
@@ -111,14 +111,16 @@ Building it starts with a choice you make by looking, not by reading names of co
 ```bash
 make looks fonts="geist mona-sans host-grotesk" chars="₹"   # the agent has written three palettes; you try every mix
 make looks pick=shown                                       # keep the look on your screen
-make looks pick="Cobalt, Mona Sans, Square"                 # or name a mix
+make looks pick="Cobalt, Mona Sans, Square, Calm, Normal"   # or name a mix
 ```
 
-The first command puts a small bar at the bottom of the running app. It switches colours, font, corners, and light or dark on every page. It refuses a palette with text that is hard to read or a colour left out, and a font that lacks a character you need or whose numbers do not line up in a table. The bar saves what your page shows, so "I like the blue one" is enough: `pick=shown` keeps those colours, font and corners. With two tabs open, the one you used last counts. If the choices have changed since, it refuses. The second command writes your choice to `index.css`, installs that one font, and removes the bar. `make looks pick=none` keeps the look you had. The bar never reaches the finished build.
+The first command puts a small bar at the bottom of the running app. It switches colours, font, corners, motion, row height, and light or dark on every page. It refuses a palette with text that is hard to read or a colour left out, and a font that lacks a character you need or whose numbers do not line up in a table. The bar saves what your page shows, so "I like the blue one" is enough: `pick=shown` keeps those colours, font, corners, motion and row height. With two tabs open, the one you used last counts. If the choices have changed since, it refuses. The second command writes your choice to `index.css`, installs that one font, and removes the bar. `make looks pick=none` keeps the look you had. The bar never reaches the finished build.
 
 - `make component name="select pagination"` adds components from shadcn. A new component often brings stock copies of ones you already tuned, such as `button`. The command puts yours back, lists what is new, and fails until the type check passes.
 - `make design-approved` records in `app.json` that you approved the design system. Until then, `make feature` refuses. `make design-approved stock=1` keeps the starting look on purpose. Claude Code asks you before running it, and the pull request summary lists the change.
 - A new project has `success` and `warning` colours beside `destructive`, readable as text and on their own tint, in light and dark. A palette needs 20 colours for each; the 13 for sidebars and charts are filled in from them. Pages are 1024 px wide, enough for a table, and paragraphs, list rows, form fields and cards stop at a readable width.
+- Motion is Calm at the start: things move and grow in 250 ms, and a pressed button sinks 1 px. Lively takes 400 ms with a small spring, and a pressed button shrinks a little. Still moves nothing. A computer that asks for less motion always gets Still. Rows are Normal, 12 px above and below, or Compact, 6 px; buttons and fields keep their height. A project made before this has neither token, so the bar leaves them out.
+- `ScrollBox` holds a list that scrolls inside a card or a dialog. Its edges fade where there is more, and it can be reached with Tab.
 - Depth has four levels: fields are sunk in, then the page, raised panels, and floating menus. Each has its own shade and shadow, mixed from the palette, so a new palette keeps them. In the dark, a higher level is lighter.
 - Icons come from `src/components/icons.tsx`, which passes on the [Lucide](https://lucide.dev) icons the app uses. Everything else takes them from there, and a check says so, so another icon set means changing one file. shadcn's own components keep the icons they come with. Buttons, search fields, field errors, statuses, and empty and error states have them, and so does the sample that `make feature` copies.
 - If you have a logo, the `design-system` skill puts it in the header, the guide and the browser tab. It never draws one unless you ask.
@@ -166,7 +168,7 @@ Claude Code and Codex share these skills in every generated project. Each folder
 |---|---|
 | `add-check` | Turns a correction into a check, and proves it by planting the mistake |
 | `build-feature` | Takes a request to a screen you approve, with made-up data, and then to the database and API behind it |
-| `design-system` | Lets you choose colours, font and corners in the running app, builds the design system before the first screen, and puts every later change of look, and every missing component, into it |
+| `design-system` | Lets you choose colours, font, corners, motion and row height in the running app, builds the design system before the first screen, and puts every later change of look, and every missing component, into it |
 | `design-taste` | Applies the rules in `design/taste.md` to every look and screen, and adds to them when you say "learn from this". Fifteen rules come with it; they are yours to change |
 | `product-ux` | Finds out who opens a page and what they decide there, writes it on one page, and waits for your approval |
 | `refactor` | Cleans up a feature that already works, without changing what it does: one pull request records it, the next changes the code |

@@ -38,7 +38,7 @@ Screens use only the project's own design system, built from shadcn components. 
 
 | Layer | Where |
 |---|---|
-| Tokens: colours for light and dark, type, radius, shadow | `frontend/src/index.css` |
+| Tokens: colours for light and dark, type, radius, shadow, motion, row height | `frontend/src/index.css` |
 | shadcn components, tuned to this project | `frontend/src/components/ui/` |
 | Patterns the product repeats, such as a page header | `frontend/src/components/patterns/` |
 
@@ -47,9 +47,9 @@ Screens in `frontend/src/features/` and `frontend/src/routes/` only arrange thes
 The design guide at `/design` shows every component and pattern in each state. Nothing links to it. It shows each pattern inside a card too. A check fails when something is missing from it, and the `design-guide` check scans it in light and dark. Icons come from `frontend/src/components/icons.tsx`.
 
 ```bash
-make looks fonts="geist mona-sans"        # try fonts, colours and corners in the running app
+make looks fonts="geist mona-sans"        # try fonts, colours, corners, motion and row height in the running app
 make looks pick=shown                     # keep the look on your screen
-make looks pick="Cobalt, Mona Sans, Square"   # or name a mix
+make looks pick="Cobalt, Mona Sans, Square, Calm, Normal"   # or name a mix
 make component name="select pagination"   # add shadcn components, keeping the ones you tuned
 make design-approved                      # record that you approved the design system
 make design-approved stock=1              # keep the starting look on purpose
