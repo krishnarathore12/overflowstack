@@ -29,6 +29,7 @@ FORMATTERS = (
 
 PYTHON_IMPORT = re.compile(r"^from (app\.core[\w.]*) import", flags=re.MULTILINE)
 TYPESCRIPT_IMPORT = re.compile(r"from '((?:@|\.\.)/[^']+)'")
+NAMES_IMPORTED = re.compile(r"^import (?:type )?\{([^}]*)\} from '(@/components/[^']+)'", flags=re.MULTILINE)
 
 
 def copy(source: Path, plural: Spelling, singular: Spelling) -> list[Path]:
@@ -53,14 +54,33 @@ def is_there(module: Path) -> bool:
     return module.exists() or any(module.with_name(module.name + ending).is_file() for ending in (".py", ".ts", ".tsx", ".d.ts"))
 
 
+def names_not_there(path: Path) -> dict[str, list[str]]:
+    absent: dict[str, list[str]] = {}
+    for names, module in NAMES_IMPORTED.findall(path.read_text()):
+        target = ROOT / "frontend" / "src" / f"{module[2:]}.tsx"
+        if target.is_file():
+            wanted = [name.strip().removeprefix("type ") for name in names.split(",") if name.strip()]
+            there = target.read_text()
+            missing = [name for name in wanted if not re.search(rf"\b{re.escape(name)}\b", there)]
+            if missing:
+                absent[module] = missing
+    return absent
+
+
 def say_what_is_gone(written: list[Path]) -> None:
     gone: dict[str, list[str]] = {}
+    absent: dict[str, set[str]] = {}
     for path in written:
         for name, module in imported_files(path).items():
             if not is_there(module):
                 gone.setdefault(name, []).append(str(path.relative_to(ROOT)))
+        if path.suffix in TYPESCRIPT:
+            for module, missing in names_not_there(path).items():
+                absent.setdefault(module, set()).update(missing)
     for name, users in sorted(gone.items()):
         print(f"\nNOTE  the sample uses {name}, which this project no longer has. Use what replaced it in: {', '.join(users)}")
+    for module, missing in sorted(absent.items()):
+        print(f"\nNOTE  {module} has no {', '.join(sorted(missing))}, which the sample uses. `make template-news` shows the template's newer version of it: take the new parts over, then run `make check name=frontend-types`.")
 
 
 def format_files(written: list[Path]) -> bool:

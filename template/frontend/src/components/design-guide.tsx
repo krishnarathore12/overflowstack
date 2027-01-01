@@ -253,7 +253,7 @@ function Type() {
       <p>
         Code such as <code>make verify</code> uses the monospace font.
       </p>
-      <Example label="Which to use. A new class name for text does not work: cn drops it">
+      <Example label="Which to use">
         <dl className="grid max-w-prose grid-cols-[auto_1fr] gap-x-6 gap-y-2">
           {textStyles.map(({ use, parts }) => (
             <div key={use} className="contents">

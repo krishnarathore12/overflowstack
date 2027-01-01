@@ -15,10 +15,10 @@ import { FieldError } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 
 import {
+  useChangeNote,
   useJustAddedNote,
   useNotes,
-  useRemoveNote,
-  useRestoreNote,
+  useRemovedNotes,
 } from '../hooks'
 import type { Note } from '../schema'
 import { NotePages } from './note-pages'
@@ -26,9 +26,14 @@ import { NotesEmpty } from './notes-empty'
 
 const route = getRouteApi('/notes')
 
-function NoteRow({ note, fresh }: { note: Note; fresh: boolean }) {
-  const remove = useRemoveNote()
-  const restore = useRestoreNote()
+type NoteRowProps = {
+  note: Note
+  fresh: boolean
+  removed: boolean
+}
+
+function NoteRow({ note, fresh, removed }: NoteRowProps) {
+  const change = useChangeNote()
 
   return (
     <Row
@@ -39,36 +44,31 @@ function NoteRow({ note, fresh }: { note: Note; fresh: boolean }) {
           size="sm"
           aria-label={`Remove ${note.title}`}
           onClick={() => {
-            restore.reset()
-            remove.mutate(note.id)
+            change.mutate({ id: note.id, removed: true })
           }}
         >
           Remove
         </Button>
       }
       removed={
-        remove.isSuccess && (
+        removed && (
           <RemovedRow
             name={note.title}
             problem={
-              restore.isError ? 'Could not bring the note back.' : undefined
+              change.isError ? 'Could not bring the note back.' : undefined
             }
             onUndo={() => {
-              restore.mutate(note.id, {
-                onSuccess: () => {
-                  remove.reset()
-                },
-              })
+              change.mutate({ id: note.id, removed: false })
             }}
           />
         )
       }
     >
       {note.title}
-      {remove.isError && (
+      {change.isError && !removed && (
         <div className="flex flex-col gap-1 pt-1">
           <FieldError>Could not remove the note.</FieldError>
-          <RequestId error={remove.error} />
+          <RequestId error={change.error} />
         </div>
       )}
     </Row>
@@ -79,6 +79,7 @@ export function NoteList() {
   const search = route.useSearch()
   const notes = useNotes(search)
   const justAdded = useJustAddedNote()
+  const removed = useRemovedNotes()
 
   if (notes.isPending) {
     return (
@@ -122,7 +123,12 @@ export function NoteList() {
     <div className="flex flex-col gap-4" aria-busy={notes.isPlaceholderData}>
       <RowList>
         {notes.data.items.map((note) => (
-          <NoteRow key={note.id} note={note} fresh={note.id === justAdded} />
+          <NoteRow
+            key={note.id}
+            note={note}
+            fresh={note.id === justAdded}
+            removed={removed.has(note.id)}
+          />
         ))}
       </RowList>
       <NotePages page={search.page} pages={notes.data.pages} />

@@ -399,6 +399,37 @@ test('a removed note leaves its row with Undo, which brings it back', async () =
   ])
 })
 
+test('a removed note does not look kept after a visit to another page', async () => {
+  const user = userEvent.setup()
+  const fakeApi = installFakeApi()
+  let visits = 0
+  fakeApi.on('GET', '/api/notes', ({ query }) => {
+    if (query.page === '2') {
+      return Response.json({ items: [OLDER], pages: 2 })
+    }
+    visits += 1
+    return visits === 1
+      ? Response.json({ items: [NEWER], pages: 2 })
+      : new Promise<Response>(() => undefined)
+  })
+  fakeApi.on(
+    'DELETE',
+    '/api/notes/2',
+    () => new Response(null, { status: 204 }),
+  )
+
+  renderPage('/notes')
+  await user.click(
+    await screen.findByRole('button', { name: 'Remove Newer note' }),
+  )
+  await screen.findByRole('button', { name: 'Undo' })
+  await user.click(screen.getByRole('link', { name: 'Next' }))
+  await screen.findByText('Older note')
+  await user.click(screen.getByRole('link', { name: 'Previous' }))
+
+  expect(await screen.findByRole('button', { name: 'Undo' })).toBeVisible()
+})
+
 test('a note that could not be removed stays, with the reason', async () => {
   const user = userEvent.setup()
   const fakeApi = installFakeApi()

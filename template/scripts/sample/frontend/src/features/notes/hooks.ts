@@ -7,10 +7,11 @@ import {
 } from '@tanstack/react-query'
 
 import { createNote, listNotes, removeNote, restoreNote } from './api'
-import type { NotesSearch } from './schema'
+import { type NoteChange, noteChangeSchema, type NotesSearch } from './schema'
 
 const notesKey = ['notes'] as const
 const addingKey = ['add-note'] as const
+const changingKey = ['change-note'] as const
 
 export function useNotes(search: NotesSearch) {
   return useQuery({
@@ -49,10 +50,13 @@ export function useJustAddedNote(): number | undefined {
   }).at(-1)
 }
 
-function useChangeToNote<Answer>(change: (id: number) => Promise<Answer>) {
+export function useChangeNote() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: change,
+    mutationKey: changingKey,
+    mutationFn: async ({ id, removed }: NoteChange) => {
+      await (removed ? removeNote(id) : restoreNote(id))
+    },
     onSuccess: () =>
       queryClient.invalidateQueries({
         queryKey: notesKey,
@@ -61,10 +65,11 @@ function useChangeToNote<Answer>(change: (id: number) => Promise<Answer>) {
   })
 }
 
-export function useRemoveNote() {
-  return useChangeToNote(removeNote)
-}
-
-export function useRestoreNote() {
-  return useChangeToNote(restoreNote)
+export function useRemovedNotes(): Set<number> {
+  const changes = useMutationState({
+    filters: { mutationKey: changingKey, status: 'success' },
+    select: (mutation) => noteChangeSchema.parse(mutation.state.variables),
+  })
+  const latest = new Map(changes.map(({ id, removed }) => [id, removed]))
+  return new Set([...latest.keys()].filter((id) => latest.get(id)))
 }

@@ -1366,6 +1366,10 @@ def command_remove(args: argparse.Namespace) -> int:
         noted = re.search(r"NOTE  the sample uses @/components/patterns/hint, .*: (.+)", done.stdout)
         results.append(expect(noted is not None and "features/refunds/" in noted[1] and (project / "frontend/src/features/refunds/index.ts").is_file(), "make feature names a part the sample needs that the project no longer has", done.stdout + done.stderr))
         reset(project)
+        replace(ROW_LIST, "RemovedRow(", "GoneRow(")(project)
+        done = run(["make", "feature", "name=refunds"], project)
+        results.append(expect("NOTE  @/components/patterns/row-list has no RemovedRow" in done.stdout, "make feature names a newer part that an older project does not have yet", done.stdout + done.stderr))
+        reset(project)
 
         must(["git", "checkout", "-q", "-B", "real-notes", base], project)
         replace(NOTES_BACKEND / "models.py", "    title: Mapped[str]", "    owner: Mapped[str]\n    title: Mapped[str]")(project)
