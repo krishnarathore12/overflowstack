@@ -18,8 +18,8 @@ const phone = { name: 'a phone', width: 390, height: 844 }
 const sizes = [desktop, phone]
 const themes = ['light', 'dark']
 const menusOpenIn = [
-  { size: desktop, theme: 'light', motion: 'no-preference' },
-  { size: phone, theme: 'dark', motion: 'reduce' },
+  { size: desktop, theme: 'light', motion: 'reduce' },
+  { size: phone, theme: 'dark', motion: 'no-preference' },
 ] as const
 const mostTabs = 400
 const pageTimeoutMs = 30_000
