@@ -289,14 +289,14 @@ const speeds = [
     label: 'Fade a menu in and out',
     hint: 'Menus, tooltips and fades. They stay when less motion is asked for.',
     shape:
-      'w-fit rounded-lg bg-popover px-3 py-2 shadow-lg ring-1 ring-foreground/10 transition-[opacity,visibility] duration-(--motion-menu) ease-(--ease-enter) data-[shown=false]:invisible data-[shown=false]:opacity-0',
+      'w-fit rounded-lg bg-popover px-3 py-2 shadow-lg ring-1 ring-foreground/10 transition-[opacity,visibility] duration-(--motion-menu) ease-(--ease-enter) data-[state=closed]:invisible data-[state=closed]:opacity-0',
   },
   {
     name: 'Panel, 250 ms',
     label: 'Open and close a panel',
     hint: 'Dialogs, side panels and a row that opens. With less motion it is 0 ms.',
     shape:
-      'grid transition-[grid-template-rows,visibility] duration-(--motion-panel) ease-(--ease-move) data-[shown=false]:invisible data-[shown=false]:grid-rows-[0fr] data-[shown=true]:grid-rows-[1fr]',
+      'grid transition-[grid-template-rows,visibility] duration-(--motion-panel) ease-(--ease-move) data-[state=closed]:invisible data-[state=closed]:grid-rows-[0fr] data-[state=open]:grid-rows-[1fr]',
   },
 ]
 
@@ -316,7 +316,7 @@ function Speed({ speed }: { speed: (typeof speeds)[number] }) {
         >
           {speed.label}
         </Button>
-        <div data-shown={shown} className={speed.shape}>
+        <div data-state={shown ? 'open' : 'closed'} className={speed.shape}>
           <div className="overflow-hidden">
             <p>It moves only as far as it must, and then it is still.</p>
           </div>
