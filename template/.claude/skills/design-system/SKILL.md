@@ -15,6 +15,8 @@ Screens only arrange things. How anything looks lives in three layers:
 
 The guide, `frontend/src/components/design-guide.tsx`, shows every component and pattern at `/design`. `index.css` styles no class of its own but `.dark`, and a file in `ui` exports only the parts of its component, named after the file. `"design"` in `app.json` says whether the user has approved the system.
 
+Text has no class names of its own, because `cn` drops names it does not know. Titles use `h1`, `h2` and `h3`, sentences and rows `p` and `Row`, names of fields `FieldLabel`, small grey text `Hint`, and a total with its name `Stat`.
+
 ## Depth
 
 Four levels, each with one shade and one shadow. Use them for every new component and pattern:
@@ -40,7 +42,7 @@ Do this when `app.json` has `"design": "none"`, or `"stock"` and the user now wa
 2. **Choose in the running app.** Never offer only names or colour codes in chat. Write three palettes that suit the product to `frontend/.looks/palettes.json`, as `{"Cobalt": {"light": {"background": "oklch(1 0 0)"}, "dark": {}}}`, each with every colour that `index.css` has in `:root` and `.dark`. Leave out the sidebar and chart colours unless the product needs its own: they are filled in from the main ones. `success` and `warning` mean good and needs attention, so keep them green and amber. Choose three to five variable fonts from fontsource.org. Then run `make looks fonts="geist mona-sans host-grotesk" chars="₹"`, with the characters the product needs beyond English. It refuses text that is hard to read, a missing colour, and a font that lacks a character or whose numbers do not line up. Fix what it names. For a script such as Hindi, join a second font: `geist+noto-sans-devanagari`. Start `make dev`, or `make dev-web` without a database, and ask the user to try the bar at the bottom on `/design` and on a real page. Recommend one mix. When they say they like what they see, even as "I like the blue one", run `make looks pick=shown`. It writes the colours, font and corners on their screen to `index.css`, prints them, and removes the bar. Tell them what it printed. If they name another mix, run `make looks pick="Cobalt, Mona Sans, Square"`. If they keep the look they had, run `make looks pick=none`. The shade of fields and the shadows are mixed from the palette, so they follow it: check them under Depth in the guide.
 3. **Components.** If you know what the first screens need, add the missing components now, as in "Add a missing component" below. Tune each file in `components/ui` so they agree with each other: heights, radius, padding, shadow, and the hover, focus, disabled and invalid states.
 4. **Logo.** If they have one, make a `Logo` pattern in `patterns/logo.tsx` from their file, unchanged, with the product's name as its text or label. Show it in `AppHeader` in place of the plain name, and in the guide. Put its mark in `frontend/public/favicon.svg` for the browser tab; for a PNG, also change the icon line in `frontend/index.html`. Check that it can be seen in light, in dark and at 16 pixels. If they have none, keep the name as text and say that the tab still shows the template's icon. Never draw or invent a logo unless they ask for one.
-5. **Patterns.** Add one now only for something the product will repeat on several screens, such as a stat, a description list or a danger zone. It may use components from `ui` or plain elements with token classes, but no raw control such as `<button>` and no UI library. A screen that combines components without a look of its own needs no pattern.
+5. **Patterns.** Add one now only for something the product will repeat on several screens, such as a description list or a danger zone. It may use components from `ui` or plain elements with token classes, but no raw control such as `<button>` and no UI library. A screen that combines components without a look of its own needs no pattern.
 6. **Guide.** Show every component and pattern on `/design`: each variant, each size, and the disabled and invalid states. Show each pattern a second time in `<InCard>`, or in `<PageWide>` if it is as wide as the page. Show a dialog, menu, popover or select by its trigger. A check clicks each trigger on a desktop in light and on a phone in dark, scans what opens, and saves it as `open-<number>-<width>.png`.
 7. **Look.** Run `make check name=design-guide`. Open its pictures in `frontend/test-results/guide/`, light and dark, wide and narrow. Fix what looks wrong and look again. Do not judge it from the code.
 8. **Ask for approval.** Show the user the pictures, and say they can open `/design` after `make dev`. Wait until they say yes. Then run `make design-approved`. Never run it on your own judgment.
@@ -55,7 +57,7 @@ Change the system, not the screen. Use the first level that does what was asked,
 | A shared component in `ui` | "rounder buttons" |
 | A new variant of that component | "a quieter button for the toolbar" |
 | A shadcn component the project lacks | a select or pagination: see below |
-| A pattern in `patterns` | a plan picker made from cards and a radio group, whose chosen card is outlined; a stat; a danger zone |
+| A pattern in `patterns` | a plan picker made from cards and a radio group, whose chosen card is outlined; a danger zone |
 
 If none works, as for a map or a signature box, stop and ask the user.
 
