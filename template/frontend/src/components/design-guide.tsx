@@ -285,18 +285,18 @@ function Depth() {
 
 const speeds = [
   {
-    name: 'Menu, 150 ms',
+    name: 'Menu, 150 ms: menus, tooltips and fades. They stay when less motion is asked for.',
     label: 'Fade a menu in and out',
-    hint: 'Menus, tooltips and fades. They stay when less motion is asked for.',
+    text: 'A menu fades in and out, and never moves.',
     shape:
-      'w-fit rounded-lg bg-popover px-3 py-2 shadow-lg ring-1 ring-foreground/10 transition-[opacity,visibility] duration-(--motion-menu) ease-(--ease-enter) data-[state=closed]:invisible data-[state=closed]:opacity-0',
+      'rounded-lg bg-popover px-3 py-2 shadow-lg ring-1 ring-foreground/10 transition-[opacity,visibility] duration-(--motion-menu) ease-(--ease-enter) data-[state=closed]:invisible data-[state=closed]:opacity-0',
   },
   {
-    name: 'Panel, 250 ms',
+    name: 'Panel, 250 ms: dialogs, side panels and a row that opens. With less motion it is 0 ms.',
     label: 'Open and close a panel',
-    hint: 'Dialogs, side panels and a row that opens. With less motion it is 0 ms.',
+    text: 'A panel opens as far as it must, and then it is still.',
     shape:
-      'grid transition-[grid-template-rows,visibility] duration-(--motion-panel) ease-(--ease-move) data-[state=closed]:invisible data-[state=closed]:grid-rows-[0fr] data-[state=open]:grid-rows-[1fr]',
+      'grid basis-full transition-[grid-template-rows,visibility] duration-(--motion-panel) ease-(--ease-move) data-[state=closed]:invisible data-[state=closed]:grid-rows-[0fr] data-[state=open]:grid-rows-[1fr]',
   },
 ]
 
@@ -304,22 +304,18 @@ function Speed({ speed }: { speed: (typeof speeds)[number] }) {
   const [shown, setShown] = useState(false)
   return (
     <Example label={speed.name}>
-      <div className="flex flex-col gap-2">
-        <Hint>{speed.hint}</Hint>
-        <Button
-          variant="outline"
-          className="w-fit"
-          aria-expanded={shown}
-          onClick={() => {
-            setShown(!shown)
-          }}
-        >
-          {speed.label}
-        </Button>
-        <div data-state={shown ? 'open' : 'closed'} className={speed.shape}>
-          <div className="overflow-hidden">
-            <p>It moves only as far as it must, and then it is still.</p>
-          </div>
+      <Button
+        variant="outline"
+        aria-expanded={shown}
+        onClick={() => {
+          setShown(!shown)
+        }}
+      >
+        {speed.label}
+      </Button>
+      <div data-state={shown ? 'open' : 'closed'} className={speed.shape}>
+        <div className="overflow-hidden">
+          <p>{speed.text}</p>
         </div>
       </div>
     </Example>
@@ -333,13 +329,8 @@ function Motion() {
         Motion shows what changed. It is short, never decoration, and never for
         what the keyboard starts.
       </Hint>
-      <Example label="Quick, 100 ms">
-        <div className="flex flex-col gap-2">
-          <Hint>Hover and press, and anything that leaves.</Hint>
-          <Button variant="outline" className="w-fit">
-            Hover or press
-          </Button>
-        </div>
+      <Example label="Quick, 100 ms: hover and press, and anything that leaves.">
+        <Button variant="outline">Hover or press</Button>
       </Example>
       {speeds.map((speed) => (
         <Speed key={speed.name} speed={speed} />
@@ -728,10 +719,12 @@ function RowLists() {
         <Row>{'a'.repeat(120)}</Row>
       </RowList>
       <Example label="Numbers line up">
-        <RowList>
-          <Row>1,111.10</Row>
-          <Row>8,808.00</Row>
-        </RowList>
+        <div className="w-full">
+          <RowList>
+            <Row>1,111.10</Row>
+            <Row>8,808.00</Row>
+          </RowList>
+        </div>
       </Example>
       <Example label="Loading, the same shape as the list. It shows after a second">
         <div className="w-full">
