@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 
 import {
   CircleAlert,
@@ -17,8 +17,10 @@ import {
 } from '@/components/icons'
 import { AppHeader, AppHeaderLink } from '@/components/patterns/app-header'
 import { Hint } from '@/components/patterns/hint'
+import { OpenLink } from '@/components/patterns/open-link'
 import { PageHeader } from '@/components/patterns/page-header'
-import { Row, RowList } from '@/components/patterns/row-list'
+import { RemovedRow, Row, RowList } from '@/components/patterns/row-list'
+import { Stat } from '@/components/patterns/stat'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -133,6 +135,16 @@ const spaces = [
   { step: '10', bar: 'h-3 w-10 bg-primary' },
 ]
 
+const textStyles = [
+  { use: 'Page, section and part titles', parts: ['h1', 'h2', 'h3'] },
+  { use: 'Sentences and rows', parts: ['p', 'Row'] },
+  { use: 'Names of fields', parts: ['FieldLabel'] },
+  { use: 'Small grey text', parts: ['Hint'] },
+  { use: 'A total, with its name', parts: ['Stat'] },
+]
+
+const tried = ['Buy milk', 'Call the plumber about the kitchen sink']
+
 const buttonVariants = [
   { variant: 'default', name: 'Default' },
   { variant: 'secondary', name: 'Secondary' },
@@ -241,6 +253,20 @@ function Type() {
       <p>
         Code such as <code>make verify</code> uses the monospace font.
       </p>
+      <Example label="Which to use. A new class name for text does not work: cn drops it">
+        <dl className="grid max-w-prose grid-cols-[auto_1fr] gap-x-6 gap-y-2">
+          {textStyles.map(({ use, parts }) => (
+            <div key={use} className="contents">
+              <dt>{use}</dt>
+              <dd className="flex flex-wrap gap-2">
+                {parts.map((part) => (
+                  <code key={part}>{part}</code>
+                ))}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Example>
     </Section>
   )
 }
@@ -636,6 +662,71 @@ function AppHeaders() {
   )
 }
 
+function TryRows() {
+  const [rows, setRows] = useState(() =>
+    tried.map((title, index) => ({ id: index, title, removed: false })),
+  )
+  const [added, setAdded] = useState<number>()
+  const mark = (id: number, removed: boolean) => {
+    setRows((now) =>
+      now.map((row) => (row.id === id ? { ...row, removed } : row)),
+    )
+  }
+  return (
+    <Example label="Try it: a new row opens with a tint that fades, and a removed one keeps its place with Undo">
+      <div className="flex w-full flex-col gap-3">
+        <div>
+          <Button
+            variant="outline"
+            onClick={() => {
+              const id = rows.length
+              setRows((now) => [
+                { id, title: `Row ${id + 1}`, removed: false },
+                ...now,
+              ])
+              setAdded(id)
+            }}
+          >
+            <Plus data-icon="inline-start" />
+            Add a row
+          </Button>
+        </div>
+        <RowList>
+          {rows.map(({ id, title, removed }) => (
+            <Row
+              key={id}
+              fresh={id === added}
+              actions={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    mark(id, true)
+                  }}
+                >
+                  Remove
+                </Button>
+              }
+              removed={
+                removed && (
+                  <RemovedRow
+                    name={title}
+                    onUndo={() => {
+                      mark(id, false)
+                    }}
+                  />
+                )
+              }
+            >
+              {title}
+            </Row>
+          ))}
+        </RowList>
+      </div>
+    </Example>
+  )
+}
+
 function RowLists() {
   return (
     <Section title="Row list">
@@ -644,11 +735,113 @@ function RowLists() {
         <Row>Call the plumber about the kitchen sink</Row>
         <Row>{'a'.repeat(120)}</Row>
       </RowList>
+      <TryRows />
+      <Example label="Removed, with a long name, and when Undo failed">
+        <div className="w-full">
+          <RowList>
+            <Row
+              removed={
+                <RemovedRow name={'a'.repeat(120)} onUndo={() => undefined} />
+              }
+            >
+              {'a'.repeat(120)}
+            </Row>
+            <Row
+              removed={
+                <RemovedRow
+                  name="Buy milk"
+                  problem="Could not bring it back."
+                  onUndo={() => undefined}
+                />
+              }
+            >
+              Buy milk
+            </Row>
+          </RowList>
+        </div>
+      </Example>
       <InCard>
         <RowList>
           <Row>Buy milk</Row>
           <Row>{'a'.repeat(120)}</Row>
+          <Row
+            removed={<RemovedRow name="Buy milk" onUndo={() => undefined} />}
+          >
+            Buy milk
+          </Row>
         </RowList>
+      </InCard>
+    </Section>
+  )
+}
+
+function OpenLinks() {
+  return (
+    <Section title="Open link">
+      <Hint>
+        The title of a row or a card that opens something. The whole row or card
+        can be clicked, and its other buttons still work by themselves.
+      </Hint>
+      <RowList>
+        <Row
+          actions={
+            <Button variant="ghost" size="sm" onClick={() => undefined}>
+              Remove
+            </Button>
+          }
+        >
+          <OpenLink to="/design" hash="opened-row">
+            Invoice 1041
+          </OpenLink>
+        </Row>
+        <Row>
+          <OpenLink to="/design" hash="opened-long-row">
+            {'a'.repeat(120)}
+          </OpenLink>
+        </Row>
+      </RowList>
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <OpenLink to="/design" hash="opened-card">
+              Monthly plan
+            </OpenLink>
+          </CardTitle>
+          <CardDescription>Billed on the first of each month.</CardDescription>
+          <CardAction>
+            <Button variant="outline" size="sm" onClick={() => undefined}>
+              <Pencil data-icon="inline-start" />
+              Change
+            </Button>
+          </CardAction>
+        </CardHeader>
+      </Card>
+      <InCard>
+        <RowList>
+          <Row>
+            <OpenLink to="/design" hash="opened-row-in-a-card">
+              Invoice 1042
+            </OpenLink>
+          </Row>
+        </RowList>
+      </InCard>
+    </Section>
+  )
+}
+
+function Stats() {
+  return (
+    <Section title="Stat">
+      <div className="flex flex-wrap gap-x-10 gap-y-4">
+        <Stat label="Paid this month">$12,400</Stat>
+        <Stat label="Overdue">$1,111</Stat>
+        <Stat label="Open invoices">18</Stat>
+      </div>
+      <InCard>
+        <div className="flex flex-wrap gap-x-10 gap-y-4">
+          <Stat label="Paid this month">$12,400</Stat>
+          <Stat label="Overdue">$1,111</Stat>
+        </div>
       </InCard>
     </Section>
   )
@@ -735,6 +928,8 @@ export function DesignGuide() {
       <AppHeaders />
       <PageHeaders />
       <RowLists />
+      <OpenLinks />
+      <Stats />
       <Hints />
     </div>
   )
