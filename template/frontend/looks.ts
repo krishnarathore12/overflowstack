@@ -61,6 +61,59 @@ const CORNERS: Record<string, string> = {
   Square: '0.125rem',
   Round: '1rem',
 }
+const MOTION_SIGN = 'motion-quick'
+const MOTIONS: Record<
+  string,
+  { tokens: Record<string, string>; still: boolean }
+> = {
+  Calm: {
+    tokens: {
+      'motion-panel': '250ms',
+      'ease-move': 'cubic-bezier(0.4, 0, 0, 1)',
+      'press-move': '1px',
+      'press-size': '1',
+    },
+    still: false,
+  },
+  Lively: {
+    tokens: {
+      'motion-panel': '400ms',
+      'ease-move':
+        'linear(0, 0.06 4%, 0.36 13%, 0.74 24%, 0.96 34%, 1.04 42%, 1.05 50%, 1.02 64%, 1 80%, 1)',
+      'press-move': '0px',
+      'press-size': '0.97',
+    },
+    still: false,
+  },
+  Still: {
+    tokens: {
+      'motion-panel': '0ms',
+      'ease-move': 'cubic-bezier(0.4, 0, 0, 1)',
+      'press-move': '0px',
+      'press-size': '1',
+    },
+    still: true,
+  },
+}
+const ROW_SPACE = 'row-space'
+const ROWS: Record<string, string> = { Normal: '12px', Compact: '6px' }
+const OTHER_CHOICES = [
+  ...Object.keys(CORNERS),
+  'Current',
+  ...Object.keys(MOTIONS),
+  'Current motion',
+  ...Object.keys(ROWS),
+  'Current rows',
+]
+const LESS_MOTION =
+  /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)(\s*,\s*all)?\s*\{/g
+const NO_SLIDES = ['enter', 'exit']
+  .flatMap((way) =>
+    ['scale:1', 'translate-x:0', 'translate-y:0'].map(
+      (part) => `--tw-${way}-${part}!important`,
+    ),
+  )
+  .join(';')
 const FALLBACK = 'sans-serif'
 const LIGHT = /(?:^|[\s,}]):root\s*\{/g
 const DARK = /(?:^|[\s,}])\.dark\s*\{/g
@@ -81,6 +134,10 @@ Font names are the ones on https://fontsource.org, variable fonts only. For a sc
 Palettes go in frontend/.looks/palettes.json, as {"Cobalt": {"light": {"background": "oklch(1 0 0)", ...}, "dark": {...}}}, with every colour in :root of src/index.css. The sidebar and chart colours may be left out: they are filled in from the main ones.`
 
 const coloursSchema = z.record(z.string(), z.string())
+const motionSchema = z.object({
+  tokens: z.record(z.string(), z.string()),
+  still: z.boolean(),
+})
 const optionsSchema = z.object({
   id: z.string().default(''),
   palettes: z.record(
@@ -94,6 +151,8 @@ const optionsSchema = z.object({
     }),
   ),
   corners: z.record(z.string(), z.string()),
+  motion: z.record(z.string(), motionSchema),
+  rows: z.record(z.string(), z.string()),
 })
 
 const shownSchema = z.object({
@@ -102,6 +161,8 @@ const shownSchema = z.object({
     colour: z.string().optional(),
     font: z.string().optional(),
     corners: z.string().optional(),
+    motion: z.string().optional(),
+    rows: z.string().optional(),
     'light or dark': z.string(),
   }),
 })
@@ -109,6 +170,7 @@ const shownSchema = z.object({
 type Options = z.infer<typeof optionsSchema>
 type Palette = Options['palettes'][string]
 type Font = Options['fonts'][number]
+type Motion = z.infer<typeof motionSchema>
 
 class Refusal extends Error {}
 
@@ -126,18 +188,43 @@ function commentsBlanked(css: string): string {
   )
 }
 
-function blocks(css: string, opener: RegExp): { start: number; end: number }[] {
+function insideMedia(code: string, at: number): boolean {
+  const open: string[] = []
+  let from = 0
+  for (let index = 0; index < at; index += 1) {
+    const letter = code[index]
+    if (letter === '{') {
+      open.push(code.slice(from, index).trim())
+    } else if (letter === '}') {
+      open.pop()
+    }
+    from = '{};'.includes(letter ?? '') ? index + 1 : from
+  }
+  return open.some((prelude) => prelude.startsWith('@media'))
+}
+
+function blocks(
+  css: string,
+  opener: RegExp,
+  always = false,
+): { start: number; end: number }[] {
   const code = commentsBlanked(css)
-  return [...code.matchAll(opener)].map((match) => {
+  return [...code.matchAll(opener)].flatMap((match) => {
     const start = match.index + match[0].length
     const end = code.indexOf('}', start)
-    return { start, end: end === -1 ? css.length : end }
+    return always && insideMedia(code, start - 1)
+      ? []
+      : [{ start, end: end === -1 ? css.length : end }]
   })
 }
 
-function tokens(css: string, opener: RegExp): Map<string, string> {
+function tokens(
+  css: string,
+  opener: RegExp,
+  always = false,
+): Map<string, string> {
   const found = new Map<string, string>()
-  for (const { start, end } of blocks(css, opener)) {
+  for (const { start, end } of blocks(css, opener, always)) {
     const body = commentsBlanked(css).slice(start, end)
     for (const [, name, value] of body.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) {
       found.set(name ?? '', (value ?? '').trim())
@@ -151,10 +238,11 @@ function withToken(
   opener: RegExp,
   name: string,
   value: string,
+  always = false,
 ): string {
   const declared = new RegExp(String.raw`(--${name}\s*:\s*)[^;]+;`)
   const code = commentsBlanked(css)
-  const places = blocks(css, opener)
+  const places = blocks(css, opener, always)
   for (const { start, end } of places) {
     const found = declared.exec(code.slice(start, end))
     if (found !== null) {
@@ -222,6 +310,14 @@ function readPalettes(wanted: string[]): Record<string, Palette> {
     if ([KEEP_AS_IT_IS, AS_SHOWN].includes(name.toLowerCase())) {
       problems.push(
         `${name}: pick another name, because make looks pick=${name.toLowerCase()} means something else.`,
+      )
+      continue
+    }
+    if (
+      OTHER_CHOICES.some((other) => other.toLowerCase() === name.toLowerCase())
+    ) {
+      problems.push(
+        `${name}: pick another name, because it is also a choice of corners, motion or rows.`,
       )
       continue
     }
@@ -656,7 +752,14 @@ function declarations(colours: Record<string, string>): string {
     .join(';')
 }
 
-function writeBar({ id, palettes, fonts, corners }: Options): void {
+function writeBar({
+  id,
+  palettes,
+  fonts,
+  corners,
+  motion,
+  rows,
+}: Options): void {
   rmSync(NEW_BAR, { recursive: true, force: true })
   mkdirSync(NEW_BAR, { recursive: true })
   const rules = ['body{padding-bottom:72px}']
@@ -686,11 +789,23 @@ function writeBar({ id, palettes, fonts, corners }: Options): void {
   for (const [name, radius] of Object.entries(corners)) {
     rules.push(`html[data-corners='${name}']{--radius:${radius}}`)
   }
+  for (const [name, { tokens: values, still }] of Object.entries(motion)) {
+    const chosen = `html[data-motion='${name}']`
+    rules.push(
+      `@media (prefers-reduced-motion: no-preference){${chosen}{${declarations(values)}}}`,
+      ...(still ? [`${chosen} *{${NO_SLIDES}}`] : []),
+    )
+  }
+  for (const [name, space] of Object.entries(rows)) {
+    rules.push(`html[data-rows='${name}']{--${ROW_SPACE}:${space}}`)
+  }
   const groups = Object.fromEntries(
     Object.entries({
       colour: Object.keys(palettes),
       font: fonts.map(({ label }) => label),
       corners: Object.keys(corners),
+      motion: Object.keys(motion),
+      rows: Object.keys(rows),
       'light or dark': ['Light', 'Dark'],
     }).filter(([, values]) => values.length > 0),
   )
@@ -705,7 +820,7 @@ function writeBar({ id, palettes, fonts, corners }: Options): void {
   )
   writeFileSync(
     join(NEW_BAR, 'options.json'),
-    `${JSON.stringify({ id, palettes, fonts, corners }, null, 2)}\n`,
+    `${JSON.stringify({ id, palettes, fonts, corners, motion, rows }, null, 2)}\n`,
   )
   if (existsSync(join(BAR, SHOWN))) {
     copyFileSync(join(BAR, SHOWN), join(NEW_BAR, SHOWN))
@@ -719,6 +834,8 @@ function described(options: Options): string[] {
     ['Colours', Object.keys(options.palettes)] as const,
     ['Fonts', options.fonts.map(({ label }) => label)] as const,
     ['Corners', Object.keys(options.corners)] as const,
+    ['Motion', Object.keys(options.motion)] as const,
+    ['Rows', Object.keys(options.rows)] as const,
   ]
     .filter(([, names]) => names.length > 0)
     .map(([title, names]) => `  ${title}: ${names.join(', ')}`)
@@ -731,11 +848,71 @@ function offeredCorners(): Record<string, string> {
     : { Current: now, ...CORNERS }
 }
 
+function sameValue(one: string | undefined, two: string): boolean {
+  return one?.replaceAll(/\s+/g, ' ') === two.replaceAll(/\s+/g, ' ')
+}
+
+function offeredMotion(css: string): Record<string, Motion> {
+  const now = tokens(css, LIGHT, true)
+  if (!now.has(MOTION_SIGN)) {
+    return {}
+  }
+  const still = [...commentsBlanked(css).matchAll(LESS_MOTION)].some(
+    ([, everyone]) => everyone !== undefined,
+  )
+  const found = Object.entries(MOTIONS).find(
+    ([, motion]) =>
+      motion.still === still &&
+      Object.entries(motion.tokens).every(([name, value]) =>
+        sameValue(now.get(name), value),
+      ),
+  )
+  if (found !== undefined) {
+    return { [found[0]]: found[1], ...MOTIONS }
+  }
+  const names = new Set(
+    Object.values(MOTIONS).flatMap((motion) => Object.keys(motion.tokens)),
+  )
+  const values = [...names].flatMap((name) => {
+    const value = now.get(name)
+    return value === undefined ? [] : [[name, value] as const]
+  })
+  return {
+    'Current motion': { tokens: Object.fromEntries(values), still },
+    ...MOTIONS,
+  }
+}
+
+function offeredRows(css: string): Record<string, string> {
+  const now = tokens(css, LIGHT, true).get(ROW_SPACE)
+  if (now === undefined) {
+    return {}
+  }
+  const found = Object.keys(ROWS).find((name) => ROWS[name] === now)
+  return found === undefined
+    ? { 'Current rows': now, ...ROWS }
+    : { [found]: now, ...ROWS }
+}
+
+function withStill(css: string, still: boolean): string {
+  const found = [...commentsBlanked(css).matchAll(LESS_MOTION)]
+  if (found.length === 0 && still) {
+    throw new Refusal(
+      'src/index.css has no @media (prefers-reduced-motion: reduce) block. Still gives everyone what that block gives those who ask for less motion, so put it back first.',
+    )
+  }
+  return found.toReversed().reduce((next, match) => {
+    const line = `@media (prefers-reduced-motion: reduce)${still ? ', all' : ''} {`
+    return `${next.slice(0, match.index)}${line}${next.slice(match.index + match[0].length)}`
+  }, css)
+}
+
 async function prepare(asked: string, characters: string): Promise<void> {
   if (asked.trim() === '' && !existsSync(PALETTES)) {
     throw new Refusal(USAGE)
   }
-  const wanted = colourNames(readFileSync(STYLES, 'utf8'))
+  const css = readFileSync(STYLES, 'utf8')
+  const wanted = colourNames(css)
   const palettes = readPalettes(wanted)
   try {
     const fonts = downloadFonts(asked)
@@ -753,7 +930,13 @@ async function prepare(asked: string, characters: string): Promise<void> {
     } finally {
       await browser.close()
     }
-    const choices = { palettes, fonts, corners: offeredCorners() }
+    const choices = {
+      palettes,
+      fonts,
+      corners: offeredCorners(),
+      motion: offeredMotion(css),
+      rows: offeredRows(css),
+    }
     const id = createHash('sha256')
       .update(JSON.stringify(choices))
       .digest('hex')
@@ -773,7 +956,7 @@ async function prepare(asked: string, characters: string): Promise<void> {
       '  3. When they like what they see, run make looks pick=shown. It keeps the look on their screen.',
     )
     say(
-      `     To name the look instead, run make looks pick="${[Object.keys(palettes)[0], fonts[0]?.label, Object.keys(options.corners)[0]].filter((name) => name !== undefined).join(', ')}". To keep the look as it is, run make looks pick=none.`,
+      `     To name the look instead, run make looks pick="${[Object.keys(palettes)[0], fonts[0]?.label, Object.keys(options.corners)[0], Object.keys(options.motion)[0], Object.keys(options.rows)[0]].filter((name) => name !== undefined).join(', ')}". To keep the look as it is, run make looks pick=none.`,
     )
   } finally {
     rmSync(DOWNLOADS, { recursive: true, force: true })
@@ -795,6 +978,8 @@ function choose(options: Options, asked: string) {
     colour: Object.keys(options.palettes),
     font: options.fonts.map(({ label }) => label),
     corners: Object.keys(options.corners),
+    motion: Object.keys(options.motion),
+    rows: Object.keys(options.rows),
   })) {
     names.forEach((name) => known.set(name.toLowerCase(), { group, name }))
   }
@@ -829,6 +1014,8 @@ function choose(options: Options, asked: string) {
     colour: chosen.get('colour'),
     font: options.fonts.find(({ label }) => label === chosen.get('font')),
     corners: chosen.get('corners'),
+    motion: chosen.get('motion'),
+    rows: chosen.get('rows'),
   }
 }
 
@@ -840,27 +1027,42 @@ function savedLook(): z.infer<typeof shownSchema> | undefined {
   }
 }
 
+function notOffered(offered: Record<string, unknown>, name?: string): boolean {
+  return name === undefined
+    ? Object.keys(offered).length > 0
+    : offered[name] === undefined
+}
+
 function lookOnScreen(options: Options) {
   const saved = savedLook()
   if (saved === undefined) {
     throw new Refusal(
-      'No page has shown the bar yet, so it is not known which look the user sees. Start `make dev`, ask them to open the app and choose in the bar, then run make looks pick=shown again. Or name the look, as in make looks pick="Cobalt, Mona Sans, Square".',
+      'No page has shown the bar yet, so it is not known which look the user sees. Start `make dev`, ask them to open the app and choose in the bar, then run make looks pick=shown again. Or name the look, as in make looks pick="Cobalt, Mona Sans, Square, Calm, Normal".',
     )
   }
-  const { colour, font: label, corners, 'light or dark': mode } = saved.shown
+  const {
+    colour,
+    font: label,
+    corners,
+    motion,
+    rows,
+    'light or dark': mode,
+  } = saved.shown
   const font = options.fonts.find((offered) => offered.label === label)
   if (
     saved.id !== options.id ||
     (colour === undefined) !== (Object.keys(options.palettes).length === 0) ||
     (colour !== undefined && options.palettes[colour] === undefined) ||
     (font === undefined) !== (options.fonts.length === 0) ||
-    options.corners[corners ?? ''] === undefined
+    options.corners[corners ?? ''] === undefined ||
+    notOffered(options.motion, motion) ||
+    notOffered(options.rows, rows)
   ) {
     throw new Refusal(
       'The choices have changed since the page last showed a look. Ask the user to reload the page, look again and choose, then run make looks pick=shown again.',
     )
   }
-  return { colour, font, corners, mode }
+  return { colour, font, corners, motion, rows, mode }
 }
 
 function listedPackages(): Set<string> {
@@ -925,7 +1127,9 @@ function pick(asked: string): void {
   const options = readOptions()
   const onScreen =
     asked.trim().toLowerCase() === AS_SHOWN ? lookOnScreen(options) : undefined
-  const { colour, font, corners } = onScreen ?? choose(options, asked)
+  const { colour, font, corners, motion, rows } =
+    onScreen ?? choose(options, asked)
+  const moving = motion === undefined ? undefined : options.motion[motion]
   const before = KEPT_ON_FAILURE.map((path) => ({
     path,
     body: readFileSync(path),
@@ -942,6 +1146,15 @@ function pick(asked: string): void {
     if (corners !== undefined) {
       css = withToken(css, LIGHT, 'radius', options.corners[corners] ?? '')
     }
+    for (const [name, value] of Object.entries(moving?.tokens ?? {})) {
+      css = withToken(css, LIGHT, name, value, true)
+    }
+    if (moving !== undefined) {
+      css = withStill(css, moving.still)
+    }
+    if (rows !== undefined) {
+      css = withToken(css, LIGHT, ROW_SPACE, options.rows[rows] ?? '', true)
+    }
     if (font !== undefined) {
       css = withFont(css, font)
     }
@@ -951,7 +1164,7 @@ function pick(asked: string): void {
     throw problem
   }
   rmSync(LOOKS, { recursive: true, force: true })
-  const chosen = { colours: colour, font: font?.label, corners }
+  const chosen = { colours: colour, font: font?.label, corners, motion, rows }
   say('Written to src/index.css. The bar and the other options are gone.')
   for (const [group, name] of Object.entries(chosen)) {
     say(`  ${group}: ${name ?? 'not offered, so it stays as it was'}`)
@@ -960,6 +1173,9 @@ function pick(asked: string): void {
     say(
       `  seen in: ${onScreen.mode}. The light and the dark colours are both written.`,
     )
+  }
+  if (moving !== undefined && !moving.still) {
+    say('  Anyone whose computer asks for less motion still gets Still.')
   }
   say()
   say('Next:')

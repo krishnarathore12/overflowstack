@@ -22,7 +22,7 @@ make doctor     # confirms the setup is complete
 make verify     # every check
 ```
 
-Then ask the agent for a design system and approve it, before the first feature. `make feature` refuses until you do. The project starts with a finished look, which you can see at `/design` after `make dev`: keep it, or choose your own colours, font and corners. See [The design system](#the-design-system).
+Then ask the agent for a design system and approve it, before the first feature. `make feature` refuses until you do. The project starts with a finished look, which you can see at `/design` after `make dev`: keep it, or choose your own colours, font, corners, motion and row height. See [The design system](#the-design-system).
 
 You need `git`, `make`, [`uv`](https://docs.astral.sh/uv/), Node 26 with `pnpm`, `jq`, `gitleaks`, and Postgres (Docker Compose, or any server at `DATABASE_URL`).
 
@@ -99,7 +99,7 @@ Each project builds its own design system from shadcn components before it build
 
 | Layer | Where | What it holds |
 |---|---|---|
-| Tokens | `frontend/src/index.css` | Colours for light and dark, type, radius and depth. Tailwind's own colours are switched off |
+| Tokens | `frontend/src/index.css` | Colours for light and dark, type, radius, depth, motion and row height. Tailwind's own colours are switched off |
 | Components | `frontend/src/components/ui/` | shadcn components, tuned to the project, and nothing shadcn does not have |
 | Patterns | `frontend/src/components/patterns/` | What the product repeats, such as a page header |
 | Screens | `frontend/src/features/`, `frontend/src/routes/` | Arrangement only: flex, grid, gap, padding and width. No colour, font, border, radius or shadow |
@@ -111,15 +111,17 @@ Building it starts with a choice you make by looking, not by reading names of co
 ```bash
 make looks fonts="geist mona-sans host-grotesk" chars="₹"   # the agent has written three palettes; you try every mix
 make looks pick=shown                                       # keep the look on your screen
-make looks pick="Cobalt, Mona Sans, Square"                 # or name a mix
+make looks pick="Cobalt, Mona Sans, Square, Calm, Normal"   # or name a mix
 ```
 
-The first command puts a small bar at the bottom of the running app. It switches colours, font, corners, and light or dark on every page. It refuses a palette with text that is hard to read or a colour left out, and a font that lacks a character you need or whose numbers do not line up in a table. The bar saves what your page shows, so "I like the blue one" is enough: `pick=shown` keeps those colours, font and corners. With two tabs open, the one you used last counts. If the choices have changed since, it refuses. The second command writes your choice to `index.css`, installs that one font, and removes the bar. `make looks pick=none` keeps the look you had. The bar never reaches the finished build.
+The first command puts a small bar at the bottom of the running app. It switches colours, font, corners, motion, row height, and light or dark on every page. It refuses a palette with text that is hard to read or a colour left out, and a font that lacks a character you need or whose numbers do not line up in a table. The bar saves what your page shows, so "I like the blue one" is enough: `pick=shown` keeps those colours, font, corners, motion and row height. With two tabs open, the one you used last counts. If the choices have changed since, it refuses. The second command writes your choice to `index.css`, installs that one font, and removes the bar. `make looks pick=none` keeps the look you had. The bar never reaches the finished build.
 
 - `make component name="select pagination"` adds components from shadcn. A new component often brings stock copies of ones you already tuned, such as `button`. The command puts yours back, lists what is new, and fails until the type check passes. It gives the new files our focus outline and speeds in place of shadcn's soft ring, `transition-all` and times, makes a tooltip wait 500 ms, and prints what it changed.
 - `make design-approved` records in `app.json` that you approved the design system. Until then, `make feature` refuses. `make design-approved stock=1` keeps the starting look on purpose. Claude Code asks you before running it, and the pull request summary lists the change.
 - A new project has `success` and `warning` colours beside `destructive`, readable as text and on their own tint, in light and dark. A palette needs 20 colours for each; the 13 for sidebars and charts are filled in from them. Pages are 1024 px wide, enough for a table, and paragraphs, list rows, form fields and cards stop at a readable width.
 - Motion has three speeds and two curves in `index.css`: 100 ms for hover and press, 150 ms for menus and fades, 250 ms for panels and what changes place or size. With less motion asked for, nothing moves or grows, and colours and fades stay. Components may not use `transition-all`, `ease-in` or a time written by hand. A button that saves takes `busy`, not `disabled`: it keeps its width and the focus, ignores a second press, and shows a spinner once the answer takes longer than 300 ms. A list that loads shows `RowListLoading`, with the same panel and rows, after a second. Numbers in tables and rows have digits of equal width. The browser test of the sample checks that nothing jumps while the notes load slowly.
+- Every project starts Calm, with the 250 ms above and a pressed button that sinks 1 px. Lively takes 400 ms with a small spring, and a pressed button shrinks a little. Still moves nothing. A computer that asks for less motion always gets Still. Rows are Normal, 12 px above and below, or Compact, 6 px; buttons and fields keep their height. A project made before this has neither token, so the bar leaves them out.
+- `ScrollBox` holds a list that scrolls inside a card or a dialog. Its edges fade where there is more, and it can be reached with Tab.
 - Depth has four levels: fields are sunk in, then the page, raised panels, and floating menus. Each has its own shade and shadow, mixed from the palette, so a new palette keeps them. In the dark, a higher level is lighter.
 - Lists are made of rows. A row that was just added opens and shows a grey tint that fades, so you see where it went. A removed row keeps its place and its height, says "Buy milk removed" and offers Undo, with no message that closes by itself. A row or card whose title is an `OpenLink` opens from anywhere on it, and its other buttons still work. A total with its name is a `Stat`. The sample that `make feature` copies removes with Undo: the server fills a `removed_at` column and can restore the row, and removed rows stay until the project decides how long.
 - Icons come from `src/components/icons.tsx`, which passes on the [Lucide](https://lucide.dev) icons the app uses. Everything else takes them from there, and a check says so, so another icon set means changing one file. shadcn's own components keep the icons they come with. Buttons, search fields, field errors, statuses, and empty and error states have them, and so does the sample that `make feature` copies.
@@ -168,7 +170,7 @@ Claude Code and Codex share these skills in every generated project. Each folder
 |---|---|
 | `add-check` | Turns a correction into a check, and proves it by planting the mistake |
 | `build-feature` | Takes a request to a screen you approve, with made-up data, and then to the database and API behind it |
-| `design-system` | Lets you choose colours, font and corners in the running app, builds the design system before the first screen, and puts every later change of look, and every missing component, into it |
+| `design-system` | Lets you choose colours, font, corners, motion and row height in the running app, builds the design system before the first screen, and puts every later change of look, and every missing component, into it |
 | `design-taste` | Applies the rules in `design/taste.md` to every look and screen, and adds to them when you say "learn from this". Sixteen rules come with it; they are yours to change |
 | `product-ux` | Finds out who opens a page and what they decide there, writes it on one page, and waits for your approval |
 | `refactor` | Cleans up a feature that already works, without changing what it does: one pull request records it, the next changes the code |
@@ -219,28 +221,28 @@ uv run --no-project --python 3.13 python tests/run.py isolation             # tw
 uv run --no-project --python 3.13 python tests/run.py update                # an update leaves no conflicts
 ```
 
-Results on 30 December 2026, for this version, on an Apple-silicon Mac. The marked rows were not run again: ** are from 15 December and * from 23 December. The same self-tests run on GitHub, on Linux, for every pull request:
+Results on 2 January 2027, for this version, on an Apple-silicon Mac. The marked rows were not run again: ** are from 15 December, * from 23 December and *** from 30 December. The same self-tests run on GitHub, on Linux, for every pull request:
 
 | Test | Result |
 |---|---|
-| Fresh project, `make verify-fast` | 16 checks pass; 4.5 to 8.2 s with every check run, 3.3 s after a backend edit, 4.5 s after a frontend edit, 0.2 to 0.4 s when nothing changed |
-| Fresh project, `make verify` | 24 checks pass: 47 s the first time, 23 s after that. Before this version it was 48 s and 27 s, for 22 checks. The design guide takes 10 s of it, beside the browser tests, which take 20 s. It never skips a check |
-| A real project with 24 components and 14 patterns, `make verify` | 84 s. Before this version it was 174 s, because the design guide ran after the other browser tests and opened each menu four times |
-| Skipping unchanged checks | 9 of 9 behaviours: every planted mistake in the quick checks still fails right after a skipped, passing run |
-| Planted mistakes | 109 of 109 caught, each by the check that owns it |
-| Commit, push, stop and pull request gates (`gates`) | 32 of 32 behaviours: hidden changes are refused, a draft brief does not block a commit, and a change that switches off its own diff check is still caught. An accepted deletion can be committed, one more deletion is refused, an entry written by hand fails on the pull request without the label, and lost data, an edited migration and a credential cannot be accepted |
+| Fresh project, `make verify-fast` *** | 16 checks pass; 4.5 to 8.2 s with every check run, 3.3 s after a backend edit, 4.5 s after a frontend edit, 0.2 to 0.4 s when nothing changed |
+| Fresh project, `make verify` | 24 checks pass: 47 s the first time, 29 s after that. Before this version it was 39 s and 23 s, with fewer tests of the sample and the design guide. The design guide takes 15 s of the first run, beside the browser tests, which take 30 s. It never skips a check |
+| A real project with 24 components and 14 patterns, `make verify` *** | 84 s. Before this version it was 174 s, because the design guide ran after the other browser tests and opened each menu four times |
+| Skipping unchanged checks *** | 9 of 9 behaviours: every planted mistake in the quick checks still fails right after a skipped, passing run |
+| Planted mistakes | 122 of 122 caught, each by the check that owns it, on GitHub |
+| Commit, push, stop and pull request gates (`gates`) | 33 of 33 behaviours: hidden changes are refused, a draft brief does not block a commit, and a change that switches off its own diff check is still caught. An accepted deletion can be committed, one more deletion is refused, an entry written by hand fails on the pull request without the label, and lost data, an edited migration and a credential cannot be accepted. Taking `--motion-quick` out of `index.css`, which would stop the checks of motion and focus, is refused |
 | Feature names (`features`) | 8 of 8 behaviours: `line_items` and `categories` pass every check once the header links to them, and `returns`, `cases`, `links` and `news` are refused. |
 | Hook scripts, fed sample input | 32 of 32 behaviours, with `make doctor` noticing that they have not run |
-| The design system (`design`) | 26 of 26 behaviours: the guide and the other browser tests share one build, each menu opens on a desktop in light and on a phone in dark, a design problem can be accepted in one place and not in a second, layout and plain words pass, `make component` keeps your files and reports the type check, `make feature` waits for approval, a cream background passes the rendered scan, a table with six columns fits a new project, and form fields and cards are as wide as a line of text |
-| Choosing a look (`looks`) | 35 of 35 behaviours: hard-to-read palettes, missing colours and unsuitable fonts are refused, being offline changes nothing, a pick is written without harming a customised `index.css`, and nothing of the bar reaches the build. A palette of 20 colours is enough, hard-to-read status colours are refused, and `pick=shown`, driven through the real bar in a browser, writes the look on the screen |
+| The design system (`design`) | 28 of 28 behaviours: the guide and the other browser tests share one build, each menu opens on a desktop in light and on a phone in dark, a design problem can be accepted in one place and not in a second, layout and plain words pass, `make component` keeps your files, reports the type check and fits eight new components to the outline and the speeds, `make feature` waits for approval, a cream background passes the rendered scan, a table with six columns fits a new project, and form fields and cards are as wide as a line of text |
+| Choosing a look (`looks`) | 51 of 51 behaviours: hard-to-read palettes, missing colours and unsuitable fonts are refused, being offline changes nothing, a pick is written without harming a customised `index.css`, and nothing of the bar reaches the build. A palette of 20 colours is enough, hard-to-read status colours are refused, and `pick=shown`, driven through the real bar in a browser, writes the look on the screen |
 | Screens and their approval (`screens`) | 17 of 17 behaviours: a page on made-up data passes the quick checks, fails `make verify`, and can be approved without a database; a finished page is approved from its browser test; the next change is named and shown beside the approved pictures; and every check passes after the switch to the real API, with the page still as it was approved |
-| Deleting notes (`remove`) | 14 of 14 behaviours: every check passes without notes, `make feature` then makes a feature that passes every check, and notes that became a real feature, or a migration that drops more than its table, are still refused |
+| Deleting notes (`remove`) | 15 of 15 behaviours: every check passes without notes, `make feature` then makes a feature that passes every check, and notes that became a real feature, or a migration that drops more than its table, are still refused |
 | Drawing screens (`canvas`) | 9 of 9 behaviours: classes the app has never used show up in a drawing, a class without a style is named, an open dialog, menu and select are saved as HTML, and running it again changes no drawing |
-| A frozen browser (`freezes`) | 11 of 11 behaviours: a page that locks up once passes the second time and `make verify` says so; one that locks up every time, a design problem, and a freeze beside a real failure all fail. The freezes were planted |
+| A frozen browser (`freezes`) *** | 11 of 11 behaviours: a page that locks up once passes the second time and `make verify` says so; one that locks up every time, a design problem, and a freeze beside a real failure all fail. The freezes were planted |
 | Old problems (`baseline`) | 28 of 28 behaviours: the problems a project already has are allowed, a new one fails, and the counts only go down |
 | Refactoring (`refactor`) | 23 of 23 behaviours: on a `refactor/` branch, a change to a recorded test, an answer of the API, a picture from before or the database is refused |
-| `copier update` between made-up versions (`update`) | 24 of 24 behaviours: no conflict markers, the app's own files are left alone, the sample that `make feature` copies and the test of the design guide are improved, and a Rust project is refused and left as it is. A Python project made before Rust was removed also updates without a conflict |
-| Two projects side by side | 7 of 7 isolation behaviours |
+| `copier update` between made-up versions (`update`) | 26 of 26 behaviours: no conflict markers, the app's own files are left alone, the sample that `make feature` copies and the test of the design guide are improved, and a Rust project is refused and left as it is. A Python project made before Rust was removed also updates without a conflict |
+| Two projects side by side *** | 7 of 7 isolation behaviours |
 | Two projects, each with its own Docker Postgres * | both pass all 21 checks at the same time, and a note saved in one does not appear in the other |
 | `make setup` then `make doctor` * | works, and is safe to run again |
 | `git commit` and `git push` hooks ** | a bad commit is refused; a good push runs every check |
@@ -265,7 +267,8 @@ Results on 30 December 2026, for this version, on an Apple-silicon Mac. The mark
 - Dark mode in the screens. The design guide is scanned in dark at both widths, but nothing in the sample screens turns dark mode on, so no scan covers them in dark.
 - The GitHub Actions workflows inside a generated project, including `diff-check`, and `scripts/github_ruleset.sh`. They have never run.
 - Changed-line coverage, the migration SQL report and the weekly reports. Written, not run.
-- Safari, Firefox and a real phone. The browser tests use Chromium, at the width of a desktop and of a phone.
+- Safari, Firefox and a real phone. The browser tests use Chromium, at the width of a desktop and of a phone. `ScrollBox` has no `tabindex`, because the lint rules refuse one on a region; Chromium and Firefox let Tab reach a box that scrolls by themselves, and Safari does not.
+- Lively and Still as a person sees them. The tests read the speeds and the press from the page, and check that less motion wins; nobody has judged the spring by eye yet.
 - Windows. The ast-grep call in `frontend/package.json` uses a path that will not work on Windows.
 
 ## Licence

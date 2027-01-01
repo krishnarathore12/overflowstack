@@ -564,7 +564,7 @@ SHARED_CANARIES = [
         append(HINT, "\nexport const Late = ({ on }: { on: boolean }) => <p className={cn('p-2', on && 'text-red-500')}>Late</p>\n"),
         "no-raw-colors",
     ),
-    Canary("one-off size", "frontend-design", replace(ROW_LIST, "py-3", "py-[13px]"), "no-arbitrary-sizes"),
+    Canary("one-off size", "frontend-design", replace(ROW_LIST, "py-(--row-space)", "py-[13px]"), "no-arbitrary-sizes"),
     Canary(
         "card inside a card",
         "frontend-design",
@@ -587,7 +587,7 @@ SHARED_CANARIES = [
     Canary(
         "coloured bar down one side",
         "frontend-design",
-        replace(ROW_LIST, 'className="max-w-prose px-4 py-3 tabular-nums wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 border-primary p-3"'),
+        replace(ROW_LIST, 'className="max-w-prose px-4 py-(--row-space) tabular-nums wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 border-primary p-3"'),
         "side-tab",
     ),
     Canary(
@@ -924,7 +924,7 @@ def command_hooks(args: argparse.Namespace) -> int:
     planted = (
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 text-gray-400"', "no-raw-colors"),
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 rounded-lg border"', "no-own-look"),
-        (ROW_LIST, 'className="max-w-prose px-4 py-3 tabular-nums wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
+        (ROW_LIST, 'className="max-w-prose px-4 py-(--row-space) tabular-nums wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
     )
     for relative, old, new, rule in planted:
         edited = project / relative
@@ -1674,6 +1674,8 @@ def command_design(args: argparse.Namespace) -> int:
     reset(project)
 
     must(["make", "component", "name=table"], project)
+    cells = (project / UI / "table.tsx").read_text()
+    results.append(expect("px-2 py-(--row-space) align-middle" in cells, "make component makes table cells follow the chosen row height", cells[-2500:]))
     create(NOTES_PAGE, TABLE_PAGE)(project)
     create("frontend/e2e/table.spec.ts", TABLE_SPEC)(project)
     done = guide_scan(project, "e2e/table.spec.ts")
@@ -1760,6 +1762,8 @@ const look = (page) =>
     return {
       primary: style.getPropertyValue('--primary'),
       radius: style.getPropertyValue('--radius'),
+      motion: style.getPropertyValue('--motion-panel'),
+      rows: style.getPropertyValue('--row-space'),
       font: getComputedStyle(document.body).fontFamily,
       dark: document.documentElement.classList.contains('dark'),
     }
@@ -1772,6 +1776,8 @@ const first = await open()
 seen.atFirst = await savedAs('Cobalt')
 await choose(first, 'font', 'Mona Sans')
 await choose(first, 'corners', 'Round')
+await choose(first, 'motion', 'Lively')
+await choose(first, 'rows', 'Compact')
 await choose(first, 'light or dark', 'Dark')
 await choose(first, 'colour', 'Forest')
 seen.chosen = await savedAs('Forest')
@@ -1782,6 +1788,12 @@ await choose(second, 'colour', 'Cobalt')
 seen.secondTab = await savedAs('Cobalt')
 await focus(first)
 seen.backInFirst = await savedAs('Forest')
+const calmer = await browser.newContext({ reducedMotion: 'reduce' })
+const asking = await calmer.newPage()
+await asking.goto(`${address}design`)
+await asking.getByLabel('Choose a look').waitFor()
+seen.askingForLess = await look(asking)
+await calmer.close()
 
 const good = file()
 seen.refused = [
@@ -1811,6 +1823,64 @@ await browser.close()
 await server.close()
 process.stdout.write(`\n${JSON.stringify(seen)}\n`)
 """
+MOTION_DRIVER = """import { chromium } from '@playwright/test'
+import { createServer } from 'vite'
+
+const server = await createServer({ logLevel: 'error' })
+await server.listen()
+const [address] = server.resolvedUrls.local
+const browser = await chromium.launch()
+const seen = {}
+for (const reducedMotion of ['no-preference', 'reduce']) {
+  const page = await browser.newPage({ reducedMotion })
+  await page.goto(`${address}design`)
+  await page.getByRole('heading', { name: 'Design system', level: 1 }).waitFor()
+  seen[reducedMotion] = await page.evaluate(() => {
+    const slide = document.createElement('div')
+    slide.style.setProperty('--tw-enter-scale', '0.95')
+    slide.style.setProperty('--tw-exit-translate-y', '8px')
+    slide.style.transitionDuration = 'var(--motion-panel)'
+    document.body.append(slide)
+    const root = getComputedStyle(document.documentElement)
+    const style = getComputedStyle(slide)
+    return {
+      panel: style.transitionDuration,
+      move: root.getPropertyValue('--press-move').trim(),
+      size: root.getPropertyValue('--press-size').trim(),
+      zoom: style.getPropertyValue('--tw-enter-scale').trim(),
+      slide: style.getPropertyValue('--tw-exit-translate-y').trim(),
+    }
+  })
+  await page.close()
+}
+await browser.close()
+await server.close()
+process.stdout.write(`\n${JSON.stringify(seen)}\n`)
+"""
+LIVELY = {"panel": "0.4s", "move": "0px", "size": "0.97", "zoom": "0.95", "slide": "8px"}
+CALM = {"panel": "0.25s", "move": "1px", "size": "1", "zoom": "0.95", "slide": "8px"}
+STILL = {"panel": "0s", "move": "0px", "size": "1", "zoom": "1", "slide": "0"}
+
+
+def motion_seen(project: Path) -> dict[str, dict[str, str]]:
+    (project / "frontend/test-results").mkdir(exist_ok=True)
+    (project / "frontend/test-results/motion.mjs").write_text(MOTION_DRIVER)
+    done = run(["node", "test-results/motion.mjs"], project / "frontend", timeout=300)
+    try:
+        return json.loads(done.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        return {"failed": {"output": done.stdout + done.stderr}}
+
+
+def picked_again(project: Path, kept: Path, words: str) -> tuple[subprocess.CompletedProcess[str], str, dict[str, dict[str, str]]]:
+    shutil.rmtree(project / LOOKS, ignore_errors=True)
+    shutil.copytree(kept, project / LOOKS)
+    done = run(["make", "looks", f"pick={words}"], project)
+    return done, (project / STYLES).read_text(), motion_seen(project)
+
+
+def top_root(css: str) -> dict[str, str]:
+    return dict(COLOUR.findall(css.split("\n:root {", 1)[1].split("}", 1)[0]))
 
 
 def tinted(project: Path, hue: int) -> dict[str, dict[str, str]]:
@@ -1841,10 +1911,11 @@ def shown_look(project: Path, offered: dict[str, dict[str, dict[str, str]]], cha
     except (IndexError, ValueError):
         return [*results, expect(False, "the bar can be driven in a browser", done.stdout + done.stderr)]
     said = json.dumps(seen, indent=1)
-    chosen = {"colour": "Forest", "font": "Mona Sans", "corners": "Round", "light or dark": "Dark"}
+    chosen = {"colour": "Forest", "font": "Mona Sans", "corners": "Round", "motion": "Lively", "rows": "Compact", "light or dark": "Dark"}
     forest = offered["Forest"]["dark"]["primary"]
-    results.append(expect(seen["atFirst"] == {"colour": "Cobalt", "font": "Geist", "corners": "Soft", "light or dark": "Light"}, "the bar saves what it shows before the user touches it", said))
-    results.append(expect(seen["chosen"] == chosen and seen["look"]["primary"] == forest and seen["look"]["dark"] and "Mona Sans Variable" in seen["look"]["font"], "the bar saves the colours, font, corners and mode that the page shows", said))
+    results.append(expect(seen["atFirst"] == {"colour": "Cobalt", "font": "Geist", "corners": "Soft", "motion": "Calm", "rows": "Normal", "light or dark": "Light"}, "the bar saves what it shows before the user touches it", said))
+    results.append(expect(seen["chosen"] == chosen and seen["look"]["primary"] == forest and seen["look"]["dark"] and "Mona Sans Variable" in seen["look"]["font"] and seen["look"]["motion"] == "400ms" and seen["look"]["rows"] == "6px", "the bar saves the colours, font, corners, motion, rows and mode that the page shows", said))
+    results.append(expect(seen["askingForLess"]["motion"] == "0ms" and seen["askingForLess"]["rows"] == "6px", "with Lively in the bar, a computer that asks for less motion still sees none", said))
     results.append(expect(seen["newTab"] == seen["look"], "a new tab opens with the look that was chosen last", said))
     results.append(expect(seen["secondTab"]["colour"] == "Cobalt" and seen["backInFirst"] == chosen, "with two tabs, the one used last decides", said))
     results.append(expect(seen["refused"] == [400, 400, 400, 409, 405, 405] and seen["untouched"], "the dev server refuses choices that are not offered, out of date or not from the bar", said))
@@ -1852,7 +1923,7 @@ def shown_look(project: Path, offered: dict[str, dict[str, dict[str, str]]], cha
     results.append(expect(seen["afterReload"]["primary"] == changed["dark"]["primary"] and seen["afterReload"]["dark"], "an open page reloads to show the new palettes", said))
     css = (project / STYLES).read_text()
     light, dark = (dict(COLOUR.findall(css.split(f"\n{opener} {{", 1)[1].split("}", 1)[0])) for opener in (":root", ".dark"))
-    written = light["primary"] == changed["light"]["primary"] and dark["primary"] == changed["dark"]["primary"] and light["radius"] == "1rem" and "'Mona Sans Variable'" in css
+    written = light["primary"] == changed["light"]["primary"] and dark["primary"] == changed["dark"]["primary"] and light["radius"] == "1rem" and light["motion-panel"] == "400ms" and light["row-space"] == "6px" and "'Mona Sans Variable'" in css
     results.append(expect(written and "seen in: Dark" in seen["picked"], "pick=shown writes the look on the screen and prints it", seen["picked"] + css[:900]))
     results.append(expect(seen["afterPick"] not in (200, 204) and not seen["leftBehind"], "nothing can be saved once the look is picked", said))
     return results
@@ -1891,6 +1962,8 @@ def command_looks(args: argparse.Namespace) -> int:
     refused("chart colours that would be hard to see are not filled in", [], "Dusk, light: chart-1, filled in from primary, on background is hard to see")
     offer(project, {"Shown": cobalt})
     refused("a palette cannot be called Shown", [], "Shown: pick another name")
+    offer(project, {"Calm": cobalt})
+    refused("a palette cannot share its name with a choice of motion", [], "Calm: pick another name, because it is also a choice of corners, motion or rows")
     full, cobalt = cobalt, main_only
     offer(project, {"Cobalt": cobalt, "Forest": forest})
     refused("a font without the rupee sign is refused", ["fonts=golos-text", "chars=₹"], "Golos Text cannot write ₹")
@@ -1902,6 +1975,8 @@ def command_looks(args: argparse.Namespace) -> int:
     offered = json.loads((bar / "options.json").read_text())["palettes"]["Cobalt"] if (bar / "options.json").is_file() else {}
     whole = bool(offered) and all(len(cobalt[mode]) == 20 and set(offered[mode]) == set(full[mode]) for mode in ("light", "dark"))
     results.append(expect(whole, "a palette of 18 main colours plus success and warning is accepted, and the sidebar and chart colours are filled in", json.dumps(offered)))
+    groups = json.loads((bar / "groups.json").read_text())["groups"] if (bar / "groups.json").is_file() else {}
+    results.append(expect(groups.get("motion") == ["Calm", "Lively", "Still"] and groups.get("rows") == ["Normal", "Compact"] and "Lively, Still" in done.stdout, "motion and row height are offered in the bar, starting from what the project has", json.dumps(groups) + done.stdout))
     refused("offline, new fonts give a clear message and the old options stay", ["fonts=inter"], "Could not reach the package registry", OFFLINE)
     refused("a pick that was not offered is refused", ["pick=Cobalt, Arial"], "'Arial' is not one of the choices")
     offered_id = json.loads((bar / "groups.json").read_text())["id"]
@@ -1913,6 +1988,9 @@ def command_looks(args: argparse.Namespace) -> int:
     results.append(expect(built.returncode == 0 and not leaked, "nothing of the bar or the saved look reaches the finished build or git", ", ".join(leaked) or built.stdout))
 
     refused("a pick that leaves out the font is refused", ["pick=Cobalt, Square"], "Also name the font")
+    refused("a pick that leaves out the motion and the row height is refused", ["pick=Cobalt, Mona Sans, Square"], "Also name the motion and the rows")
+    refused("a motion that was not offered is refused", ["pick=Cobalt, Mona Sans, Square, Bouncy, Normal"], "'Bouncy' is not one of the choices")
+    refused("two motions in one pick are refused", ["pick=Cobalt, Mona Sans, Square, Calm, Still, Normal"], "Calm and Still are both for motion")
     done = run(["make", "screen", "name=notes"], project)
     results.append(expect(done.returncode != 0 and "A look is still being chosen" in done.stdout and "No picture was saved" in done.stdout, "no picture of a screen is taken while the bar is up", done.stdout + done.stderr))
     kept_bar = project / "frontend/.looks-kept"
@@ -1925,11 +2003,18 @@ def command_looks(args: argparse.Namespace) -> int:
     customised = (project / STYLES).read_text().replace("\n@custom-variant", webfont + "\n@custom-variant", 1)
     customised = customised.replace("    --primary: oklch(0.205 0 0);\n", "    /* --primary: #111; */\n    --primary: oklch(0.205 0 0);\n", 1)
     (project / STYLES).write_text(customised)
-    done = run(["make", "looks", "pick=Cobalt, Mona Sans, Square"], project)
+    kept_bar = Path(tempfile.mkdtemp()) / "looks"
+    shutil.copytree(project / LOOKS, kept_bar)
+    done = run(["make", "looks", "pick=Cobalt, Mona Sans, Square, Lively, Compact"], project)
     css = (project / STYLES).read_text()
     manifest = (project / "frontend/package.json").read_text()
     written = all(text in css for text in ("'Mona Sans Variable'", "--radius: 0.125rem;", f"--foreground: {cobalt['light']['foreground']};", f"--foreground: {cobalt['dark']['foreground']};"))
     results.append(expect(done.returncode == 0 and written and "mona-sans" in manifest and "geist" not in css + manifest, "make looks pick= writes the colours, font and corners and swaps the font package", done.stdout + done.stderr))
+    root = top_root(css)
+    lively = root.get("motion-panel") == "400ms" and root.get("press-size") == "0.97" and root.get("ease-move", "").startswith("linear(") and root.get("row-space") == "6px"
+    results.append(expect(lively and "@media (prefers-reduced-motion: reduce) {" in css and "Still." in done.stdout, "a named pick writes the motion and the row height, and leaves the less-motion rules alone", done.stdout + css))
+    seen = motion_seen(project)
+    results.append(expect(seen.get("no-preference") == LIVELY and seen.get("reduce") == STILL, "with Lively written, a computer that asks for less motion gets no motion, no press and no slide", json.dumps(seen)))
     blocks = {mode: dict(COLOUR.findall(css.split(f"\n{opener} {{", 1)[1].split("}", 1)[0])) for mode, opener in (("light", ":root"), ("dark", ".dark"))}
     results.append(expect(bool(offered) and all(blocks[mode].get(name) == value for mode in ("light", "dark") for name, value in offered[mode].items()), "every colour of the palette is written, in light and in dark, with the ones that were filled in", css[:3000]))
     untouched = webfont in css and "/* --primary: #111; */" in css and f"\n    --primary: {cobalt['light']['primary']};" in css
@@ -1939,8 +2024,40 @@ def command_looks(args: argparse.Namespace) -> int:
     done = run(["make", "check", "name=frontend-design,frontend-format,frontend-types,frontend-unused"], project)
     results.append(expect(done.returncode == 0, "the project passes its design, format, type and unused-package checks with the new look", done.stdout + done.stderr))
     done = guide_scan(project)
-    results.append(expect(done.returncode == 0, "the design guide passes the rendered scan with the new look", done.stdout + done.stderr))
+    results.append(expect(done.returncode == 0, "the design guide passes the rendered scan with the new look, lively and compact", done.stdout + done.stderr))
+    done, css, seen = picked_again(project, kept_bar, "Cobalt, Mona Sans, Square, Still, Normal")
+    root = top_root(css)
+    still = root.get("motion-panel") == "0ms" and root.get("row-space") == "12px" and "@media (prefers-reduced-motion: reduce), all {" in css
+    results.append(expect(done.returncode == 0 and still and seen.get("no-preference") == STILL and seen.get("reduce") == STILL, "Still turns off motion, press and slides for everyone", done.stdout + css + json.dumps(seen)))
+    done = run(["make", "check", "name=frontend-format"], project)
+    results.append(expect(done.returncode == 0, "index.css is still formatted after Still", done.stdout + done.stderr))
+    done, css, seen = picked_again(project, kept_bar, "Cobalt, Mona Sans, Square, Calm, Normal")
+    root = top_root(css)
+    calm = root.get("motion-panel") == "250ms" and root.get("press-move") == "1px" and ", all" not in css and "@media (prefers-reduced-motion: reduce) {" in css
+    results.append(expect(done.returncode == 0 and calm and seen.get("no-preference") == CALM and seen.get("reduce") == STILL, "a later pick of Calm undoes Still", done.stdout + css + json.dumps(seen)))
+    shutil.rmtree(kept_bar.parent, ignore_errors=True)
     reset(project)
+    shutil.rmtree(project / LOOKS, ignore_errors=True)
+    offer(project, {"Cobalt": cobalt})
+    styles = (project / STYLES).read_text()
+    (project / STYLES).write_text(styles.replace("    --motion-panel: 250ms;\n", "    --motion-panel: 300ms;\n", 1).replace("    --row-space: 12px;\n", "    --row-space: 8px;\n", 1))
+    done = run(["make", "looks"], project)
+    groups = json.loads((bar / "groups.json").read_text())["groups"] if (bar / "groups.json").is_file() else {}
+    results.append(expect(done.returncode == 0 and groups.get("motion") == ["Current motion", "Calm", "Lively", "Still"] and groups.get("rows") == ["Current rows", "Normal", "Compact"], "a motion and a row height of the project's own are offered first, as Current", json.dumps(groups) + done.stdout))
+    done = run(["make", "looks", "pick=Cobalt, Soft, Current motion, Current rows"], project)
+    root = top_root((project / STYLES).read_text())
+    results.append(expect(done.returncode == 0 and root.get("motion-panel") == "300ms" and root.get("row-space") == "8px", "picking Current keeps the project's own motion and row height", done.stdout + done.stderr))
+    reset(project)
+    offer(project, {"Cobalt": cobalt})
+    older = [line for line in (project / STYLES).read_text().splitlines(keepends=True) if "--motion-quick:" not in line and "--row-space:" not in line]
+    (project / STYLES).write_text("".join(older))
+    done = run(["make", "looks"], project)
+    groups = json.loads((bar / "groups.json").read_text())["groups"] if (bar / "groups.json").is_file() else {"failed": True}
+    results.append(expect(done.returncode == 0 and "motion" not in groups and "rows" not in groups and "Motion:" not in done.stdout, "an older index.css, without --motion-quick and --row-space, is offered no motion and no row height", json.dumps(groups) + done.stdout))
+    done = run(["make", "looks", "pick=Cobalt, Soft"], project)
+    results.append(expect(done.returncode == 0 and "motion: not offered" in done.stdout and "rows: not offered" in done.stdout, "an older project can still pick a look", done.stdout + done.stderr))
+    reset(project)
+    shutil.rmtree(project / LOOKS, ignore_errors=True)
     must(["pnpm", "install", "--frozen-lockfile", "--silent"], project / "frontend")
     results += shown_look(project, {"Cobalt": cobalt, "Forest": forest}, tinted(project, 30))
     reset(project)

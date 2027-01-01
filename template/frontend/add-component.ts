@@ -62,6 +62,8 @@ const CHANGES: [RegExp, string[]][] = [
 ]
 const COLOURS = new Set(['color', 'background-color', 'border-color'])
 const TOOLTIP_WAIT = /\bdelayDuration = 0\b/
+const TABLE_CELL = /"p-2 align-middle/
+const ROW_SPACE = /--row-space\s*:/
 
 function say(line = ''): void {
   process.stdout.write(`${line}\n`)
@@ -372,6 +374,10 @@ function fit(paths: string[]): Map<string, string[]> {
     if (TOOLTIP_WAIT.test(after)) {
       after = after.replace(TOOLTIP_WAIT, 'delayDuration = 500')
       noted('a tooltip waits 500 ms before the first one opens')
+    }
+    if (TABLE_CELL.test(after) && ROW_SPACE.test(readText(STYLES) ?? '')) {
+      after = after.replace(TABLE_CELL, '"px-2 py-(--row-space) align-middle')
+      noted('table cells follow the chosen row height')
     }
     if (after !== before) {
       writeFileSync(full, after)

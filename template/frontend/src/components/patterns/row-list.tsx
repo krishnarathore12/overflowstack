@@ -83,7 +83,7 @@ export function Row({ children, actions, fresh = false, removed }: RowProps) {
               isRemoved && 'invisible',
             )}
           >
-            <div className="max-w-prose px-4 py-3 tabular-nums wrap-anywhere in-data-[slot=card]:px-0">
+            <div className="max-w-prose px-4 py-(--row-space) tabular-nums wrap-anywhere in-data-[slot=card]:px-0">
               {children}
             </div>
             {actions !== undefined && (
@@ -118,7 +118,7 @@ export function RemovedRow({
   return (
     <div
       data-slot="removed-row"
-      className="flex flex-col gap-1 px-4 py-2 in-data-[slot=card]:px-0"
+      className="flex flex-col gap-1 px-4 py-[calc(var(--row-space)-4px)] in-data-[slot=card]:px-0"
     >
       <div className="flex items-center justify-between gap-2">
         <p id={said} className="flex min-w-0 gap-1 text-muted-foreground">

@@ -25,6 +25,7 @@ import {
   RowList,
   RowListLoading,
 } from '@/components/patterns/row-list'
+import { ScrollBox } from '@/components/patterns/scroll-box'
 import { Stat } from '@/components/patterns/stat'
 import { Button } from '@/components/ui/button'
 import {
@@ -66,6 +67,7 @@ import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
 
 const colours = [
   { name: 'Background', swatch: 'h-12 bg-background' },
@@ -323,7 +325,7 @@ const speeds = [
       'rounded-lg bg-popover px-3 py-2 shadow-lg ring-1 ring-foreground/10 transition-[opacity,visibility] duration-(--motion-menu) ease-(--ease-enter) data-[state=closed]:invisible data-[state=closed]:opacity-0',
   },
   {
-    name: 'Panel, 250 ms: dialogs, side panels and a row that opens. With less motion it is 0 ms.',
+    name: 'Panel: dialogs, side panels and a row that opens. 250 ms when calm, 400 ms when lively, and none when still or when less motion is asked for.',
     label: 'Open and close a panel',
     text: 'A panel opens as far as it must, and then it is still.',
     shape:
@@ -353,6 +355,31 @@ function Speed({ speed }: { speed: (typeof speeds)[number] }) {
   )
 }
 
+function Mover() {
+  const [moved, setMoved] = useState(false)
+  return (
+    <Example label="What changes place, at the speed of a panel">
+      <Button
+        variant="outline"
+        aria-pressed={moved}
+        onClick={() => {
+          setMoved(!moved)
+        }}
+      >
+        Move it
+      </Button>
+      <div className="w-40">
+        <div
+          className={cn(
+            'h-10 w-20 rounded-lg bg-card shadow-sm ring-1 ring-foreground/10 transition-[translate] duration-(--motion-panel) ease-(--ease-move)',
+            moved && 'translate-x-20',
+          )}
+        />
+      </div>
+    </Example>
+  )
+}
+
 function Motion() {
   return (
     <Section title="Motion">
@@ -360,12 +387,13 @@ function Motion() {
         Motion shows what changed. It is short, never decoration, and never for
         what the keyboard starts.
       </Hint>
-      <Example label="Quick, 100 ms: hover and press, and anything that leaves.">
-        <Button variant="outline">Hover or press</Button>
+      <Example label="Quick, 100 ms: hover and press, and anything that leaves. Hold it: it sinks, shrinks a little, or stays.">
+        <Button variant="outline">Press and hold</Button>
       </Example>
       {speeds.map((speed) => (
         <Speed key={speed.name} speed={speed} />
       ))}
+      <Mover />
     </Section>
   )
 }
@@ -981,6 +1009,38 @@ function PageHeaders() {
   )
 }
 
+const changes = Array.from(
+  { length: 12 },
+  (_, index) => `Version ${12 - index}: lists open faster`,
+)
+
+function ScrollBoxes() {
+  return (
+    <Section title="Scroll box">
+      <Hint>
+        The edges fade where there is more to scroll. Keyboard users can reach
+        it with Tab and scroll it with the arrow keys.
+      </Hint>
+      <ScrollBox label="Changes" className="max-h-40">
+        {changes.map((change) => (
+          <p key={change} className="py-1">
+            {change}
+          </p>
+        ))}
+      </ScrollBox>
+      <InCard>
+        <ScrollBox label="Changes in a card" className="max-h-48">
+          <RowList>
+            {changes.map((change) => (
+              <Row key={change}>{change}</Row>
+            ))}
+          </RowList>
+        </ScrollBox>
+      </InCard>
+    </Section>
+  )
+}
+
 function Hints() {
   return (
     <Section title="Hint">
@@ -1023,6 +1083,7 @@ export function DesignGuide() {
       <RowLists />
       <OpenLinks />
       <Stats />
+      <ScrollBoxes />
       <Hints />
     </div>
   )
