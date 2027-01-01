@@ -2128,7 +2128,7 @@ def finished_page(project: Path) -> list[bool]:
     approved = saved_pictures(kept)
     states = {name.partition("--")[0] for name in approved}
     widths = {re.sub(r".*-(\d+)\.png", r"\1", name) for name in approved}
-    results.append(expect(done.returncode == 0 and len(states) == 4 and widths == {"1280", "390"} and len(approved) == 8 and not (project / "design/notes/data-desktop.png").exists(), "a finished page is approved from its browser test, without made-up data, in each state on a desktop and a phone", done.stdout + done.stderr + str(sorted(approved))))
+    results.append(expect(done.returncode == 0 and len(states) == 5 and widths == {"1280", "390"} and len(approved) == 10 and not (project / "design/notes/data-desktop.png").exists(), "a finished page is approved from its browser test, without made-up data, in each state on a desktop and a phone", done.stdout + done.stderr + str(sorted(approved))))
     done = run(["make", "check", "name=browser-tests"], project)
     results.append(expect(done.returncode == 0 and NOT_JUDGED in done.stdout and "Changed since" not in done.stdout and "not compared" not in done.stdout, "a page that did not change since then is not named", done.stdout))
     replace(PAGE_HEADER, "<h1>", '<h1 className="text-primary underline">')(project)
@@ -2137,7 +2137,7 @@ def finished_page(project: Path) -> list[bool]:
     done = run(["make", "screen", "name=notes"], project)
     page = (drafts / "compare.html").read_text() if (drafts / "compare.html").is_file() else ""
     both = all(f'src="{side}/{name}"' in page and (drafts / side / name).is_file() for name in approved for side in ("approved", "now"))
-    results.append(expect(done.returncode == 0 and "8 of 8 differ" in done.stdout and both and saved_pictures(kept) == approved, "make screen puts the new pictures beside the approved ones, and approves nothing", done.stdout + done.stderr))
+    results.append(expect(done.returncode == 0 and "10 of 10 differ" in done.stdout and both and saved_pictures(kept) == approved, "make screen puts the new pictures beside the approved ones, and approves nothing", done.stdout + done.stderr))
     (kept / "made-with.txt").write_text("another computer\n")
     done = run(["make", "check", "name=browser-tests"], project)
     results.append(expect(done.returncode == 0 and "so not compared: notes" in done.stdout and "Changed since" not in done.stdout, "pictures from another computer are not compared, and it says so", done.stdout))
@@ -2161,7 +2161,7 @@ def command_screens(args: argparse.Namespace) -> int:
 
     hooks = project / INVOICES / "hooks.ts"
     real = hooks.read_text()
-    faked = replace_once(real, "import { createInvoice, listInvoices } from './api'\n", "import { createInvoice } from './api'\nimport { listInvoices } from './sample'\n", hooks)
+    faked = replace_once(real, "import { createInvoice, listInvoices, removeInvoice, restoreInvoice } from './api'\n", "import { createInvoice, removeInvoice, restoreInvoice } from './api'\nimport { listInvoices } from './sample'\n", hooks)
     hooks.write_text(replace_once(faked, "() => listInvoices(search)", "listInvoices", hooks))
     sample = project / INVOICES / "sample.ts"
     sample.write_text(INVOICE_SAMPLE)
@@ -2180,7 +2180,7 @@ def command_screens(args: argparse.Namespace) -> int:
     done = run(["make", "screen", "name=invoices"], project, NO_DATABASE)
     shown = saved_pictures(drafts)
     states = {name.partition("--")[0] for name in shown}
-    results.append(expect(done.returncode == 0 and len(shown) == 8 and len(states) == 4 and not kept.exists(), "make screen shows a page on made-up data without a database or an API, and approves nothing", done.stdout + done.stderr))
+    results.append(expect(done.returncode == 0 and len(shown) == 10 and len(states) == 5 and not kept.exists(), "make screen shows a page on made-up data without a database or an API, and approves nothing", done.stdout + done.stderr))
     done = run(["make", "screen-approved", "name=invoices"], project, NO_DATABASE)
     approved = saved_pictures(kept)
     results.append(expect(done.returncode == 0 and approved == shown, "make screen-approved keeps those pictures beside the brief", done.stdout + done.stderr))
