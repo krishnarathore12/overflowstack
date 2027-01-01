@@ -17,5 +17,6 @@ What good looks like in this project. The `design-taste` skill reads this file. 
 13. **Keep what was approved.** Change only what was named.
 14. **Selling pages: one strong idea from the subject, with real art.** No pills, blur or frames.
 15. **No small capital labels and no arrows on links.** Use size, weight and grey, and say where a link goes.
+16. **Motion shows what changed.** It is short, and never decoration.
 
 Fonts, colourful or plain icons, and light or dark are open. Show options for each product instead of guessing.

@@ -1,7 +1,7 @@
 import { getRouteApi } from '@tanstack/react-router'
 
 import { CircleAlert, RotateCw } from '@/components/icons'
-import { Row, RowList } from '@/components/patterns/row-list'
+import { Row, RowList, RowListLoading } from '@/components/patterns/row-list'
 import { RequestId } from '@/components/request-id'
 import { Button } from '@/components/ui/button'
 import {
@@ -11,7 +11,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty'
-import { Skeleton } from '@/components/ui/skeleton'
 
 import { useNotes } from '../hooks'
 import { NotePages } from './note-pages'
@@ -24,14 +23,7 @@ export function NoteList() {
   const notes = useNotes(search)
 
   if (notes.isPending) {
-    return (
-      <div className="flex flex-col gap-6 py-4">
-        <output className="sr-only">Loading notes…</output>
-        <Skeleton className="h-4 w-2/3" />
-        <Skeleton className="h-4 w-1/2" />
-        <Skeleton className="h-4 w-3/5" />
-      </div>
-    )
+    return <RowListLoading rows={5} label="Loading notes…" />
   }
   if (notes.isError) {
     return (
@@ -46,7 +38,8 @@ export function NoteList() {
         <EmptyContent>
           <Button
             variant="outline"
-            disabled={notes.isFetching}
+            busy={notes.isFetching}
+            busyLabel="Loading notes"
             onClick={() => {
               void notes.refetch()
             }}

@@ -36,6 +36,32 @@ const NOISE =
   /^\s+at\s|^\s*(file|node):\/\/|Something went wrong|If the problem persists|try a previous version|npx shadcn@/
 const SHADCN_NOTE = /Remember to [^\n]*/g
 const MOST_SHOWN_LINES = 15
+const OUR_OUTLINE = [
+  'focus-visible:outline-2',
+  'focus-visible:outline-offset-2',
+  'focus-visible:outline-ring',
+]
+const SOFT_RING =
+  /^(?:ring-3|ring-\[3px\]|ring-ring\/50|border-ring|ring-destructive\/\d+|border-destructive\/\d+|outline-1|outline-ring)$/
+const NO_OUTLINE = new Set(['outline-none', 'outline-hidden'])
+const SPEEDS: Record<string, string> = {
+  'duration-100': 'duration-(--motion-menu)',
+  'duration-200': 'duration-(--motion-panel)',
+}
+const OPENS = /^animate-(?:accordion|collapsible)-/
+const CHANGES: [RegExp, string[]][] = [
+  [
+    /^(?:bg|text|border|fill|stroke|decoration)-/,
+    ['color', 'background-color', 'border-color'],
+  ],
+  [/^(?:shadow|ring|inset-ring|inset-shadow)(?:-|$)/, ['box-shadow']],
+  [/^opacity-/, ['opacity']],
+  [/^-?translate-/, ['translate']],
+  [/^-?scale-/, ['scale']],
+  [/^-?rotate-/, ['rotate']],
+]
+const COLOURS = new Set(['color', 'background-color', 'border-color'])
+const TOOLTIP_WAIT = /\bdelayDuration = 0\b/
 
 function say(line = ''): void {
   process.stdout.write(`${line}\n`)
@@ -238,7 +264,126 @@ function add(names: string[]): number {
     say(shortReason(done.error?.message ?? output))
     return 1
   }
-  return report(names, added, kept, before, output)
+  return report(names, added, kept, before, output, fit(added))
+}
+
+function variantsOf(name: string): { variants: string[]; utility: string } {
+  const variants: string[] = []
+  let depth = 0
+  let start = 0
+  for (const [index, letter] of name.split('').entries()) {
+    depth += Number('[('.includes(letter)) - Number('])'.includes(letter))
+    if (letter === ':' && depth === 0) {
+      variants.push(name.slice(start, index))
+      start = index + 1
+    }
+  }
+  return { variants, utility: name.slice(start) }
+}
+
+function namedTransition(classes: string[]): string {
+  const named = new Set<string>()
+  for (const name of classes) {
+    const { variants, utility } = variantsOf(name)
+    if (variants.length === 0 || variants.includes('focus-visible')) {
+      continue
+    }
+    for (const [family, properties] of CHANGES) {
+      if (family.test(utility)) {
+        properties.forEach((property) => named.add(property))
+      }
+    }
+  }
+  if ([...named].every((one) => COLOURS.has(one))) {
+    return 'transition-colors'
+  }
+  return named.size === 1 && named.has('opacity')
+    ? 'transition-opacity'
+    : `transition-[${[...named].join(',')}]`
+}
+
+function fitClasses(text: string, noted: (change: string) => void): string {
+  const classes = text.split(' ')
+  const focus = classes.filter((name) =>
+    variantsOf(name).variants.some((variant) => variant.startsWith('focus')),
+  )
+  const softRing = focus.some((name) => {
+    const { variants, utility } = variantsOf(name)
+    return variants.includes('focus-visible') && SOFT_RING.test(utility)
+  })
+  const hidden = classes.some((name) => NO_OUTLINE.has(name))
+  let fitted = classes
+  if (softRing || (hidden && focus.length === 0)) {
+    fitted = fitted.filter((name) => {
+      const { variants, utility } = variantsOf(name)
+      return (
+        !NO_OUTLINE.has(name) &&
+        !(variants.includes('focus-visible') && SOFT_RING.test(utility))
+      )
+    })
+    fitted.push(...OUR_OUTLINE.filter((name) => !fitted.includes(name)))
+    noted(
+      softRing
+        ? 'the soft focus ring -> a solid outline'
+        : `${classes.find((name) => NO_OUTLINE.has(name)) ?? ''} -> a solid outline`,
+    )
+  }
+  fitted = fitted.map((name) => {
+    const { variants, utility } = variantsOf(name)
+    const prefix = variants.map((variant) => `${variant}:`).join('')
+    if (utility === 'transition-all') {
+      const named = namedTransition(fitted)
+      noted(`transition-all -> ${named}`)
+      return `${prefix}${named}`
+    }
+    const speed = SPEEDS[utility]
+    if (speed !== undefined) {
+      noted(`${utility} -> ${speed}`)
+      return `${prefix}${speed}`
+    }
+    return name
+  })
+  const opens = fitted.some((name) => OPENS.test(variantsOf(name).utility))
+  const timed = fitted.some((name) =>
+    variantsOf(name).utility.startsWith('duration-'),
+  )
+  if (opens && !timed) {
+    fitted.push('duration-(--motion-panel)', 'ease-(--ease-move)')
+    noted('opening -> duration-(--motion-panel)')
+  }
+  return fitted.join(' ')
+}
+
+function fit(paths: string[]): Map<string, string[]> {
+  const fitted = new Map<string, string[]>()
+  for (const path of paths.filter((one) => one.endsWith('.tsx'))) {
+    const full = join(frontend, path)
+    const before = readFileSync(full, 'utf8')
+    const changes = new Map<string, number>()
+    const noted = (change: string) => {
+      changes.set(change, (changes.get(change) ?? 0) + 1)
+    }
+    let after = before.replaceAll(/"([^"\n]*)"/g, (whole, text: string) =>
+      /\s/.test(text) ||
+      /^(?:transition-all|duration-\d+|outline-none)$/.test(text)
+        ? `"${fitClasses(text, noted)}"`
+        : whole,
+    )
+    if (TOOLTIP_WAIT.test(after)) {
+      after = after.replace(TOOLTIP_WAIT, 'delayDuration = 500')
+      noted('a tooltip waits 500 ms before the first one opens')
+    }
+    if (after !== before) {
+      writeFileSync(full, after)
+      fitted.set(
+        path,
+        [...changes].map(([change, times]) =>
+          times === 1 ? change : `${change} (${times})`,
+        ),
+      )
+    }
+  }
+  return fitted
 }
 
 function list(paths: string[]): void {
@@ -363,6 +508,7 @@ function report(
   kept: string[],
   before: Map<string, Buffer>,
   output: string,
+  fitted: Map<string, string[]>,
 ): number {
   const missing = names.filter(
     (name) => !existsSync(join(frontend, `src/components/ui/${name}.tsx`)),
@@ -382,6 +528,14 @@ function report(
     say(
       `shadcn wrote no file for '${name}': it has no ${name} in the ${style} style.${other === undefined ? ' Pick another component, or stop and ask the user.' : ` Use ${other} instead: \`make component name=${other}\`.`}`,
     )
+  }
+  if (fitted.size > 0) {
+    say(
+      'Fitted to the design system, in the new files only. Check what is left with `make check name=frontend-design`:',
+    )
+    for (const [path, changes] of fitted) {
+      say(`  ${path}: ${changes.join(', ')}`)
+    }
   }
   if (kept.length > 0) {
     say(

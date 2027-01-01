@@ -28,6 +28,10 @@ Four levels, each with one shade and one shadow. Use them for every new componen
 
 `shadow-main` is for the main button only. Rows and text stay flat. In the dark a shadow hardly shows, so a higher level is lighter: keep `background`, `card` and `popover` apart in every palette.
 
+## Motion
+
+Motion shows what changed. It is short, never decoration, and never for what the keyboard starts or what people see many times a day. Use `duration-(--motion-quick)` for hover, press and what leaves, `duration-(--motion-menu)` for menus, tooltips and fades, and `duration-(--motion-panel)` for dialogs, side panels and anything that changes place or size, with `ease-(--ease-enter)` for what appears and `ease-(--ease-move)` for what moves. Name what changes, not `transition-all`. When less motion is asked for, `--motion-panel` is 0 and shadcn's slides and zooms stop, so only colours and fades are left. While a button saves, give it `busy`, not `disabled`; on a form that stays on the page, `done` shows a tick until something changes. While a list loads, show `RowListLoading` with as many rows as a usual answer. Checks refuse the rest and name it.
+
 ## Icons
 
 Icons come from `frontend/src/components/icons.tsx`, which passes on the ones the app uses. Export a new one there. To change the icon set, change that file only, and keep its names. Give one to an action, a search field, a status, an error or an empty state, so it is recognised faster. Put it before the text, as `<Plus data-icon="inline-start" />`, and put a search icon in an `InputGroup`. A button with only an icon needs an `aria-label`. Use the same icon for the same action everywhere. Leave icons out where they would repeat, such as the same one on every row, and out of headings.
@@ -66,7 +70,7 @@ Then update the guide, run `make check name=browser-tests,design-guide`, and loo
 ## Add a missing component
 
 1. **Get it.** If shadcn has it, run `make component name="radio-group pagination"`, with shadcn's names. It keeps the files you already have, lists what it added, and runs the type check. If it says the types fail, tune the new file as it says, or update the package it names, until `make check name=frontend-types` passes. If shadcn has no such component but it can be made from shadcn components and needs a look of its own, make it a pattern in `patterns`, after adding the components it is made of. Icons come from `@/components/icons`, and a chart from `make component name=chart`. Otherwise stop and ask the user.
-2. **Match its neighbours.** Tune every file it added, including those that came along with the ones you asked for. Colours, fonts and radius come from the tokens by themselves. Height, padding, shadow, and the hover, focus, disabled and invalid states do not: copy them from the nearest component you have tuned. A select matches the input; pagination's links match the button.
+2. **Match its neighbours.** It has already given the new files our focus outline and speeds, and it prints what it changed. Tune every file it added, including those that came along with the ones you asked for. Colours, fonts and radius come from the tokens by themselves. Height, padding, shadow, and the hover, focus, disabled and invalid states do not: copy them from the nearest component you have tuned. A select matches the input; pagination's links match the button.
 3. **Show it.** Add it to the guide, in each of its states, next to the components it resembles.
 4. **Look.** Run `make check name=design-guide` and open its pictures. The new component must look as if it was always there.
 5. **Use it** in the screen.
