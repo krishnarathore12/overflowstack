@@ -502,7 +502,7 @@ SHARED_CANARIES = [
         append(HINT, "\nexport const Late = ({ on }: { on: boolean }) => <p className={cn('p-2', on && 'text-red-500')}>Late</p>\n"),
         "no-raw-colors",
     ),
-    Canary("one-off size", "frontend-design", replace(ROW_LIST, "py-3", "py-[13px]"), "no-arbitrary-sizes"),
+    Canary("one-off size", "frontend-design", replace(ROW_LIST, "py-(--row-space)", "py-[13px]"), "no-arbitrary-sizes"),
     Canary(
         "card inside a card",
         "frontend-design",
@@ -525,7 +525,7 @@ SHARED_CANARIES = [
     Canary(
         "coloured bar down one side",
         "frontend-design",
-        replace(ROW_LIST, 'className="max-w-prose px-4 py-3 wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 border-primary p-3"'),
+        replace(ROW_LIST, 'className="max-w-prose px-4 py-(--row-space) wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 border-primary p-3"'),
         "side-tab",
     ),
     Canary(
@@ -850,7 +850,7 @@ def command_hooks(args: argparse.Namespace) -> int:
     planted = (
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 text-gray-400"', "no-raw-colors"),
         (NOTE_LIST, 'className="flex flex-col gap-4"', 'className="flex flex-col gap-4 rounded-lg border"', "no-own-look"),
-        (ROW_LIST, 'className="max-w-prose px-4 py-3 wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
+        (ROW_LIST, 'className="max-w-prose px-4 py-(--row-space) wrap-anywhere in-data-[slot=card]:px-0"', 'className="rounded-lg border-l-4 p-3"', "side-tab"),
     )
     for relative, old, new, rule in planted:
         edited = project / relative
@@ -1746,7 +1746,7 @@ const seen = {}
 for (const reducedMotion of ['no-preference', 'reduce']) {
   const page = await browser.newPage({ reducedMotion })
   await page.goto(`${address}design`)
-  await page.locator('h1').waitFor()
+  await page.getByRole('heading', { name: 'Design system', level: 1 }).waitFor()
   seen[reducedMotion] = await page.evaluate(() => {
     const slide = document.createElement('div')
     slide.style.setProperty('--tw-enter-scale', '0.95')
